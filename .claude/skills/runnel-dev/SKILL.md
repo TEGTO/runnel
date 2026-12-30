@@ -14,15 +14,19 @@ src/Runnel/                       the app (single WinExe project, feature folder
 tests/Runnel.Tests/               unit tests
 tests/Runnel.Integration.Tests/   windows, the exe, real Git
 tests/Runnel.Perf.Tests/          BenchmarkDotNet benchmarks + footprint budget tests
-tests/Shared/                     TempFolder, RunnelProcess
+tests/Shared/                     TempFolder, RunnelProcess, GitCommand, ReferenceRepository
 tools/make-icons.ps1              assets/icon.ico from assets/logo.svg
+tools/compare-clients.ps1         Runnel, SourceGit and Desktop Plus on the same repository
 ```
 
 ## Rules
 
 - The bar is the plain Git command line. Measure before and after anything on a hot path; budgets are loosened only by the owner.
 - Only Git writes to a repository. Never test on the user's repositories.
-- The UI thread never waits for Git.
+- The UI thread never waits for Git. `RepositoryWorker` reads in the background, posts `WM_APP` and the window collects.
+- Start Git only through `GitRunner`. `System.Diagnostics.Process` costs about 25 ms more per command, see `ChildProcess`. Paths go after `--` with `--literal-pathspecs`; reads use `--no-optional-locks`.
+- `MainWindow.Redraw` draws everything, `RedrawDiff` only the diff. Anything that changes more than the diff needs `Redraw`.
+- Desktop Plus on an empty profile imports the user's old repositories and account. Start it only the way `compare-clients.ps1` does: a patched copy with `.config-migrated` in its own `--user-data-dir`.
 - Where the PRD says nothing, Desktop Plus decides. Its exact colours and sizes are in `renderer.css` of an installed copy.
 - `TitleBar` computes its layout from sizes alone, for drawing and hit-testing alike. The window has no Windows title bar: `HitTest` in `MainWindow.Frame.cs` tells Windows which part is which.
 - `App/SingleInstance`: a second copy hands its folders to the first and exits. `RUNNEL_HOME` gives a copy its own settings, logs and instance; anything that starts the exe in a test or script must set it (`RunnelProcess.Start` does).
@@ -46,4 +50,5 @@ dotnet test tests/Runnel.Integration.Tests          # window tests want the fore
 
 ./publish.sh --version 0.1.0                         # tests, AOT publish, footprint budgets, installer in artifacts/releases
 dotnet run -c Release --project tests/Runnel.Perf.Tests -- --filter '*'
+powershell -File tools/compare-clients.ps1           # about 2 minutes, opens windows; look at artifacts/clients/pictures afterwards
 ```

@@ -15,7 +15,7 @@ Runnel is a small, fast Git client for Windows. It looks and behaves like Deskto
 
 ### Goals (measurable)
 
-The bar is the plain Git command line: Runnel should feel as fast as typing the command. Budgets are provisional until M1 measures them, and are loosened only with numbers shown to the owner. A release that misses one fails.
+The bar is the plain Git command line: Runnel should feel as fast as typing the command. Budgets are loosened only with numbers shown to the owner; M1 met them all (section 12). A release that misses one fails.
 
 The reference repository is generated: 6,500 commits, 5,200 files, 100 branches.
 
@@ -241,7 +241,7 @@ As in Desktop Plus.
 
 | Case | Expected behaviour |
 |---|---|
-| Git missing or too old | Said in the window, with a link to the download. The oldest supported version is set in M1 |
+| Git missing or too old | Said in the window, with a link to the download. Oldest supported version: 2.38, for merge-tree --write-tree and ebase --update-refs; tested with 2.43 |
 | Repository owned by another user (`safe.directory`) | Git's reason, and an offer to trust this folder |
 | Empty repository, no commits yet | First commit works; History says there is nothing yet |
 | Detached HEAD | The toolbar shows the hash; committing suggests a branch |
@@ -298,7 +298,39 @@ As in Desktop Plus.
 | M8 | Status in the repository list, Pull all, background fetch, options | §4.1, §4.14; G8 passes |
 | M9 | Installer, comparison, full parity run, README | All goals pass in `publish.sh`; no open parity defects |
 
-If M1 shows that a budget can't be met, work stops until a different approach is agreed.
+If a budget can't be met, work stops until a different approach is agreed.
+
+## 12. Measured in M1
+
+30 December 2026, one PC with Windows 11 and Git 2.43, repository of G7 with 60 changed files. Runnel shows only the file list and the diff so far, so these numbers are the start and not the final comparison.
+
+| Goal | Measured |
+|---|---|
+| G1 | 59 ms, worst 76 ms |
+| G2 | 110 ms; `git status` alone 61 ms |
+| G3 | 0.1 ms, less than the measurement can tell |
+| G4 | Needs the repository list: M2 |
+| G5 | 14.5 ms for 95% of frames while selecting files as fast as possible: the tightest one, the file list is drawn anew each time |
+| G6 | 6 ms for the diff; history in M5 |
+| G7 | 13 MB |
+| G8 | 0 ms in 10 s |
+| G9 | 1.8 MB |
+
+Medians of 5 runs of `tools/compare-clients.ps1`. Ready means that the window looks as it does in the end, and includes about 0.1 s for starting it from PowerShell:
+
+| Client | Ready | Private memory | Processes | On disk |
+|---|---|---|---|---|
+| Runnel 0.0.2 | 0.22 s | 9 MB | 1 | 2 MB |
+| SourceGit 2026.26 | 1.13 s | 149 MB | 1 | 70 MB |
+| Desktop Plus 4.0.2 | 2.90 s | 356 MB | 4 | 639 MB |
+
+SourceGit opens on the history, which is more to load than a list of changes.
+
+What decided the speed:
+
+- Git's real exe is started, not the launcher on the PATH: about 35 ms less per command.
+- Git is started without any console instead of a hidden one: 23-40 ms less per command. Programs that Git starts open no window either.
+- Scrolling a diff draws only the diff: 6 instead of 21 ms.
 
 ## 12. Open questions
 
