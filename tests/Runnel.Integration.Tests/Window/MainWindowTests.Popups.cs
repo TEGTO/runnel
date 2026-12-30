@@ -1,0 +1,489 @@
+using Runnel.Git;
+using Runnel.Integration.Tests.Git;
+using Runnel.Repositories;
+using Runnel.Settings;
+using Runnel.Tests.Shared;
+using Runnel.Window;
+using System.Drawing;
+
+namespace Runnel.Integration.Tests.Window;
+
+public sealed partial class MainWindowTests
+{
+    private const uint WmMouseMove = 0x0200;
+    private const uint WmTimer = 0x0113;
+    private const nint KeyTab = 0x09;
+    private const nint KeyEnter = 0x0D;
+    private const nint KeyEscape = 0x1B;
+    private const nint KeySpace = 0x20;
+    private const nint KeyLeft = 0x25;
+    private const nint KeyRight = 0x27;
+    private const nint KeyF10 = 0x79;
+
+    [Test]
+    public void OpenFolder_NotARepository_OffersToCreateOneThere()
+    {
+        using var folder = new TempFolder();
+
+        _window.OpenFolder(folder.Path);
+        var dialog = (Dialog)_window.Popup!;
+        PumpUntil(() => dialog.Error != null);
+        _ = PixelAt(Client(1, 1));
+        var path = ((TextField)dialog.Fields[0]).Value;
+        _ = GetClientRect(Handle, out var client);
+        for (var y = 200; _window.Popup == dialog && y < client.Bottom / Scale; y += 4)
+        {
+            ClickAt((client.Right / Scale / 2) - 140, y);
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(path, Is.EqualTo(folder.Path));
+            Assert.That(dialog.Error, Is.EqualTo("This directory does not appear to be a Git repository."));
+            Assert.That(((TextField)((Dialog)_window.Popup!).Fields[0]).Value, Is.EqualTo(Path.GetFileName(folder.Path)));
+            Assert.That(_book.All, Is.Empty);
+        }
+    }
+
+    [Test]
+    public void AddDialog_BareRepositoryInsideAnother_IsRefused()
+    {
+        using var repository = new TestRepository();
+        _ = repository.Git("init", "-q", "--bare", "bare.git");
+
+        _window.OpenFolder(Path.Combine(repository.Root, "bare.git"));
+        var dialog = (Dialog)_window.Popup!;
+        PumpUntil(() => dialog.Error != null);
+
+        Assert.That((dialog.Error!.Contains("bare", StringComparison.Ordinal), _book.All.Count), Is.EqualTo((true, 0)));
+    }
+
+    [Test]
+    public void Open_RepositoryOfAnotherUser_IsReadOnceItIsTrusted()
+    {
+        using var repository = WithFiles(1);
+        using var folder = new TempFolder();
+        var configuration = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
+        Environment.SetEnvironmentVariable("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+        Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", Path.Combine(folder.Path, "gitconfig"));
+        try
+        {
+            using var window = new MainWindow(new AppSettings { Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)));
+            window.OpenFolder(repository.Root);
+            PumpUntil(() => window.Problem != null);
+            var problem = window.Problem;
+            unsafe
+            {
+                _ = SendMessageW((nint)window.Handle.Value, WmPaint, 0, 0);
+                _ = SendMessageW((nint)window.Handle.Value, WmKeyDown, KeyTab, 0);
+                _ = SendMessageW((nint)window.Handle.Value, WmKeyDown, KeyEnter, 0);
+            }
+
+            PumpUntil(() => window.Changes.Status != null);
+
+            Assert.That((problem, window.Problem), Is.EqualTo(("\"repo\" is potentially unsafe", (string?)null)));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_TEST_ASSUME_DIFFERENT_OWNER", null);
+            Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", configuration);
+        }
+    }
+
+    [Test]
+    public void ToolTip_MouseRestsOnAFile_ShowsUntilItMoves()
+    {
+        using var repository = WithFiles(1);
+        repository.Write($"{new string('a', 60)}.txt", "x");
+        repository.Write($"{new string('b', 60)}.txt", "x");
+        Open(repository);
+        _ = PixelAt(Client(1, 1));
+        MoveTo(60, FirstFile + 40);
+        var before = PixelAt(Client(70, FirstFile + 75));
+
+        _ = SendMessageW(Handle, WmTimer, 1, 0);
+        var shown = PixelAt(Client(64, FirstFile + 66));
+        Press(KeyDown);
+
+        Assert.That((shown, PixelAt(Client(70, FirstFile + 75))), Is.EqualTo((Palette.Dark.ToolTip & 0xFFFFFF, before)));
+    }
+
+    [Test]
+    public void StartScreen_TabAndEnter_ReachesTheCards()
+    {
+        _ = PixelAt(Client(1, 1));
+
+        Press(KeyEnter);
+
+        Assert.That(((Dialog)_window.Popup!).Fields, Has.Count.EqualTo(7));
+    }
+
+    [Test]
+    public void AddDialog_FolderInsideARepository_OpensTheRepository()
+    {
+        using var repository = WithFiles(1);
+        ClickAt(50, 14);
+        Press('L');
+
+        ((TextField)((Dialog)_window.Popup!).Fields[0]).Value = Path.Combine(repository.Root, ".git");
+        Press(KeyEnter);
+        PumpUntil(() => Changes.Status != null);
+        Pump();
+
+        Assert.That((_window.Popup, _book.All.Single().Path), Is.EqualTo(((Popup?)null, repository.Root)));
+    }
+
+    [Test]
+    public void OpenFolder_KnownRepositoryInsideAnotherHasLostItsGit_IsMissing()
+    {
+        using var outer = WithFiles(1);
+        var inner = Directory.CreateDirectory(Path.Combine(outer.Root, "inner")).FullName;
+        _book.Add([new Repository(inner)]);
+
+        _window.OpenFolder(inner);
+        Pump();
+
+        Assert.That((_window.Problem, _book.All.Count), Is.EqualTo(("Can't find \"inner\"", 1)));
+    }
+
+    [Test]
+    public void CreateDialog_TickFocused_TextFieldsKeepTheirColours()
+    {
+        ClickAt(50, 14);
+        Press('R');
+        var dialog = (Dialog)_window.Popup!;
+        var field = dialog.Fields[0].Edit!;
+        _ = PixelAt(Client(1, 1));
+
+        Press(KeyTab);
+        Press(KeyTab);
+        Press(KeyTab);
+
+        Assert.That((dialog.Edit, dialog.EditOf(field.Handle)), Is.EqualTo(((InlineEdit?)null, field)));
+    }
+
+    [Test]
+    public void OpenFolder_KnownRepositoryIsGone_ShowsThatItIsMissingUntilItIsBack()
+    {
+        using var repository = WithFiles(1);
+        var hidden = repository.Root + " moved";
+        Directory.Move(repository.Root, hidden);
+        _book.Add([new Repository(repository.Root)]);
+
+        _window.OpenFolder(repository.Root);
+        Pump();
+        var problem = _window.Problem;
+        _ = PixelAt(Client(1, 1));
+        Directory.Move(hidden, repository.Root);
+        _ = SendMessageW(Handle, WmActivateApp, 1, 0);
+        PumpUntil(() => Changes.Status != null);
+
+        Assert.That((problem, _window.Problem), Is.EqualTo(("Can't find \"repo\"", (string?)null)));
+    }
+
+    [Test]
+    public void Paint_AskedForByWindows_DrawsTheProblemAgain()
+    {
+        using var repository = WithFiles(1);
+        Open(repository);
+        _ = PixelAt(Client(1, 1));
+        _book.Add([new Repository(@"C:\r\gone")]);
+        _window.OpenFolder(@"C:\r\gone");
+        _ = PixelAt(Client(1, 1));
+        var before = Row(425);
+
+        _ = InvalidateRect(Handle, 0, erase: false);
+
+        Assert.That(Row(425), Is.EqualTo(before).And.Some.Not.EqualTo(Palette.Dark.Background & 0xFFFFFF));
+    }
+
+    [Test]
+    public void SwitchBack_RepositorySeenBefore_ShowsItsFilesBeforeGitAnswers()
+    {
+        using var first = WithFiles(3);
+        using var second = WithFiles(1);
+        Open(first);
+        Press(KeyDown);
+        PumpUntil(() => Changes.Diff.Diff != null);
+        Open(second);
+
+        _window.Open(first.Root, Started(first));
+
+        Assert.That((Changes.Status!.Files.Count, Changes.Selected!.Path, Changes.Diff.Diff != null), Is.EqualTo((3, "file 01.txt", true)));
+    }
+
+    [Test]
+    public void RepositoryList_ArrowAndEnter_OpensTheOther()
+    {
+        using var first = WithFiles(1);
+        using var second = WithFiles(2);
+        _book.Add([new Repository(second.Root, Group: "Z")]);
+        Open(first);
+
+        ClickAt(100, 50);
+        var popup = (RepositoryPopup)_window.Popup!;
+        var titles = popup.Rows.Select(r => r.Title).ToArray();
+        Press(KeyUp);
+        Press(KeyEnter);
+        PumpUntil(() => Changes.Status is { Files.Count: 2 });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(titles, Is.EqualTo(["Z", "repo", "Other", "repo"]));
+            Assert.That(_window.Popup, Is.Null);
+            Assert.That(_saved!.Repository, Is.EqualTo(second.Root));
+        }
+    }
+
+    [Test]
+    public void RepositoryList_TypedText_FiltersAndSelectsTheFirst()
+    {
+        _book.Add([new Repository(@"C:\r\alpha"), new Repository(@"C:\r\beta"), new Repository(@"C:\r\gamma")]);
+        ClickAt(100, 50);
+        var popup = (RepositoryPopup)_window.Popup!;
+
+        popup.Edit.Text = "bet";
+
+        Assert.That((popup.Rows.Count, popup.Rows[popup.Selected].Title), Is.EqualTo((2, "beta")));
+    }
+
+    [Test]
+    public void RepositoryList_ManyRepositories_ScrollsWithWheelAndKeys()
+    {
+        _book.Add(Enumerable.Range(0, 100).Select(i => new Repository($@"C:\r\r{i:00}")));
+        ClickAt(100, 50);
+        var popup = (RepositoryPopup)_window.Popup!;
+        var before = PixelAt(Client(14, 600));
+
+        for (var i = 0; i < 99; i++)
+        {
+            Press(KeyDown);
+        }
+
+        _ = PixelAt(Client(14, 600));
+        Wheel(120, 100, 300);
+        ClickAt(247, 600);
+
+        Assert.That((before, popup.Rows[popup.Selected].Title), Is.EqualTo((before, "r99")));
+    }
+
+    [Test]
+    public void RepositoryList_ClickOutside_ClosesIt()
+    {
+        _book.Add([new Repository(@"C:\r\alpha")]);
+        ClickAt(100, 50);
+        var wasOpen = _window.Popup is RepositoryPopup;
+
+        ClickAt(700, 400);
+
+        Assert.That((wasOpen, _window.Popup), Is.EqualTo((true, (Popup?)null)));
+    }
+
+    [Test]
+    public void Menus_Keyboard_MovesPastLinesAndItemsThatCannotBeChosen()
+    {
+        Press(KeyF10);
+        var menu = (MenuPopup)_window.Popup!;
+        List<int?> selected = [menu.Selected];
+        for (var i = 0; i < 3; i++)
+        {
+            Press(KeyDown);
+            selected.Add(menu.Selected);
+        }
+
+        Press(KeyLeft);
+        var last = menu.Open;
+        Press(KeyRight);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(selected, Is.EqualTo([0, 2, 3, 6]));
+            Assert.That((last, menu.Open), Is.EqualTo((5, 0)));
+        }
+    }
+
+    [Test]
+    public void Menus_OpenedByMouse_FollowTheArrowKeysToo()
+    {
+        ClickAt(50, 14);
+        MoveTo(51, 14);
+        var menu = (MenuPopup)_window.Popup!;
+
+        Press(KeyRight);
+        _ = PixelAt(Client(1, 1));
+
+        Assert.That(menu.Open, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void CreateDialog_NameThatIsThereAlready_OffersToAddIt()
+    {
+        using var repository = WithFiles(1);
+        ClickAt(50, 14);
+        Press('R');
+        var dialog = (Dialog)_window.Popup!;
+        ((TextField)dialog.Fields[2]).Value = Path.GetDirectoryName(repository.Root)!;
+        ((TextField)dialog.Fields[0]).Value = "repo";
+        PumpUntil(() => dialog.Error != null);
+        _ = PixelAt(Client(1, 1));
+        var isReady = dialog.IsReady();
+        for (var i = 0; i < 4; i++)
+        {
+            Press(KeyTab);
+        }
+
+        Press(KeyEnter);
+
+        Assert.That((isReady, ((TextField)((Dialog)_window.Popup!).Fields[0]).Value), Is.EqualTo((false, repository.Root)));
+    }
+
+    [Test]
+    public void Menus_MouseOverTheNextTitle_OpensThatOne()
+    {
+        ClickAt(50, 14);
+        var menu = (MenuPopup)_window.Popup!;
+        _ = PixelAt(Client(1, 1));
+
+        MoveTo(100, 14);
+
+        Assert.That(menu.Open, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void OptionsDialog_AnotherTheme_IsAppliedAndSaved()
+    {
+        ClickAt(50, 14);
+        Press('O');
+        _ = PixelAt(Client(1, 1));
+        Press(KeyDown);
+        Press(KeyEnter);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_saved!.Theme, Is.EqualTo(Theme.Light));
+            Assert.That(PixelAt(Client(300, 600)), Is.EqualTo(Palette.Light.Background & 0xFFFFFF));
+        }
+    }
+
+    [Test]
+    public void CreateDialog_NameAndFolder_CreatesAndOpensTheRepository()
+    {
+        using var folder = new TestRepository();
+        ClickAt(50, 14);
+        Press('R');
+        var fields = ((Dialog)_window.Popup!).Fields;
+        Press(KeyEnter);
+        var wasReady = _window.Popup == null;
+        ((TextField)fields[0]).Value = "new?";
+        ((TextField)fields[2]).Value = folder.Root;
+
+        Press(KeyEnter);
+        PumpUntil(() => Changes.Status != null);
+        Pump();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(wasReady, Is.False);
+            Assert.That(_window.Popup, Is.Null);
+            Assert.That(_book.All.Single().Name, Is.EqualTo("new-"));
+            Assert.That((Changes.Status!.Branch, Changes.Status.Files.Count), Is.EqualTo(("main", 0)));
+        }
+
+    }
+
+    [Test]
+    public void RemoveDialog_EnterCancelsAndTheRemoveButtonRemoves()
+    {
+        using var repository = WithFiles(1);
+        Open(repository);
+        ClickAt(230, 14);
+        Press('R');
+        var dialog = (Dialog)_window.Popup!;
+        Press(KeySpace);
+        var isTicked = ((TickField)dialog.Fields[3]).IsOn;
+        Press(KeySpace);
+        Press(KeyEnter);
+        var kept = _book.All.Count;
+
+        ClickAt(230, 14);
+        Press('R');
+        Press(KeyTab);
+        _ = PixelAt(Client(1, 1));
+        Press(KeyEnter);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((isTicked, kept, _book.All.Count), Is.EqualTo((true, 1, 0)));
+            Assert.That((_saved!.Repository, _window.Popup, Changes.Status), Is.EqualTo(((string?)null, (Popup?)null, (Runnel.Git.RepositoryStatus?)null)));
+            Assert.That(Directory.Exists(repository.Root), Is.True);
+        }
+    }
+
+    [Test]
+    public void AboutDialog_Escape_ClosesIt()
+    {
+        Press(KeyF10);
+        Press(KeyLeft);
+        Press('A');
+        _ = PixelAt(Client(1, 1));
+        var wasOpen = _window.Popup is Dialog;
+
+        Press(KeyEscape);
+
+        Assert.That((wasOpen, _window.Popup), Is.EqualTo((true, (Popup?)null)));
+    }
+
+    [Test]
+    public void Divider_Dragged_MakesTheListWiderAndIsSaved()
+    {
+        using var repository = WithFiles(1);
+        Open(repository);
+        _ = PixelAt(Client(1, 1));
+
+        var from = Client(250, 300);
+        _ = SendMessageW(Handle, WmLeftDown, 1, (from.Y << 16) | from.X);
+        MoveTo(310, 300);
+        _ = SendMessageW(Handle, WmLeftUp, 0, 0);
+        MoveTo(400, 300);
+        _ = SendMessageW(Handle, WmClose, 0, 0);
+
+        Assert.That(_saved!.SidebarWidth, Is.EqualTo(310));
+    }
+
+    [Test]
+    public void ScrollBarOfTheDiff_Dragged_ScrollsToTheEnd()
+    {
+        using var repository = WithFiles(1);
+        Open(repository);
+        _ = GetClientRect(Handle, out var client);
+        var right = client.Right / Scale;
+        _ = PixelAt(Client(1, 1));
+
+        var from = Client(right - 4, 115);
+        _ = SendMessageW(Handle, WmLeftDown, 1, (from.Y << 16) | from.X);
+        MoveTo(right - 4, 2000);
+        _ = SendMessageW(Handle, WmLeftUp, 0, 0);
+
+        Assert.That(Changes.Diff.Rows.Visible.Last, Is.EqualTo(199));
+    }
+
+    [Test]
+    public void Start_NoGit_SaysSoWhateverIsOpened()
+    {
+        using var window = new MainWindow(new AppSettings { Window = Place }, new WindowServices(_ => { }, _book, Git: null));
+        window.Fail("Runnel needs Git", "Install it");
+
+        window.Open(@"C:\r\alpha", worker: null);
+
+        Assert.That((window.Problem, _book.All.Count), Is.EqualTo(("Runnel needs Git", 0)));
+    }
+
+    private uint[] Row(float y) => [.. Enumerable.Range(25, 60).Select(x => PixelAt(Client(x * 10, y)))];
+
+    private void MoveTo(float x, float y)
+    {
+        Point at = Client(x, y);
+        _ = SendMessageW(Handle, WmMouseMove, 0, (at.Y << 16) | at.X);
+        _ = PixelAt(new Point(1, 1));
+    }
+}

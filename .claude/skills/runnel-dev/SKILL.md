@@ -17,6 +17,9 @@ tests/Runnel.Perf.Tests/          BenchmarkDotNet benchmarks + footprint budget 
 tests/Shared/                     TempFolder, RunnelProcess, GitCommand, ReferenceRepository
 tools/make-icons.ps1              assets/icon.ico from assets/logo.svg
 tools/compare-clients.ps1         Runnel, SourceGit and Desktop Plus on the same repository
+tools/desktop-plus.ps1            runs a separate copy of Desktop Plus and drives it
+tools/runnel-window.ps1           drives Runnel and takes pictures of it
+.claude/agents/parity-reviewer.md compares the two; its results are in docs/parity.md
 ```
 
 ## Rules
@@ -26,7 +29,12 @@ tools/compare-clients.ps1         Runnel, SourceGit and Desktop Plus on the same
 - The UI thread never waits for Git. `RepositoryWorker` reads in the background, posts `WM_APP` and the window collects.
 - Start Git only through `GitRunner`. `System.Diagnostics.Process` costs about 25 ms more per command, see `ChildProcess`. Paths go after `--` with `--literal-pathspecs`; reads use `--no-optional-locks`.
 - `MainWindow.Redraw` draws everything, `RedrawDiff` only the diff. Anything that changes more than the diff needs `Redraw`.
-- Desktop Plus on an empty profile imports the user's old repositories and account. Start it only the way `compare-clients.ps1` does: a patched copy with `.config-migrated` in its own `--user-data-dir`.
+- Desktop Plus on an empty profile imports the user's old repositories and account. Start it only through `tools/desktop-plus.ps1`: a patched copy with `.config-migrated` in its own `--user-data-dir`.
+- Drawing is immediate: views draw on `Canvas` in units of 96 dpi (`Scaled`) and register what can be clicked (`Area`) in the same pass; the last frame's areas get the mouse. Shapes and icons go straight into the pixels, text through GDI, and `Canvas` flushes between the two.
+- One `Popup` at a time (menu, repository list, `Dialog`) gets all input. Dialogs are described by `DialogField`s, not drawn one by one. Text is typed into a Windows edit box (`InlineEdit`).
+- Menus and all shortcuts are in `MainWindow.Commands.cs`. An item without an action is shown disabled: that is how features of later milestones appear.
+- The list of repositories is `repositories.json` beside the settings. Whatever is needed of a repository that isn't open is read from its files (`RepositoryFiles`), without starting Git.
+- Look at every change to the UI in a picture, in both themes; tests alone missed an empty window.
 - Where the PRD says nothing, Desktop Plus decides. Its exact colours and sizes are in `renderer.css` of an installed copy.
 - `TitleBar` computes its layout from sizes alone, for drawing and hit-testing alike. The window has no Windows title bar: `HitTest` in `MainWindow.Frame.cs` tells Windows which part is which.
 - `App/SingleInstance`: a second copy hands its folders to the first and exits. `RUNNEL_HOME` gives a copy its own settings, logs and instance; anything that starts the exe in a test or script must set it (`RunnelProcess.Start` does).

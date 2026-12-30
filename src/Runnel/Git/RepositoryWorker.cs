@@ -18,6 +18,13 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
     private readonly ConcurrentQueue<RepositoryEvent> _finished = [];
     private readonly CancellationTokenSource _closing = new();
     private CancellationTokenSource? _diff;
+    private (ChangedFile File, string? Head)? _wanted;
+    private bool _isReadingDiff;
+    private Task _statusWork = Task.CompletedTask;
+    private Task _diffWork = Task.CompletedTask;
+
+    // After Dispose: ends once no Git of this repository is running any more.
+    public Task Stopped => Task.WhenAll(_statusWork, _diffWork);
     private Action? _notify;
     private bool _isReading;
     private bool _readAgain;
@@ -53,17 +60,27 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
         }
 
         var cancel = _closing.Token;
-        Start(() => ReadStatusAsync(cancel), cancel);
+        _statusWork = Start(() => ReadStatusAsync(cancel));
     }
 
-    // Answers with DiffRead. Only the last one asked for is read to the end.
+    // Answers with DiffRead. Only the last one asked for is read to the end. One at a time: going through the files quickly would otherwise
+    // start a Git for each of them, and that load slows down the window.
     public void ReadDiff(ChangedFile file, string? head)
     {
-        _diff?.Cancel();
-        _diff?.Dispose();
-        _diff = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
-        var cancel = _diff.Token;
-        Start(async () => Finish(new DiffRead(file, await reader.ReadDiffAsync(file, head, cancel))), cancel);
+        lock (_gate)
+        {
+            _wanted = (file, head);
+            _diff?.Cancel();
+            if (_isReadingDiff)
+            {
+                return;
+            }
+
+            _isReadingDiff = true;
+        }
+
+        var closing = _closing.Token;
+        _diffWork = Start(() => ReadDiffsAsync(closing));
     }
 
     public void Dispose()
@@ -74,8 +91,48 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
         }
 
         _closing.Cancel();
-        _diff?.Dispose();
         _closing.Dispose();
+    }
+
+    private async Task ReadDiffsAsync(CancellationToken closing)
+    {
+        while (true)
+        {
+            using var current = CancellationTokenSource.CreateLinkedTokenSource(closing);
+            ChangedFile file;
+            string? head;
+            lock (_gate)
+            {
+                if (_wanted == null)
+                {
+                    (_diff, _isReadingDiff) = (null, false);
+                    return;
+                }
+
+                (file, head) = _wanted.Value;
+                (_wanted, _diff) = (null, current);
+            }
+
+            try
+            {
+                Finish(new DiffRead(file, await reader.ReadDiffAsync(file, head, current.Token)));
+            }
+            catch (GitException ex)
+            {
+                Finish(new ReadFailed(ex.Message));
+            }
+            catch (OperationCanceledException) when (!closing.IsCancellationRequested)
+            {
+                // Another one is wanted by now.
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _diff = null;
+                }
+            }
+        }
     }
 
     private async Task ReadStatusAsync(CancellationToken cancel)
@@ -103,7 +160,8 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
         }
         while (again);
     }
-    private void Start(Func<Task> work, CancellationToken cancel) => _ = Task.Run(async () =>
+
+    private Task Start(Func<Task> work) => Task.Run(async () =>
     {
         try
         {
@@ -117,7 +175,7 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
         {
             // Nobody waits for it any more.
         }
-    }, cancel);
+    });
 
     private void Finish(RepositoryEvent finished)
     {

@@ -11,5 +11,25 @@ internal sealed class TempFolder : IDisposable
         return path;
     }
 
-    public void Dispose() => Directory.Delete(Path, recursive: true);
+    // A Git that was just stopped may still be in it for a moment.
+    public void Dispose()
+    {
+        if (!SpinWait.SpinUntil(IsDeleted, TimeSpan.FromSeconds(5)))
+        {
+            Directory.Delete(Path, recursive: true);
+        }
+    }
+
+    private bool IsDeleted()
+    {
+        try
+        {
+            Directory.Delete(Path, recursive: true);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
 }

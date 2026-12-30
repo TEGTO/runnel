@@ -1,3 +1,5 @@
+using Runnel.Git;
+using Runnel.Repositories;
 using Runnel.Settings;
 using Runnel.Window;
 using System.Drawing;
@@ -28,12 +30,14 @@ public sealed partial class MainWindowTests
 
     private MainWindow _window = null!;
     private AppSettings? _saved;
+    private RepositoryBook _book = null!;
 
     [SetUp]
     public void SetUp()
     {
         _saved = null;
-        _window = new MainWindow(new AppSettings { Theme = Theme.Dark, Window = Place }, changed => _saved = changed);
+        _book = new RepositoryBook([], _ => { });
+        _window = new MainWindow(new AppSettings { Theme = Theme.Dark, Window = Place }, new WindowServices(changed => _saved = changed, _book, new GitRunner(GitExecutable.Find()!)));
         _window.Show();
     }
 
@@ -54,11 +58,11 @@ public sealed partial class MainWindowTests
     private float Scale => GetDpiForWindow(Handle) / 96f;
 
     [Test]
-    public void Close_NormalWindow_SavesTheSamePlaceAndTheme()
+    public void Close_NothingWasMoved_HasNothingToSave()
     {
         _ = SendMessageW(Handle, WmClose, 0, 0);
 
-        Assert.That(_saved, Is.EqualTo(new AppSettings { Theme = Theme.Dark, Window = Place }));
+        Assert.That(_saved, Is.Null);
     }
 
     [Test]
@@ -68,7 +72,7 @@ public sealed partial class MainWindowTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(Hit(300, 14), Is.EqualTo(HitCaption));
+            Assert.That(Hit(600, 14), Is.EqualTo(HitCaption));
             Assert.That(Hit(300, 1), Is.EqualTo(HitTop));
             Assert.That(Hit(1, 1), Is.EqualTo(HitTopLeft));
             Assert.That(Hit((client.Right / Scale) - 10, 14), Is.EqualTo(HitClose));
@@ -139,7 +143,7 @@ public sealed partial class MainWindowTests
     [Test]
     public void Show_MaximizedLastTime_IsMaximizedAgain()
     {
-        using var window = new MainWindow(new AppSettings { Theme = Theme.Light, Window = Place with { IsMaximized = true } }, _ => { });
+        using var window = new MainWindow(new AppSettings { Theme = Theme.Light, Window = Place with { IsMaximized = true } }, new WindowServices(_ => { }, _book, Git: null));
         window.Show();
 
         unsafe
@@ -189,6 +193,13 @@ public sealed partial class MainWindowTests
     private static partial uint GetDpiForWindow(nint window);
 
     [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GlobalAlloc(uint flags, nuint bytes);
+
+    [LibraryImport("user32.dll")]
     private static partial nint SendMessageW(nint window, uint message, nint wParam, nint lParam);
 
     [LibraryImport("user32.dll")]
@@ -204,6 +215,10 @@ public sealed partial class MainWindowTests
 
     [LibraryImport("user32.dll")]
     private static partial int ReleaseDC(nint window, nint dc);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool InvalidateRect(nint window, nint area, [MarshalAs(UnmanagedType.Bool)] bool erase);
 
     [LibraryImport("gdi32.dll")]
     private static partial uint GetPixel(nint dc, int x, int y);

@@ -97,6 +97,7 @@ internal sealed unsafe partial class MainWindow
             CaptionButton.Minimize => PInvoke.HTMINBUTTON,
             CaptionButton.Maximize => PInvoke.HTMAXBUTTON, // Windows 11 shows its window layouts there
             CaptionButton.Close => PInvoke.HTCLOSE,
+            null when at.X < _menusEnd || _popup is MenuPopup => PInvoke.HTCLIENT,
             null or _ => PInvoke.HTCAPTION,
         });
     }

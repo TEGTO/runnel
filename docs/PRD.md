@@ -241,7 +241,7 @@ As in Desktop Plus.
 
 | Case | Expected behaviour |
 |---|---|
-| Git missing or too old | Said in the window, with a link to the download. Oldest supported version: 2.38, for merge-tree --write-tree and ebase --update-refs; tested with 2.43 |
+| Git missing or too old | Said in the window, with a link to the download. Oldest supported version: 2.38, for merge-tree --write-tree and rebase --update-refs; tested with 2.43 |
 | Repository owned by another user (`safe.directory`) | Git's reason, and an offer to trust this folder |
 | Empty repository, no commits yet | First commit works; History says there is nothing yet |
 | Detached HEAD | The toolbar shows the hash; committing suggests a branch |
@@ -332,7 +332,24 @@ What decided the speed:
 - Git is started without any console instead of a hidden one: 23-40 ms less per command. Programs that Git starts open no window either.
 - Scrolling a diff draws only the diff: 6 instead of 21 ms.
 
-## 12. Open questions
+### M2
+
+The same PC, with the look of Desktop Plus, menus, dialogs and the repository list:
+
+| Goal | Measured |
+|---|---|
+| G1 | 70 ms |
+| G2 | 113 ms; `git status` alone 57 ms |
+| G4 | 17 ms for 95% of the switches to a repository seen before |
+| G5 | 13 ms for 95% of frames while selecting files |
+| G6 | 6 ms for the diff |
+| G7 | 13 MB |
+| G9 | 2.3 MB |
+
+- Frames are measured with the window in front. Windows moves the others to the slow cores of the processor, where a frame takes twice as long.
+- Only one Git reads a diff at a time. Going through the files quickly started one for each, which slowed down everything else.
+
+## 13. Open questions
 
 None.
 

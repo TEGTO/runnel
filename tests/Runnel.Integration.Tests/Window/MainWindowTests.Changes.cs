@@ -12,6 +12,8 @@ public sealed partial class MainWindowTests
     private const uint WmKeyDown = 0x0100;
     private const uint WmLeftDown = 0x0201;
     private const uint WmMouseWheel = 0x020A;
+    private const uint WmLeftUp = 0x0202;
+    private const float FirstFile = 28 + 50 + 29 + 29;
     private const nint KeyPageDown = 0x22;
     private const nint KeyEnd = 0x23;
     private const nint KeyHome = 0x24;
@@ -32,9 +34,10 @@ public sealed partial class MainWindowTests
             Assert.That(Changes.Status!.Files, Has.Count.EqualTo(3));
             Assert.That(Changes.Selected!.Path, Is.EqualTo("file 00.txt"));
             Assert.That(Changes.Diff.Diff!.Lines, Has.Count.EqualTo(200));
-            Assert.That(PixelAt(Client(5, 28 + 29 + 5)), Is.EqualTo(Palette.Accent & 0xFFFFFF));
-            Assert.That(PixelAt(Client(700, 28 + 29 + 5)), Is.EqualTo(Palette.Dark.Added.Background & 0xFFFFFF));
+            Assert.That(PixelAt(Client(5, FirstFile + 5)), Is.EqualTo(Palette.Dark.Selected & 0xFFFFFF));
+            Assert.That(PixelAt(Client(700, 28 + 50 + 30 + 5)), Is.EqualTo(Palette.Dark.Added.Background & 0xFFFFFF));
             Assert.That(_saved!.Repository, Is.EqualTo(repository.Root));
+            Assert.That(_book.Find(repository.Root)!.OpenedAt, Is.Positive);
         }
     }
 
@@ -84,8 +87,7 @@ public sealed partial class MainWindowTests
         Open(repository);
         _ = PixelAt(Client(1, 1));
 
-        var at = Client(50, 28 + 29 + 29 + 10);
-        _ = SendMessageW(Handle, WmLeftDown, 1, (at.Y << 16) | at.X);
+        ClickAt(50, FirstFile + 29 + 10);
         PumpUntil(() => Changes.Diff.Diff != null);
 
         Assert.That(Changes.Selected!.Path, Is.EqualTo("file 01.txt"));
@@ -116,23 +118,15 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
-    public void Open_FolderWithoutARepository_SaysSoAndIsNotRemembered()
-    {
-        _window.Open(@"C:\nowhere", worker: null);
-
-        Assert.That((Changes.Message, _saved), Is.EqualTo((@"C:\nowhere is not a Git repository", (Runnel.Settings.AppSettings?)null)));
-    }
-
-    [Test]
     public void Open_BrokenRepository_ShowsWhatGitSays()
     {
         using var repository = new TestRepository();
         repository.Write(".git/HEAD", "nonsense");
 
         _window.Open(repository.Root, Started(repository));
-        PumpUntil(() => Changes.Message != null);
+        PumpUntil(() => _window.Problem != null);
 
-        Assert.That(Changes.Message, Does.Contain("not a git repository"));
+        Assert.That(_window.Problem, Is.EqualTo($"Can't read \"{Path.GetFileName(repository.Root)}\""));
     }
 
     private static TestRepository WithFiles(int count)
@@ -157,6 +151,16 @@ public sealed partial class MainWindowTests
     {
         _window.Open(repository.Root, Started(repository));
         PumpUntil(() => untilDiff ? Changes.Diff.Diff != null : Changes.Status != null);
+        Pump();
+    }
+
+    private void ClickAt(float x, float y)
+    {
+        var at = Client(x, y);
+        _ = PixelAt(at);
+        _ = SendMessageW(Handle, WmLeftDown, 1, (at.Y << 16) | at.X);
+        _ = SendMessageW(Handle, WmLeftUp, 0, (at.Y << 16) | at.X);
+        _ = PixelAt(at);
     }
 
     private void Press(nint key) => _ = SendMessageW(Handle, WmKeyDown, key, 0);

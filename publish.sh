@@ -27,8 +27,8 @@ export PATH="$PATH:$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Microsoft Vis
 
 if [[ "$SKIP_TESTS" != "true" ]]; then
   dotnet build Runnel.slnx -nologo -v q
-  dotnet test tests/Runnel.Tests --no-build -nologo -v q
-  dotnet test tests/Runnel.Integration.Tests --no-build -nologo -v q
+  dotnet test tests/Runnel.Tests --no-build -nologo
+  dotnet test tests/Runnel.Integration.Tests --no-build -nologo
 fi
 
 rm -rf "$PUBLISH" "$RELEASES" # a failed run must not leave an old exe to be measured or released

@@ -9,6 +9,8 @@ internal static class AppPaths
 
     public static string SettingsFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "settings.json");
 
+    public static string RepositoriesFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "repositories.json");
+
     // Shared by every copy that should hand its folders to the same window.
     public static string InstanceName { get; } = "Runnel.Instance" + Home?.Replace('\\', '/');
 

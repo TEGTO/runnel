@@ -1,0 +1,43 @@
+using System.Drawing;
+using Windows.Win32.Foundation;
+
+namespace Runnel.Window;
+
+// What a popup needs of its window. Close may be called at any time, also more than once.
+internal sealed record PopupHost(HWND Window, Action Redraw, Action Close);
+
+// A menu, a list or a dialog over the window. There is one at a time, and it gets all mouse and keyboard input.
+internal abstract class Popup : IDisposable
+{
+    // Nothing else can be done before it is answered: shortcuts are off.
+    public virtual bool IsDialog => false;
+
+    // The one edit box the user is typing in, if any.
+    public virtual InlineEdit? Edit => null;
+
+    // By its window, also without the focus.
+    public virtual InlineEdit? EditOf(HWND window) => Edit;
+
+    public abstract void Draw(Canvas canvas, Rectangle window);
+
+    // Returns whether it took the key.
+    public abstract bool Key(int key);
+
+    public virtual void Scroll(int rows)
+    {
+    }
+
+    public virtual void TextChanged()
+    {
+    }
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+    }
+}

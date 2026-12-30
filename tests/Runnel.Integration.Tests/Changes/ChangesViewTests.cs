@@ -10,38 +10,33 @@ namespace Runnel.Integration.Tests.Changes;
 
 public sealed class ChangesViewTests
 {
-    private static readonly Rectangle Area = new(0, 28, 900, 500);
+    private static readonly Rectangle Area = new(0, 78, 900, 450);
 
-    private TextPainter _text = null!;
-    private TextPainter _code = null!;
+    private Fonts _fonts = null!;
     private ChangesView _view = null!;
 
     [SetUp]
     public void SetUp()
     {
-        (_text, _code) = (new TextPainter(1), new TextPainter(1, TextPainter.Code));
-        _view = new ChangesView((_, _) => { }) { Status = new RepositoryStatus("1", "main", null, 0, 0, [new ChangedFile("a.txt", ChangeKind.Modified)]) };
+        _fonts = new Fonts(1);
+        _view = new ChangesView((_, _) => { }, () => { }, () => { }) { Status = new RepositoryStatus("1", "main", null, 0, 0, [new ChangedFile("a.txt", ChangeKind.Modified)]) };
         _view.Diff.Diff = DiffParser.Parse("@@ -1,99 +1,100 @@\n" + string.Concat(Enumerable.Range(0, 99).Select(i => $" \tline {i}\n")) + "+added\n");
     }
 
     [TearDown]
-    public void TearDown()
-    {
-        _text.Dispose();
-        _code.Dispose();
-    }
+    public void TearDown() => _fonts.Dispose();
 
     [Test]
     public void DrawDiff_AfterScrollingHalfARow_LooksLikeAFullyDrawnFrame()
     {
         using var scrolled = Empty();
         using var complete = Empty();
-        _view.Draw(On(scrolled), Area);
+        _view.Draw(On(scrolled), Area, 250);
         var before = Drawn(scrolled);
 
         _view.ScrollDiff(130);
         _view.DrawDiff(On(scrolled));
-        _view.Draw(On(complete), Area);
+        _view.Draw(On(complete), Area, 250);
 
         using (Assert.EnterMultipleScope())
         {
@@ -55,11 +50,11 @@ public sealed class ChangesViewTests
     {
         using var changed = Empty();
         using var complete = Empty();
-        _view.Draw(On(changed), Area);
+        _view.Draw(On(changed), Area, 250);
 
         _view.Diff.Diff = FileDiff.Only("This binary file has changed.");
         _view.DrawDiff(On(changed));
-        _view.Draw(On(complete), Area);
+        _view.Draw(On(complete), Area, 250);
 
         Assert.That(Drawn(changed).SequenceEqual(Drawn(complete)), Is.True);
     }
@@ -70,7 +65,7 @@ public sealed class ChangesViewTests
         return frame.Pixels().ToArray();
     }
 
-    private Canvas On(DibSurface frame) => new(frame, 1, Palette.Dark, _text, _code);
+    private Canvas On(DibSurface frame) => new(frame, 1, Palette.Dark, _fonts);
 
     private static DibSurface Empty()
     {

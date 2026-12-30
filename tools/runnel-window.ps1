@@ -1,0 +1,105 @@
+# Runs Runnel on its own settings and drives its window without the mouse and keyboard of the user: for the parity reviewer and for looking at changes.
+#   . tools\runnel-window.ps1
+#   $app = Start-Runnel artifacts\publish\Runnel.exe artifacts\parity\runnel-home C:\some\test\repository
+#   Send-RunnelClick $app 100 50             # in units of 96 dpi, from the corner of the window's content; -Right for the other button
+#   Send-RunnelKey $app 0x28                 # a virtual key; Send-RunnelText types into the open edit box
+#   Save-RunnelPicture $app picture.png
+#   Stop-Runnel $app
+# Shortcuts with Ctrl, Shift or Alt can't be sent this way, because Runnel asks Windows which keys are held down. Choose them from the menus.
+# Neither can hovering be shown: Windows takes it back at once, because the real mouse is somewhere else.
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System; using System.Drawing; using System.Runtime.InteropServices; using System.Text;
+public static class RunnelWindow {
+    [StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
+    delegate bool Visit(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit visit, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Box box);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Box box);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    public static void SeePixels() { SetThreadDpiAwarenessContext(new IntPtr(-4)); }
+    static string ClassOf(IntPtr window) { var name = new StringBuilder(64); GetClassName(window, name, 64); return name.ToString(); }
+    // "#32768" is an open context menu, "Runnel.Main" the window.
+    public static IntPtr Find(uint process, string kind) {
+        var found = IntPtr.Zero;
+        EnumWindows((w, d) => { uint p; GetWindowThreadProcessId(w, out p); if (p == process && ClassOf(w) == kind) found = w; return found == IntPtr.Zero; }, IntPtr.Zero);
+        return found;
+    }
+    public static IntPtr[] Edits(IntPtr window) {
+        var all = new System.Collections.Generic.List<IntPtr>();
+        EnumChildWindows(window, (w, d) => { if (ClassOf(w) == "Edit") all.Add(w); return true; }, IntPtr.Zero);
+        return all.ToArray();
+    }
+    public static void Resize(IntPtr window, int width, int height) {
+        Box outer, inner; GetWindowRect(window, out outer); GetClientRect(window, out inner);
+        SetWindowPos(window, IntPtr.Zero, 0, 0, width + outer.Right - outer.Left - inner.Right, height + outer.Bottom - outer.Top - inner.Bottom, 0x16);
+    }
+    public static void Save(IntPtr window, string path) {
+        Box box; GetClientRect(window, out box);
+        using (var picture = new Bitmap(Math.Max(1, box.Right), Math.Max(1, box.Bottom))) {
+            using (var graphics = Graphics.FromImage(picture)) { var dc = graphics.GetHdc(); PrintWindow(window, dc, 3); graphics.ReleaseHdc(dc); }
+            picture.Save(path);
+        }
+    }
+}
+'@
+
+function Start-Runnel([string]$Exe, [string]$HomeFolder, [string]$Repository, [int]$Width = 1200, [int]$Height = 760) {
+    New-Item -ItemType Directory -Force $HomeFolder | Out-Null
+    [RunnelWindow]::SeePixels()
+    $before = $env:RUNNEL_HOME
+    $env:RUNNEL_HOME = (Resolve-Path $HomeFolder).Path
+    try {
+        $arguments = @{}
+        if ($Repository) { $arguments.ArgumentList = "`"$Repository`"" }
+        $process = Start-Process $Exe -PassThru @arguments
+    } finally { $env:RUNNEL_HOME = $before }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($process.HasExited -or $clock.Elapsed.TotalSeconds -gt 15) { throw 'Runnel did not open its window.' }
+        Start-Sleep -Milliseconds 50
+        $window = [RunnelWindow]::Find($process.Id, 'Runnel.Main')
+    } while ($window -eq [IntPtr]::Zero)
+    $scale = [RunnelWindow]::GetDpiForWindow($window) / 96
+    [RunnelWindow]::Resize($window, $Width * $scale, $Height * $scale)
+    Start-Sleep -Milliseconds 800
+    [pscustomobject]@{ Process = $process; Window = $window; Scale = $scale }
+}
+
+function Send-RunnelClick($App, [int]$X, [int]$Y, [switch]$Right) {
+    $at = [IntPtr](([int]($Y * $App.Scale) -shl 16) -bor [int]($X * $App.Scale))
+    $down, $up = if ($Right) { 0x204, 0x205 } else { 0x201, 0x202 }
+    [void][RunnelWindow]::PostMessage($App.Window, $down, [IntPtr]1, $at)
+    [void][RunnelWindow]::PostMessage($App.Window, $up, [IntPtr]0, $at)
+    Start-Sleep -Milliseconds 300
+}
+
+# To the edit box if one is open, as if it had the keyboard.
+function Send-RunnelKey($App, [int]$Key, [int]$Edit = 0) {
+    $edits = [RunnelWindow]::Edits($App.Window)
+    $target = if ($edits.Count -gt $Edit) { $edits[$Edit] } else { $App.Window }
+    [void][RunnelWindow]::PostMessage($target, 0x100, [IntPtr]$Key, [IntPtr]0)
+    Start-Sleep -Milliseconds 200
+}
+
+function Send-RunnelText($App, [string]$Text, [int]$Edit = 0) {
+    foreach ($letter in $Text.ToCharArray()) { [void][RunnelWindow]::PostMessage([RunnelWindow]::Edits($App.Window)[$Edit], 0x102, [IntPtr][int]$letter, [IntPtr]0) }
+    Start-Sleep -Milliseconds 300
+}
+
+# Of an open context menu with -Menu.
+function Save-RunnelPicture($App, [string]$Path, [switch]$Menu) {
+    $window = if ($Menu) { [RunnelWindow]::Find($App.Process.Id, '#32768') } else { $App.Window }
+    [RunnelWindow]::Save($window, $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path))
+}
+
+function Stop-Runnel($App) {
+    [void][RunnelWindow]::PostMessage($App.Window, 0x10, [IntPtr]0, [IntPtr]0)
+    if (-not $App.Process.WaitForExit(5000)) { $App.Process.Kill() }
+}

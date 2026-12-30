@@ -21,7 +21,7 @@ public sealed class SettingsStoreTests
     [Test]
     public void Save_ChangedSettings_LoadReturnsThem()
     {
-        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
+        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
 
         SettingsStore.Save(_path, settings);
 

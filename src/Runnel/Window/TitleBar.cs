@@ -1,6 +1,4 @@
-using Runnel.Native;
 using System.Drawing;
-using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.Window;
 
@@ -15,11 +13,11 @@ internal enum CaptionButton
 internal static class TitleBar
 {
     private const int Height96 = 28;
-    private const int ButtonWidth = 46;
-    private const int Padding = 10;
+    private const int ButtonWidth = 45;
+    private const int IconLeft = 10;
     private const float GlyphReach = 4.5f;
 
-    public static int Height(float dpiScale) => (int)(Height96 * dpiScale);
+    public static int Height(float dpiScale) => (int)MathF.Round(Height96 * dpiScale);
 
     public static Rectangle Bounds(CaptionButton button, int width, float dpiScale)
     {
@@ -40,27 +38,28 @@ internal static class TitleBar
         return null;
     }
 
-    public static void Draw(DibSurface frame, float dpiScale, TextPainter text, string title, bool isMaximized, CaptionButton? hovered)
+    public static void Draw(Canvas canvas, float dpiScale, bool isMaximized, CaptionButton? hovered, Action<int> openMenu)
     {
-        var bar = new Rectangle(0, 0, frame.Size.Width, Height(dpiScale));
-        frame.Fill(bar, Palette.TitleBar);
-        text.Draw(frame.Dc, title, Rectangle.Inflate(bar, -(int)(Padding * dpiScale), 0), Palette.TitleBarText, DRAW_TEXT_FORMAT.DT_LEFT);
+        var bar = new Rectangle(0, 0, canvas.Frame.Size.Width, Height(dpiScale));
+        canvas.Fill(bar, Palette.TitleBar);
+        canvas.Icon(Icons.Drop, new Rectangle(canvas.Scaled(IconLeft), 0, canvas.Scaled(Icons.Side), bar.Height), canvas.Palette.ToolbarSecondaryText);
+        MenuBar.Draw(canvas, open: null, showKeys: false, openMenu);
         foreach (var button in Enum.GetValues<CaptionButton>())
         {
             var bounds = Bounds(button, bar.Width, dpiScale);
             if (button == hovered)
             {
-                frame.Fill(bounds, button == CaptionButton.Close ? Palette.CloseHover : Palette.TitleBarHover);
+                canvas.Fill(bounds, button == CaptionButton.Close ? Palette.CloseHover : Palette.CaptionHover);
             }
 
-            DrawGlyph(frame, button, bounds, dpiScale, isMaximized, button == hovered ? Palette.White : Palette.TitleBarText);
+            DrawGlyph(canvas, button, bounds, dpiScale, isMaximized, button == hovered ? Palette.White : Palette.TitleBarText);
         }
 
         var line = Math.Max(1, (int)dpiScale);
-        frame.Fill(bar with { Y = bar.Bottom - line, Height = line }, Palette.TitleBarLine);
+        canvas.Fill(bar with { Y = bar.Bottom - line, Height = line }, Palette.TitleBarLine);
     }
 
-    private static void DrawGlyph(DibSurface frame, CaptionButton button, Rectangle bounds, float dpiScale, bool isMaximized, uint color)
+    private static void DrawGlyph(Canvas canvas, CaptionButton button, Rectangle bounds, float dpiScale, bool isMaximized, uint color)
     {
         PointF[][] lines = button switch
         {
@@ -73,7 +72,7 @@ internal static class TitleBar
         var reach = GlyphReach * dpiScale;
         foreach (var line in lines)
         {
-            Strokes.Draw(frame.Pixels(), frame.Size.Width, bounds, Array.ConvertAll(line, p => new PointF(center.X + (p.X * reach), center.Y + (p.Y * reach))), dpiScale, color);
+            Strokes.Draw(canvas.Frame.Pixels(), canvas.Frame.Size.Width, bounds, Array.ConvertAll(line, p => new PointF(center.X + (p.X * reach), center.Y + (p.Y * reach))), dpiScale, color);
         }
     }
 }

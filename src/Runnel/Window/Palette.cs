@@ -6,28 +6,181 @@ namespace Runnel.Window;
 // Behind the text of a diff line, and behind its line numbers.
 internal readonly record struct LineColors(uint Background, uint Gutter);
 
+internal readonly record struct ButtonColors(uint Background, uint Hover, uint Border, uint HoverBorder, uint Text);
+
 // The colours of Desktop Plus, as 0xAARRGGBB like the frame's pixels.
-internal sealed record Palette(bool IsDark, uint Background, uint Text, uint SecondaryText, uint Line, uint Hover, uint Thumb, uint DiffGutter, LineColors Added, LineColors Deleted, LineColors Block)
+internal sealed record Palette
 {
     // The title bar is dark in both themes.
     public const uint TitleBar = 0xFF24292E;
     public const uint TitleBarLine = 0xFF000000;
     public const uint TitleBarHover = 0xFF2F363D;
-    public const uint TitleBarText = 0xFFD1D5DA;
-    public const uint CloseHover = 0xFFC42B1C; // as in other Windows title bars
+    public const uint TitleBarText = 0xFFA0A0A0;
+    public const uint CaptionHover = 0xFF888888;
+    public const uint CloseHover = 0xFFE81123;
     public const uint White = 0xFFFFFFFF;
+    public const uint ToolTipText = 0xFFF6F8FA;
     public const uint Accent = 0xFF0366D6;
-    public const uint New = 0xFF28A745;
-    public const uint Modified = 0xFFDBAB09;
-    public const uint Removed = 0xFFD73A49;
-    public const uint Renamed = Accent;
-    public const uint Conflicted = 0xFFF66A0A;
+    public const uint AccentHover = 0xFF0372EF;
 
-    public static Palette Dark { get; } = new(true, 0xFF24292E, 0xFFF6F8FA, 0xFF959DA5, 0xFF141414, 0xFF2F363D, 0xFF586069, 0xFF1D2125,
-        new(0xFF113A1B, 0xFF0B2611), new(0xFF450C0F, 0xFF2F090A), new(0xFF1D2125, 0xFF171A1D));
+    public bool IsDark { get; init; }
 
-    public static Palette Light { get; } = new(false, White, 0xFF24292E, 0xFF6A737D, 0xFFE1E4E8, 0xFFF6F8FA, 0xFFC4C9CE, White,
-        new(0xFFE6FFED, 0xFFCDFFD8), new(0xFFFFEEF0, 0xFFFFDCE0), new(0xFFF1F8FF, 0xFFDBEDFF));
+    public uint Background { get; init; }
+
+    public uint Text { get; init; }
+
+    public uint SecondaryText { get; init; }
+
+    public uint Line { get; init; }
+
+    // Headers above lists, and the button that is not the main one.
+    public uint Header { get; init; }
+
+    public uint Hover { get; init; }
+
+    public uint Selected { get; init; }
+
+    public uint Thumb { get; init; }
+
+    public uint ThumbHover { get; init; }
+
+    // Of black, over what lies behind a menu or a list.
+    public float Shade { get; init; }
+
+    public uint ToolTip { get; init; }
+
+    public uint Link { get; init; }
+
+    public uint LineNumber { get; init; }
+
+    public uint Field { get; init; }
+
+    public uint FieldBorder { get; init; }
+
+    public uint Toolbar { get; init; }
+
+    public uint ToolbarLine { get; init; }
+
+    public uint ToolbarText { get; init; }
+
+    public uint ToolbarSecondaryText { get; init; }
+
+    public uint Menu { get; init; }
+
+    public uint MenuLine { get; init; }
+
+    public uint CountBadge { get; init; }
+
+    public uint PathBackground { get; init; }
+
+    public uint Error { get; init; }
+
+    public uint New { get; init; }
+
+    public uint Modified { get; init; }
+
+    public uint Removed { get; init; }
+
+    public uint Renamed { get; init; }
+
+    public uint Conflicted { get; init; }
+
+    public uint DiffGutter { get; init; }
+
+    public LineColors Added { get; init; }
+
+    public LineColors Deleted { get; init; }
+
+    public LineColors Block { get; init; }
+
+    public uint BlockText { get; init; }
+
+    public ButtonColors Primary { get; } = new(Accent, AccentHover, Accent, Accent, White);
+
+    public ButtonColors Secondary { get; init; }
+
+    public ButtonColors Destructive { get; init; }
+
+    public static Palette Dark { get; } = new()
+    {
+        IsDark = true,
+        Background = 0xFF24292E,
+        Text = 0xFFF6F8FA,
+        SecondaryText = 0xFF959DA5,
+        Line = 0xFF141414,
+        Header = 0xFF2B3137,
+        Hover = 0xFF2F363D,
+        Selected = 0xFF444D56,
+        Thumb = 0xFF505458,
+        ThumbHover = 0xFF919496,
+        Shade = 0.5f,
+        ToolTip = 0xFF2F363D,
+        Link = 0xFF2E8FFF,
+        LineNumber = 0xFF959DA5,
+        Field = 0xFF1D2125,
+        FieldBorder = 0xFF717B85,
+        Toolbar = 0xFF1D2125,
+        ToolbarLine = 0xFF141414,
+        ToolbarText = 0xFFF6F8FA,
+        ToolbarSecondaryText = 0xFF959DA5,
+        Menu = 0xFF2F363D,
+        MenuLine = 0xFF586069,
+        CountBadge = 0xFF444D56,
+        PathBackground = 0xFF444D56,
+        Error = 0xFFF97583,
+        New = 0xFF28A745,
+        Modified = 0xFFDBAB09,
+        Removed = 0xFFD73A49,
+        Renamed = 0xFF0366D6,
+        Conflicted = 0xFFF66A0A,
+        DiffGutter = 0xFF1D2125,
+        Added = new(0xFF113A1B, 0xFF0B2611),
+        Deleted = new(0xFF450C0F, 0xFF2F090A),
+        Block = new(0xFF1D2125, 0xFF171A1D),
+        BlockText = 0xFF959DA5,
+        Secondary = new(0xFF2F363D, 0xFF2F363D, 0xFF717B85, 0xFFD1D5DA, 0xFFF6F8FA),
+        Destructive = new(0xFF43262B, 0xFFB31D28, 0xFF86181D, 0xFF86181D, 0xFFF6F8FA),
+    };
+
+    public static Palette Light { get; } = new()
+    {
+        Background = White,
+        Text = 0xFF24292E,
+        SecondaryText = 0xFF6A737D,
+        Line = 0xFFE1E4E8,
+        Header = 0xFFF6F8FA,
+        Hover = 0xFFF6F8FA,
+        Selected = 0xFFEBEEF1,
+        Thumb = 0xFFCCCCCC,
+        ThumbHover = 0xFF808080,
+        Shade = 0.4f,
+        ToolTip = 0xFF24292E,
+        Link = 0xFF0372EF,
+        LineNumber = 0xFF444D56,
+        Field = White,
+        FieldBorder = 0xFF879099,
+        Toolbar = 0xFF24292E,
+        ToolbarLine = 0xFF000000,
+        ToolbarText = White,
+        ToolbarSecondaryText = 0xFFD1D5DA,
+        Menu = White,
+        MenuLine = 0xFFE1E4E8,
+        CountBadge = 0xFFE1E4E8,
+        PathBackground = 0xFFF1F8FF,
+        Error = 0xFF9E1C23,
+        New = 0xFF22863A,
+        Modified = 0xFFB08800,
+        Removed = 0xFFCB2431,
+        Renamed = 0xFF0366D6,
+        Conflicted = 0xFFC24E00,
+        DiffGutter = White,
+        Added = new(0xFFE6FFED, 0xFFCDFFD8),
+        Deleted = new(0xFFFFEEF0, 0xFFFFDCE0),
+        Block = new(0xFFF1F8FF, 0xFFDBEDFF),
+        BlockText = 0xFF586069,
+        Secondary = new(0xFFF6F8FA, White, 0xFF879099, 0xFF879099, 0xFF24292E),
+        Destructive = new(0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7, 0xFFF97583, 0xFF9E1C23),
+    };
 
     public static Palette For(Theme theme) => theme switch
     {

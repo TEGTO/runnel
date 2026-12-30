@@ -25,8 +25,11 @@ public sealed partial class FootprintTests
     private const nint VkDown = 0x28;
     private const uint ClientOnlyFullContent = 3;
     private const uint WmNull = 0;
-    // Of the selected file, as Windows orders the bytes.
-    private const uint Accent = 0xD66603;
+    private const uint WmLeftDown = 0x0201;
+    private const nint VkReturn = 0x0D;
+    private static readonly TimeSpan MaxSwitch = TimeSpan.FromMilliseconds(50);
+    // Of the selected file in the dark and in the light theme, as Windows orders the bytes.
+    private static readonly uint[] Selected = [0x564D44, 0xF1EEEB];
 
     private static readonly string[] StatusCommand = ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"];
 
@@ -163,12 +166,59 @@ public sealed partial class FootprintTests
     public Task ScrollDiff_EveryFrame_StaysWithinBudget() =>
         MeasureFramesAsync("scroll", (window, i) => SendMessageW(window, WmMouseWheel, (i < 200 ? -120 : 120) << 16, 0));
 
+    // From choosing it in the list until its files are drawn again.
+    [Test]
+    public async Task SwitchRepository_SeenBefore_ShowsWhatIsKnownWithinBudget()
+    {
+        const int Switches = 40;
+        using var folder = new TempFolder();
+        // Sorted after the other one.
+        var second = Path.Combine(folder.Path, "zz");
+        _ = Directory.CreateDirectory(second);
+        _ = GitCommand.Run(second, null, "init", "--quiet");
+        await File.WriteAllTextAsync(Path.Combine(second, "new.txt"), "new");
+        using var app = RunnelProcess.Start(_exe, _home, _repository);
+        try
+        {
+            WaitUntil(() => ShowsFiles(app));
+            using var handOver = RunnelProcess.Start(_exe, _home, second);
+            await handOver.WaitForExitAsync();
+            var window = app.MainWindowHandle;
+            BringToFront(window);
+            await Task.Delay(SettleTime);
+            var scale = GetDpiForWindow(window) / 96f;
+            var times = new List<double>();
+            var shown = 0;
+            for (var i = 0; i < Switches; i++)
+            {
+                _ = SendMessageW(window, WmLeftDown, 1, ((int)(50 * scale) << 16) | (int)(100 * scale));
+                _ = UpdateWindow(window);
+                _ = SendMessageW(window, WmKeyDown, i % 2 == 0 ? VkUp : VkDown, 0);
+                times.Add(FrameTime(window, i, (target, _) => SendMessageW(target, WmKeyDown, VkReturn, 0)));
+                // Another frame may be due already, such as for the mouse.
+                shown += HasFiles(window) ? 1 : 0;
+                await Task.Delay(50);
+            }
+
+            var sorted = times.Order().ToArray();
+            await TestContext.Out.WriteLineAsync($"switch: median {sorted[Switches / 2]:F1} ms, 95% {sorted[Switches * 95 / 100]:F1} ms");
+
+            Assert.That((shown, sorted[Switches * 95 / 100] < MaxSwitch.TotalMilliseconds), Is.EqualTo((Switches, true)));
+        }
+        finally
+        {
+            app.Kill();
+            await app.WaitForExitAsync();
+        }
+    }
+
     private async Task MeasureFramesAsync(string name, Action<nint, int> input)
     {
         using var app = RunnelProcess.Start(_exe, _home, _repository);
         try
         {
             WaitUntil(() => ShowsFiles(app));
+            BringToFront(app.MainWindowHandle);
             await Task.Delay(SettleTime);
             var frames = Enumerable.Range(0, 400).Select(i => FrameTime(app.MainWindowHandle, i, input)).Order().ToArray();
             var slow = frames[frames.Length * 95 / 100];
@@ -220,6 +270,7 @@ public sealed partial class FootprintTests
         _ = git.WaitForExit();
         return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
+
     private static double Median(IEnumerable<double> values) => values.Order().ToArray() is var sorted ? sorted[sorted.Length / 2] : 0;
 
     private static void WaitUntil(Func<bool> done)
@@ -235,6 +286,21 @@ public sealed partial class FootprintTests
         }
     }
 
+    // Only the window in front gets keys, and Windows moves the others to the slow cores of the processor, where a frame takes twice as long.
+    // Windows lets no program push itself to the front, but a window that is restored may go there.
+    private static void BringToFront(nint window)
+    {
+        const int Minimize = 6;
+        const int Restore = 9;
+        if (GetForegroundWindow() != window)
+        {
+            _ = ShowWindow(window, Minimize);
+            _ = ShowWindow(window, Restore);
+        }
+
+        WaitUntil(() => GetForegroundWindow() == window);
+    }
+
     private static double FrameTime(nint window, int frame, Action<nint, int> input)
     {
         var start = Stopwatch.GetTimestamp();
@@ -245,24 +311,20 @@ public sealed partial class FootprintTests
         return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
 
-    // The first file is selected, so the row below the title bar and the header has the accent colour.
-    private static bool ShowsFiles(Process app)
-    {
-        if (!IsDrawn(app))
-        {
-            return false;
-        }
+    private static bool ShowsFiles(Process app) => IsDrawn(app) && HasFiles(app.MainWindowHandle);
 
-        var window = app.MainWindowHandle;
+    // The first file is selected, so the row below the toolbar, the tabs and the header is highlighted.
+    private static bool HasFiles(nint window)
+    {
         var scale = GetDpiForWindow(window) / 96f;
         var screen = GetDC(0);
         var memory = CreateCompatibleDC(screen);
         // Large enough for the row, so taking the picture is quick.
-        var bitmap = CreateCompatibleBitmap(screen, (int)(20 * scale), (int)(80 * scale));
+        var bitmap = CreateCompatibleBitmap(screen, (int)(20 * scale), (int)(160 * scale));
         var previous = SelectObject(memory, bitmap);
         try
         {
-            return PrintWindow(window, memory, ClientOnlyFullContent) && GetPixel(memory, (int)(5 * scale), (int)(64 * scale)) == Accent;
+            return PrintWindow(window, memory, ClientOnlyFullContent) && Selected.Contains(GetPixel(memory, (int)(5 * scale), (int)(141 * scale)));
         }
         finally
         {
@@ -272,6 +334,7 @@ public sealed partial class FootprintTests
             _ = ReleaseDC(0, screen);
         }
     }
+
     // Nothing left to paint means the first frame is on its way to the screen.
     private static bool IsDrawn(Process app)
     {
@@ -298,6 +361,13 @@ public sealed partial class FootprintTests
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetUpdateRect(nint window, nint area, [MarshalAs(UnmanagedType.Bool)] bool erase);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint window, int command);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint window);

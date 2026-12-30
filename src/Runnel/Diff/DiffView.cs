@@ -11,8 +11,7 @@ internal sealed class DiffView
     public const int RowHeight = 20;
     private const int NumberWidth = 50;
     private const int Padding = 10;
-    private const int ThumbWidth = 6;
-    private const int MinThumb = 24;
+    private const int MarkWidth = 20;
 
     private FileDiff? _diff;
 
@@ -39,13 +38,13 @@ internal sealed class DiffView
 
         if (_diff.Note != null)
         {
-            canvas.Text.Draw(canvas.Frame.Dc, _diff.Note, area, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_CENTER);
+            canvas.Fonts.Text.Draw(canvas.Dc, _diff.Note, area, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
             return;
         }
 
         // The first row may be scrolled halfway out.
-        _ = PInvoke.SaveDC(canvas.Frame.Dc);
-        _ = PInvoke.IntersectClipRect(canvas.Frame.Dc, area.Left, area.Top, area.Right, area.Bottom);
+        _ = PInvoke.SaveDC(canvas.Dc);
+        _ = PInvoke.IntersectClipRect(canvas.Dc, area.Left, area.Top, area.Right, area.Bottom);
         var (first, last) = Rows.Visible;
         for (var row = first; row <= last; row++)
         {
@@ -53,48 +52,39 @@ internal sealed class DiffView
             DrawLine(canvas, _diff, _diff.Lines[row], bounds, area);
         }
 
-        _ = PInvoke.RestoreDC(canvas.Frame.Dc, -1);
-        DrawScrollBar(canvas, Rows, area);
-    }
-
-    public static void DrawScrollBar(Canvas canvas, RowList rows, Rectangle area)
-    {
-        var bar = rows.ScrollBar(canvas.Scaled(MinThumb));
-        if (bar.Needed)
-        {
-            var width = canvas.Scaled(ThumbWidth);
-            _ = PInvoke.GdiFlush(); // or the text below lands on top of it
-            canvas.Frame.Fill(new Rectangle(area.Right - width, area.Y + bar.ThumbStart, width, bar.ThumbLength), canvas.Palette.Thumb);
-        }
+        _ = PInvoke.RestoreDC(canvas.Dc, -1);
+        canvas.ScrollThumb(Rows, area);
     }
 
     private static void DrawLine(Canvas canvas, FileDiff diff, DiffLine line, Rectangle bounds, Rectangle area)
     {
         var palette = canvas.Palette;
-        var colors = line.Kind switch
+        var (colors, mark) = line.Kind switch
         {
-            DiffLineKind.Added => palette.Added,
-            DiffLineKind.Deleted => palette.Deleted,
-            DiffLineKind.Block => palette.Block,
-            DiffLineKind.Unchanged or DiffLineKind.Remark or _ => new LineColors(palette.Background, palette.DiffGutter),
+            DiffLineKind.Added => (palette.Added, "+"),
+            DiffLineKind.Deleted => (palette.Deleted, "-"),
+            DiffLineKind.Block => (palette.Block, string.Empty),
+            DiffLineKind.Unchanged or DiffLineKind.Remark or _ => (new LineColors(palette.Background, palette.DiffGutter), string.Empty),
         };
         var number = canvas.Scaled(NumberWidth);
         var padding = canvas.Scaled(Padding);
         var gutter = bounds with { Width = 2 * number };
-        // The first and last row are only partly visible.
+        // Straight into the frame: nothing was drawn there before, and this runs for every line of every scrolled frame.
         canvas.Frame.Fill(Rectangle.Intersect(gutter, area), colors.Gutter);
         canvas.Frame.Fill(Rectangle.Intersect(Rectangle.FromLTRB(gutter.Right, bounds.Top, bounds.Right, bounds.Bottom), area), colors.Background);
         DrawNumber(line.OldNumber, gutter.Left);
         DrawNumber(line.NewNumber, gutter.Left + number);
 
-        var isQuiet = line.Kind is DiffLineKind.Block or DiffLineKind.Remark;
-        canvas.Code.DrawCode(canvas.Frame.Dc, diff.TextOf(line), Rectangle.FromLTRB(gutter.Right + padding, bounds.Top, bounds.Right, bounds.Bottom), isQuiet ? palette.SecondaryText : palette.Text);
+        var color = line.Kind is DiffLineKind.Block or DiffLineKind.Remark ? palette.BlockText : palette.Text;
+        var text = Rectangle.FromLTRB(gutter.Right + padding, bounds.Top, bounds.Right, bounds.Bottom);
+        canvas.Fonts.Code.DrawCode(canvas.Dc, mark, text, color);
+        canvas.Fonts.Code.DrawCode(canvas.Dc, diff.TextOf(line), Rectangle.FromLTRB(text.Left + canvas.Scaled(MarkWidth), text.Top, text.Right, text.Bottom), color);
 
         void DrawNumber(int value, int left)
         {
             if (value > 0)
             {
-                canvas.Code.DrawNumber(canvas.Frame.Dc, value, new Rectangle(left, bounds.Top, number - (padding / 2), bounds.Height), palette.SecondaryText);
+                canvas.Fonts.Code.DrawNumber(canvas.Dc, value, new Rectangle(left, bounds.Top, number - (padding / 2), bounds.Height), palette.LineNumber);
             }
         }
     }

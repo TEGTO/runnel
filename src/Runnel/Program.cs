@@ -1,6 +1,7 @@
 using Runnel.App;
 using Runnel.Git;
 using Runnel.Logging;
+using Runnel.Repositories;
 using Runnel.Settings;
 using Runnel.Window;
 
@@ -38,27 +39,43 @@ internal static class Program
             log.Warning(warning);
         }
 
-        var git = GitExecutable.Find();
-        var problem = ProblemWith(git);
+        var found = GitExecutable.Find();
+        var problem = ProblemWith(found);
+        var git = found == null || problem != null ? null : new GitRunner(found);
         // Before the window is created: Git reads the repository in the meantime.
-        var folder = folders.FirstOrDefault() ?? settings.Repository;
-        var opened = folder == null ? null : Read(folder);
-        using var window = new MainWindow(settings, changed => Save(changed, log));
-        if (folder != null)
+        var last = settings.Repository != null && RepositoryFiles.IsRoot(settings.Repository) ? settings.Repository : null;
+        var root = folders.Length > 0 ? RepositoryFiles.FindRoot(folders[0]) : last;
+        var worker = git == null || root == null ? null : MainWindow.Read(git, root);
+        var (repositories, damage) = RepositoryBook.Load(AppPaths.RepositoriesFile);
+        if (damage != null)
         {
-            window.Open(RepositoryReader.FindRoot(folder) ?? folder, opened);
+            log.Warning(damage);
         }
 
+        var book = new RepositoryBook(repositories, all => Try(() => JsonFile.Save(AppPaths.RepositoriesFile, RepositoryBook.Serialize(all)), log));
+        using var window = new MainWindow(settings, new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git));
         if (problem != null)
         {
-            window.Fail(problem);
+            window.Fail("Runnel needs Git", problem);
+        }
+        else if (root != null)
+        {
+            window.Open(root, worker);
+        }
+        else if (folders.Length > 0)
+        {
+            window.OpenFolder(folders[0]);
+        }
+        else if (settings.Repository != null)
+        {
+            window.Open(settings.Repository, worker: null);
         }
 
         instance.Listen(paths =>
         {
             if (paths is [var path, ..])
             {
-                window.Open(RepositoryReader.FindRoot(path) ?? path, Read(path));
+                window.OpenFolder(path);
             }
 
             window.BringToFront();
@@ -66,36 +83,24 @@ internal static class Program
         window.Show();
         MessageLoop.Run();
         return 0;
-
-        RepositoryWorker? Read(string path)
-        {
-            if (git == null || problem != null || RepositoryReader.FindRoot(path) is not { } root)
-            {
-                return null;
-            }
-
-            var worker = new RepositoryWorker(new RepositoryReader(new GitRunner(git), root));
-            worker.Refresh();
-            return worker;
-        }
     }
 
     private static string? ProblemWith(GitExecutable? git) => git switch
     {
         null => "Git was not found. Install it from https://git-scm.com and start Runnel again.",
-        { Version: { } version } when version < GitExecutable.Oldest => $"Git {version} is too old. Runnel needs {GitExecutable.Oldest} or newer, from https://git-scm.com",
+        { Version: { } version } when version < GitExecutable.Oldest => $"Git {version} is too old. Install {GitExecutable.Oldest} or newer from https://git-scm.com and start Runnel again.",
         _ => null,
     };
 
-    private static void Save(AppSettings settings, FileLog log)
+    private static void Try(Action save, FileLog log)
     {
         try
         {
-            SettingsStore.Save(AppPaths.SettingsFile, settings);
+            save();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            log.Warning($"Settings were not saved: {ex.Message}");
+            log.Warning($"Not saved: {ex.Message}");
         }
     }
 }

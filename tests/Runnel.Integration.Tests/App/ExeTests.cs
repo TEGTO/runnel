@@ -1,5 +1,6 @@
 using Runnel.Integration.Tests.Git;
 using Runnel.Tests.Shared;
+using System.Text.Json;
 using System.Diagnostics;
 
 namespace Runnel.Integration.Tests.App;
@@ -29,6 +30,21 @@ public sealed class ExeTests
             Assert.That(exit, Is.Zero);
             Assert.That(await File.ReadAllTextAsync(Path.Combine(_home.Path, "settings.json")), Does.Contain("\"Window\""));
         }
+    }
+
+    [Test]
+    public async Task Run_LastRepositoryIsGoneFromInsideAnother_DoesNotOpenTheOther()
+    {
+        using var outer = new TestRepository();
+        var inner = Directory.CreateDirectory(Path.Combine(outer.Root, "inner")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(_home.Path, "settings.json"), $$"""{ "Repository": {{JsonSerializer.Serialize(inner)}} }""");
+        using var app = Start();
+        Assert.That(app.WaitForInputIdle(RunnelProcess.Timeout), Is.True);
+
+        Assert.That(() => TitleOf(app) == "inner - Runnel", Is.True.After(5000, 20));
+
+        Assert.That(app.CloseMainWindow(), Is.True);
+        _ = await RunnelProcess.ExitCodeAsync(app);
     }
 
     [Test]

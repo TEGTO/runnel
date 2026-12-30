@@ -12,21 +12,6 @@ internal sealed class RepositoryReader(GitRunner git, string root)
     // What Git compares with before the first commit.
     private const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-    // The folder that has the repository in it, for a folder anywhere inside. Null outside of any.
-    public static string? FindRoot(string folder)
-    {
-        for (var current = new DirectoryInfo(folder); current != null; current = current.Parent)
-        {
-            // A file in worktrees and submodules.
-            if (Path.Exists(Path.Combine(current.FullName, ".git")))
-            {
-                return current.FullName;
-            }
-        }
-
-        return null;
-    }
-
     public async Task<RepositoryStatus> ReadStatusAsync(CancellationToken cancel)
     {
         var output = await git.RunAsync(root, ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"], MaxStatusBytes, cancel);

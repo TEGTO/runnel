@@ -27,62 +27,13 @@ $env:GIT_CONFIG_GLOBAL = "$clientsFolder\gitconfig"
 Set-Content $env:GIT_CONFIG_GLOBAL "[user]`n`tname = Test`n`temail = test@example.com"
 if (-not (Test-Path "$clientsFolder\sourcegit\data\preference.json")) { Set-Content "$clientsFolder\sourcegit\data\preference.json" '{"Check4UpdatesOnStartup":false}' }
 
-# Desktop Plus is measured as a copy: the installed one would register itself for links and could update itself.
-# On an empty profile it imports the settings of its predecessors, and with them the repositories and the account of the user.
-$desktop = "$clientsFolder\desktop-plus"
-$installed = Get-ChildItem $DesktopPlus -Directory -Filter 'app-*' -ErrorAction SilentlyContinue | Sort-Object { [version]($_.Name -replace '[^0-9.]*([0-9.]+).*', '$1') } | Select-Object -Last 1
-if ($installed -and -not (Test-Path "$desktop\prepared")) {
-    robocopy $installed.FullName $desktop /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw 'Desktop Plus was not copied.' }
-    $bytes = [Text.Encoding]::GetEncoding(28591) # one letter per byte, so nothing else in the files changes
-    $main = [IO.File]::ReadAllText("$desktop\resources\app\main.js", $bytes)
-    $quiet = [regex]::Replace($main, '[\w().]+\.app\.setAsDefaultProtocolClient\([^)]*\)', 'void 0')
-    if ($quiet -eq $main) { throw 'This version of Desktop Plus registers itself in another way: look at its main.js first.' }
-    $alone = $quiet.Replace('["GitHub Desktop Plus","GitHub Desktop"]', '[]')
-    if ($alone -eq $quiet) { throw 'This version of Desktop Plus imports older settings in another way: look at its main.js first.' }
-    [IO.File]::WriteAllText("$desktop\resources\app\main.js", $alone, $bytes)
-    $renderer = [IO.File]::ReadAllText("$desktop\resources\app\renderer.js", $bytes)
-    # Past the welcome screen, and without sending usage data.
-    [IO.File]::WriteAllText("$desktop\resources\app\renderer.js", "localStorage.setItem('has-shown-welcome-flow','1');localStorage.setItem('stats-opt-out','1');localStorage.setItem('has-sent-stats-opt-in-ping','1');`n$renderer", $bytes)
-    Set-Content "$desktop\prepared" $installed.Name
-}
-
+. "$PSScriptRoot\desktop-plus.ps1"
+$desktop = Install-DesktopPlusCopy "$clientsFolder\desktop-plus" $DesktopPlus
 $desktopData = "$clientsFolder\desktop-plus-data"
-New-Item -ItemType Directory -Force $desktopData | Out-Null
-Set-Content "$desktopData\.config-migrated" '' # the import again: with this file it is skipped
-
-# Desktop Plus asks before it opens a repository for the first time. This answers in its page, through the port for developer tools.
-function Add-ToDesktopPlus {
-    $process = Start-Process "$desktop\DesktopPlus.exe" -ArgumentList "`"--user-data-dir=$desktopData`" --remote-debugging-port=0 `"--cli-open=$Repository`"" -PassThru
-    try {
-        Start-Sleep 8
-        $log = Get-Content (Get-ChildItem "$desktopData\logs" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-        if (-not ($log -match 'loading 0 repositories') -or ($log -match 'found account|Migrating')) { throw 'Desktop Plus did not start with an empty profile.' }
-        $port = (Get-Content "$desktopData\DevToolsActivePort")[0]
-        $page = Invoke-RestMethod "http://127.0.0.1:$port/json" | ForEach-Object { $_ } | Where-Object type -eq 'page' | Select-Object -First 1
-        $socket = [Net.WebSockets.ClientWebSocket]::new()
-        $socket.ConnectAsync($page.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait()
-        $script = "document.querySelector('dialog#add-existing-repository button[type=submit]').click()"
-        $message = [Text.Encoding]::UTF8.GetBytes((@{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script } } | ConvertTo-Json -Compress))
-        $socket.SendAsync([ArraySegment[byte]]$message, 'Text', $true, [Threading.CancellationToken]::None).Wait()
-        $answer = [byte[]]::new(8192)
-        $read = $socket.ReceiveAsync([ArraySegment[byte]]$answer, [Threading.CancellationToken]::None).Result
-        $text = [Text.Encoding]::UTF8.GetString($answer, 0, $read.Count)
-        if ($text -match 'exceptionDetails') { throw "Desktop Plus did not ask to add the repository: $text" }
-        Start-Sleep 5
-        $process.CloseMainWindow() | Out-Null
-        if (-not $process.WaitForExit(10000)) { throw 'Desktop Plus did not close.' }
-    }
-    finally {
-        if (-not $process.HasExited) { $process.Kill() }
-    }
-    Set-Content "$desktopData\added" $Repository
-}
-
 $clients = @(
     @{ Name = 'Runnel'; Exe = "$root\artifacts\publish\Runnel.exe"; Folder = "$root\artifacts\publish"; Arguments = '"{0}"' }
     @{ Name = 'SourceGit'; Exe = "$clientsFolder\sourcegit\SourceGit.exe"; Folder = "$clientsFolder\sourcegit"; Arguments = '"{0}"' }
-    @{ Name = 'Desktop Plus'; Exe = "$desktop\DesktopPlus.exe"; Folder = $desktop; Arguments = "`"--user-data-dir=$desktopData`" `"--cli-open={0}`"" }
+    @{ Name = 'Desktop Plus'; Exe = "$clientsFolder\desktop-plus\DesktopPlus.exe"; Folder = "$clientsFolder\desktop-plus"; Arguments = "`"--user-data-dir=$desktopData`" `"--cli-open={0}`"" }
 ) | Where-Object { Test-Path $_.Exe }
 
 Add-Type -ReferencedAssemblies System.Drawing @'
@@ -238,7 +189,11 @@ function Measure-Client($Client) {
     }
 }
 
-if ((Test-Path "$desktop\prepared") -and (Get-Content "$desktopData\added" -ErrorAction SilentlyContinue) -ne $Repository) { Add-ToDesktopPlus }
+if ($desktop -and (Get-Content "$desktopData\added" -ErrorAction SilentlyContinue) -ne $Repository) {
+    $page = Start-DesktopPlusCopy $desktop $desktopData
+    try { Add-DesktopPlusRepository $page $Repository } finally { Stop-DesktopPlusCopy $page }
+    Set-Content "$desktopData\added" $Repository
+}
 
 $samples = @{}
 $git = @()

@@ -17,6 +17,9 @@ internal sealed record AppSettings
     // The one that was open last.
     public string? Repository { get; init; }
 
+    // Of the list of changes, at 96 dpi.
+    public int SidebarWidth { get; init; } = 250;
+
     // As it was when the window was last closed.
     public WindowPlace? Window { get; init; }
 }

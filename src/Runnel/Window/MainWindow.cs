@@ -1,6 +1,9 @@
 using Runnel.Changes;
+using Runnel.Git;
 using Runnel.Native;
+using Runnel.Repositories;
 using Runnel.Settings;
+using System.Collections.Concurrent;
 using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -10,33 +13,39 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Runnel.Window;
 
+// What the window works with. Git is null when it isn't installed or too old.
+internal sealed record WindowServices(Action<AppSettings> Save, RepositoryBook Book, GitRunner? Git);
+
 internal sealed unsafe partial class MainWindow : IDisposable
 {
     private const string Title = "Runnel";
-    private const int DefaultWidth = 960;
-    private const int DefaultHeight = 660;
+    private const uint WmPosted = PInvoke.WM_APP;
 
     private readonly NativeWindow _window;
-    private readonly Action<AppSettings> _save;
+    private readonly WindowServices _services;
+    private readonly ConcurrentQueue<Action> _posted = [];
     private AppSettings _settings;
     private Palette _palette;
     private float _dpiScale;
-    private TextPainter _text;
-    private TextPainter _code;
+    private Fonts _fonts;
     private DibSurface? _frame;
-    private bool _onlyDiffMoved;
+    // What has changed since the last frame. Neither when Windows itself asks for a new one, which then has to be complete.
+    private bool _isStale;
+    private bool _isDiffMoved;
 
-    public MainWindow(AppSettings settings, Action<AppSettings> save)
+    public MainWindow(AppSettings settings, WindowServices services)
     {
-        (_settings, _save, _palette) = (settings, save, Palette.For(settings.Theme));
-        var bounds = new Rectangle(PInvoke.CW_USEDEFAULT, PInvoke.CW_USEDEFAULT, DefaultWidth, DefaultHeight);
+        (_settings, _services, _palette) = (settings, services, Palette.For(settings.Theme));
+        var bounds = new Rectangle(PInvoke.CW_USEDEFAULT, PInvoke.CW_USEDEFAULT, MinWidth, MinHeight);
         _window = new NativeWindow("Runnel.Main", new WindowOptions(Style: WINDOW_STYLE.WS_OVERLAPPEDWINDOW | WINDOW_STYLE.WS_CLIPCHILDREN, Bounds: bounds), OnMessage);
         _dpiScale = PInvoke.GetDpiForWindow(Handle) / 96f;
-        (_text, _code) = (new TextPainter(_dpiScale), new TextPainter(_dpiScale, TextPainter.Code));
-        _changes = new ChangesView((file, head) => _worker?.ReadDiff(file, head)) { Message = NothingOpen };
+        _fonts = new Fonts(_dpiScale);
+        _host = new PopupHost(Handle, Redraw, ClosePopup);
+        _changes = new ChangesView((file, head) => _worker?.ReadDiff(file, head), Redraw, RedrawDiff);
         _ = PInvoke.SetWindowText(Handle, Title);
+        PInvoke.DragAcceptFiles(Handle, true);
         // Windows asked for the frame while the window was being created, before it could answer.
-        _ = PInvoke.SetWindowPos(Handle, HWND.Null, 0, 0, (int)(DefaultWidth * _dpiScale), (int)(DefaultHeight * _dpiScale),
+        _ = PInvoke.SetWindowPos(Handle, HWND.Null, 0, 0, (int)(MinWidth * _dpiScale), (int)(MinHeight * _dpiScale),
             SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
         if (settings.Window is { } place)
         {
@@ -59,20 +68,32 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     public void Show() => PInvoke.ShowWindow(Handle, _settings.Window is { IsMaximized: true } ? SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED : SHOW_WINDOW_CMD.SW_SHOWNORMAL);
 
+    // Runs it on the window's thread. For other threads.
+    public void Post(Action action)
+    {
+        _posted.Enqueue(action);
+        _ = PInvoke.PostMessage(Handle, WmPosted, 0, 0);
+    }
+
     public void Dispose()
     {
+        _searching?.Cancel();
+        _searching?.Dispose();
+        ClosePopup();
         _worker?.Dispose();
         _window.Dispose();
         _frame?.Dispose();
-        _text.Dispose();
-        _code.Dispose();
+        _fonts.Dispose();
     }
 
-    private nint? OnMessage(uint msg, WPARAM wParam, LPARAM lParam) => OnFrameMessage(msg, wParam, lParam) ?? OnChangesMessage(msg, wParam, lParam) ?? msg switch
+    private nint? OnMessage(uint msg, WPARAM wParam, LPARAM lParam) => OnFrameMessage(msg, wParam, lParam) ?? OnInputMessage(msg, wParam, lParam) ?? msg switch
     {
+        WmPosted => Done(RunPosted),
+        PInvoke.WM_ACTIVATEAPP when wParam.Value != 0 => Done(Refresh),
         PInvoke.WM_PAINT => Done(Paint),
         PInvoke.WM_ERASEBKGND => 1, // Paint covers everything; erasing first would flicker
         PInvoke.WM_SIZE => Done(Redraw),
+        PInvoke.WM_TIMER => Done(ShowTip),
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
         PInvoke.WM_CLOSE => Done(Close),
@@ -87,24 +108,36 @@ internal sealed unsafe partial class MainWindow : IDisposable
         return 0;
     }
 
+    private void RunPosted()
+    {
+        while (_posted.TryDequeue(out var action))
+        {
+            action();
+        }
+    }
+
     private void Close()
     {
         SavePlace();
         _ = PInvoke.DestroyWindow(Handle);
     }
 
-    private void SavePlace()
+    private void SavePlace() => SaveSettings(_settings with { Window = Place, SidebarWidth = _sidebar ?? _settings.SidebarWidth });
+
+    private void SaveSettings(AppSettings settings)
     {
-        _settings = _settings with { Window = Place };
-        _save(_settings);
+        if (settings != _settings)
+        {
+            _settings = settings;
+            _services.Save(settings);
+        }
     }
 
     private void DpiChanged(int dpi, RECT suggested)
     {
         _dpiScale = dpi / 96f;
-        _text.Dispose();
-        _code.Dispose();
-        (_text, _code) = (new TextPainter(_dpiScale), new TextPainter(_dpiScale, TextPainter.Code));
+        _fonts.Dispose();
+        _fonts = new Fonts(_dpiScale);
         _ = PInvoke.SetWindowPos(Handle, HWND.Null, suggested.left, suggested.top, suggested.Width, suggested.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
         Redraw();
@@ -120,13 +153,14 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void Redraw()
     {
-        _onlyDiffMoved = false;
+        _isStale = true;
         _ = PInvoke.InvalidateRect(Handle, (RECT*)null, false);
     }
 
     // The file list costs twice as much as the diff, and would make scrolling the diff miss frames.
     private void RedrawDiff()
     {
+        _isDiffMoved = true;
         var area = _changes.DiffArea;
         var box = new RECT(area.Left, area.Top, area.Right, area.Bottom);
         _ = PInvoke.InvalidateRect(Handle, &box, false);
@@ -142,34 +176,72 @@ internal sealed unsafe partial class MainWindow : IDisposable
             {
                 _frame?.Dispose();
                 _frame = new DibSurface(size);
-                _onlyDiffMoved = false;
+                _isStale = true;
             }
 
-            Compose(_frame);
-            // Until something asks for all of it again.
-            _onlyDiffMoved = true;
+            var isDiffOnly = _isDiffMoved && !_isStale && _popup == null && _problem == null && _tip == null;
+            // Before drawing, which may ask for another frame.
+            (_isDiffMoved, _isStale) = (false, false);
+            Compose(_frame, isDiffOnly);
             _ = PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, _frame.Dc, 0, 0, ROP_CODE.SRCCOPY);
         }
 
         _ = PInvoke.EndPaint(Handle, paint);
     }
 
-    private void Compose(DibSurface frame)
+    private void Compose(DibSurface frame, bool isDiffOnly)
     {
-        var canvas = new Canvas(frame, _dpiScale, _palette, _text, _code);
-        if (_onlyDiffMoved)
+        var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _popup == null ? _mouse : null) { FocusedStop = _popup == null ? _focusedStop : -1 };
+        if (isDiffOnly)
         {
             _changes.DrawDiff(canvas);
         }
         else
         {
-            var area = new Rectangle(Point.Empty, frame.Size);
-            frame.Fill(area, _palette.Background);
-            _changes.Draw(canvas, Rectangle.FromLTRB(0, TitleBar.Height(_dpiScale), area.Right, area.Bottom));
-            TitleBar.Draw(frame, _dpiScale, _text, _title, IsMaximized, _hovered);
+            var window = new Rectangle(Point.Empty, frame.Size);
+            frame.Fill(window, _palette.Background);
+            DrawContent(canvas, window);
+            TitleBar.Draw(canvas, _dpiScale, IsMaximized, _hovered, menu => OpenMenu(menu, isByKeyboard: false));
+            _menusEnd = MenuBar.Bounds(canvas)[^1].Right;
+            if (_popup != null)
+            {
+                // Its own areas are the only ones that count.
+                canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse);
+                _popup.Draw(canvas, window);
+            }
+
+            _stops = canvas.Stops;
+            _tip?.Draw(canvas, window);
+            _areas = canvas.Areas;
+            _hot = HotAt(_mouse);
         }
 
         // GDI batches its text, and the pixels are read by the next frame's strokes.
         _ = PInvoke.GdiFlush();
+    }
+
+    private void DrawContent(Canvas canvas, Rectangle window)
+    {
+        var top = _path == null && _services.Book.All.Count == 0 ? TitleBar.Height(_dpiScale) : Toolbar.Bottom(canvas);
+        var area = Rectangle.FromLTRB(0, top, window.Right, window.Bottom);
+        if (_problem != null)
+        {
+            BlankView.DrawProblem(canvas, area, _problem);
+        }
+        else if (_path == null)
+        {
+            BlankView.DrawStart(canvas, area, StartCards);
+        }
+        else
+        {
+            var width = SidebarWidth(window.Width);
+            _changes.Draw(canvas, area, width);
+            _ = canvas.Area(new HotArea(new Rectangle(canvas.Scaled(width) - canvas.Scaled(3), top, canvas.Scaled(6), area.Height), DragSidebar, IsDivider: true));
+        }
+
+        if (top == Toolbar.Bottom(canvas))
+        {
+            Toolbar.Draw(canvas, new ToolbarState(_path, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, _popup is RepositoryPopup), SidebarWidth(window.Width), OpenRepositoryList, at => Choose(at, ItemsFor(_services.Book.Find(_path!) ?? new Repository(_path!))));
+        }
     }
 }

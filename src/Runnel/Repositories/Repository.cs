@@ -1,0 +1,7 @@
+namespace Runnel.Repositories;
+
+// One in the list. Owner is where its remote is kept, such as "gitlab.com/team"; Group is what the user sorted it under. OpenedAt is in UTC ticks.
+internal sealed record Repository(string Path, string? Owner = null, string? Group = null, bool IsPinned = false, long OpenedAt = 0)
+{
+    public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } name ? name : Path;
+}

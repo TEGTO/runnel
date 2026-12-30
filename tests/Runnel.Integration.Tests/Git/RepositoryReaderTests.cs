@@ -1,5 +1,6 @@
 using Runnel.Diff;
 using Runnel.Git;
+using Runnel.Repositories;
 
 namespace Runnel.Integration.Tests.Git;
 
@@ -170,8 +171,8 @@ public sealed class RepositoryReaderTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(RepositoryReader.FindRoot(Path.Combine(_repository.Root, "a", "b")), Is.EqualTo(_repository.Root));
-            Assert.That(RepositoryReader.FindRoot(Path.GetPathRoot(_repository.Root)!), Is.Null);
+            Assert.That(RepositoryFiles.FindRoot(Path.Combine(_repository.Root, "a", "b")), Is.EqualTo(_repository.Root));
+            Assert.That(RepositoryFiles.FindRoot(Path.GetPathRoot(_repository.Root)!), Is.Null);
         }
     }
 
