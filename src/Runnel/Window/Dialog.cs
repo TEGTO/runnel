@@ -66,6 +66,9 @@ internal sealed class Dialog : Popup
 
     public PointF[][]? AnswerIcon { get; set; }
 
+    // At 96 dpi, for a long answer.
+    public int AnswerWidth { get; set; } = ButtonWidth;
+
     // While something is being done the answer can't be given again.
     public bool IsBusy { get; private set; }
 
@@ -218,7 +221,8 @@ internal sealed class Dialog : Popup
     {
         var (width, height) = (canvas.Scaled(ButtonWidth), canvas.Scaled(ButtonHeight));
         var cancel = new Rectangle(footer.Right - width, footer.Bottom - canvas.Scaled(Padding) - height, width, height);
-        var answer = HasCancel ? cancel with { X = cancel.X - canvas.Scaled(5) - width } : cancel;
+        var answerWidth = canvas.Scaled(AnswerWidth);
+        var answer = HasCancel ? cancel with { X = cancel.X - canvas.Scaled(5) - answerWidth, Width = answerWidth } : cancel;
         if (IsAnswerFocused || IsCancelFocused)
         {
             canvas.FocusRing(IsAnswerFocused ? answer : cancel);

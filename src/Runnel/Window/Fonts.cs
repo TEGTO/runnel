@@ -1,4 +1,5 @@
 using Runnel.Native;
+using System.Drawing;
 
 namespace Runnel.Window;
 
@@ -6,6 +7,11 @@ namespace Runnel.Window;
 internal sealed class Fonts(float scale) : IDisposable
 {
     private const string Light = "Segoe UI Light";
+    // Room for the soft edge around an icon.
+    private const int IconMargin = 2;
+
+    // By icon, size and where between two pixels it starts. Several dozen are in every frame, and working out their edges each time took a third of it.
+    private readonly Dictionary<(PointF[][], float, float, float), (byte[] Covered, int Side)> _icons = [];
 
     public TextPainter Text { get; } = new(scale, TextPainter.Interface, 12);
 
@@ -22,6 +28,22 @@ internal sealed class Fonts(float scale) : IDisposable
     public TextPainter Huge { get; } = new(scale, Light, 42);
 
     public TextPainter Code { get; } = new(scale, TextPainter.Code, 11);
+
+    // The top left corner may lie between two pixels.
+    public void DrawIcon(DibSurface frame, Rectangle clip, PointF[][] icon, PointF at, float side, uint color)
+    {
+        var (x, y) = ((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y));
+        var key = (icon, side, at.X - x, at.Y - y);
+        if (!_icons.TryGetValue(key, out var mask))
+        {
+            var size = side / Icons.Side * scale;
+            var pixels = (int)MathF.Ceiling(side * scale) + 1 + (2 * IconMargin);
+            var lines = Array.ConvertAll(icon, line => Array.ConvertAll(line, p => new PointF(IconMargin + key.Item3 + (p.X * size), IconMargin + key.Item4 + (p.Y * size))));
+            _icons[key] = mask = (Strokes.Mask(lines, Icons.LineWidth * scale, pixels), pixels);
+        }
+
+        Strokes.Blend(frame.Pixels(), frame.Size.Width, clip, mask.Covered, new Rectangle(x - IconMargin, y - IconMargin, mask.Side, mask.Side), color);
+    }
 
     public void Dispose()
     {

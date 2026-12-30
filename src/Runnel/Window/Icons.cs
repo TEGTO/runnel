@@ -18,6 +18,12 @@ internal static class Icons
     public static readonly PointF[][] Folders = [Box(4.5f, 4.5f, 10, 8.5f), [new(1.5f, 10), new(1.5f, 1.8f), new(11, 1.8f)]];
     public static readonly PointF[][] Plus = [[new(3, 8), new(13, 8)], [new(8, 3), new(8, 13)]];
     public static readonly PointF[][] Tick = [[new(3, 8.5f), new(6.5f, 12), new(13.2f, 4.6f)]];
+    public static readonly PointF[][] Dash = [[new(3.5f, 8), new(12.5f, 8)]];
+    public static readonly PointF[][] List = [[new(5.5f, 3.5f), new(14, 3.5f)], [new(5.5f, 8), new(14, 8)], [new(5.5f, 12.5f), new(14, 12.5f)], [new(2, 3.5f), new(2.6f, 3.5f)], [new(2, 8), new(2.6f, 8)], [new(2, 12.5f), new(2.6f, 12.5f)]];
+    public static readonly PointF[][] Open = [[new(4, 6), new(8, 10), new(12, 6)]];
+    public static readonly PointF[][] Closed = [[new(6, 4), new(10, 8), new(6, 12)]];
+    public static readonly PointF[][] Bulb = [[new(6, 11.5f), new(6, 10.3f), .. Arc(8, 6, 4.4f, 125, 415), new(10, 10.3f), new(10, 11.5f)], [new(6, 12), new(10, 12)], [new(6.8f, 14.5f), new(9.2f, 14.5f)]];
+    public static readonly PointF[][] Code = [[new(5, 4), new(1.2f, 8), new(5, 12)], [new(11, 4), new(14.8f, 8), new(11, 12)]];
     public static readonly PointF[][] Warning = [[new(8, 1.8f), new(15, 14), new(1, 14), new(8, 1.8f)], [new(8, 6.3f), new(8, 9.6f)], [new(8, 11.7f), new(8, 11.8f)]];
     public static readonly PointF[][] Stop = [[new(5, 1.2f), new(11, 1.2f), new(14.8f, 5), new(14.8f, 11), new(11, 14.8f), new(5, 14.8f), new(1.2f, 11), new(1.2f, 5), new(5, 1.2f)], [new(8, 4.5f), new(8, 8.6f)], [new(8, 11.2f), new(8, 11.3f)]];
     public static readonly PointF[][] New = [StatusBox, [new(8, 5), new(8, 11)], [new(5, 8), new(11, 8)]];

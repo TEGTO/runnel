@@ -1,3 +1,4 @@
+using Runnel.Diff;
 using System.Drawing;
 using Windows.Win32.Graphics.Gdi;
 
@@ -8,7 +9,7 @@ internal abstract class DialogField : IDisposable
 {
     protected const int LineHeight = 18;
     protected const int BoxHeight = 25;
-    protected const int TickSide = 13;
+    protected const int TickSide = Canvas.TickSide;
 
     public virtual bool CanFocus => true;
 
@@ -37,24 +38,6 @@ internal abstract class DialogField : IDisposable
 
     protected virtual void Dispose(bool disposing)
     {
-    }
-
-    protected static void DrawTick(Canvas canvas, Rectangle row, string text, bool isOn, bool hasFocus)
-    {
-        var side = canvas.Scaled(TickSide);
-        var box = new Rectangle(row.X, row.Y + ((row.Height - side) / 2), side, side);
-        if (hasFocus)
-        {
-            canvas.RoundBox(Rectangle.Inflate(box, canvas.Scaled(2), canvas.Scaled(2)), 4, canvas.Palette.Background, Palette.Accent);
-        }
-
-        canvas.RoundBox(box, 2, isOn ? Palette.Accent : canvas.Palette.Field, isOn ? Palette.Accent : canvas.Palette.FieldBorder);
-        if (isOn)
-        {
-            canvas.Icon(Icons.Tick, box, Palette.White, TickSide - 2);
-        }
-
-        canvas.Fonts.Text.Draw(canvas.Dc, text, Rectangle.FromLTRB(box.Right + canvas.Scaled(5), row.Top, row.Right, row.Bottom), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_PATH_ELLIPSIS);
     }
 }
 
@@ -167,7 +150,7 @@ internal sealed class TickField(string label, bool isOn = false) : DialogField
             focus();
             IsOn = !IsOn;
         });
-        DrawTick(canvas, bounds, label, IsOn, hasFocus);
+        canvas.Tick(bounds, label, IsOn ? TickState.On : TickState.Off, hasFocus);
     }
 
     public override bool Key(int key)
@@ -268,7 +251,7 @@ internal sealed class TickList(string emptyText) : DialogField
                 _selected = index;
                 Toggle();
             });
-            DrawTick(canvas, row, _items[i], !_off.Contains(_items[i]), hasFocus && i == _selected);
+            canvas.Tick(row, _items[i], _off.Contains(_items[i]) ? TickState.Off : TickState.On, hasFocus && i == _selected);
         }
 
         canvas.ScrollBar(_rows, inner, focus);
@@ -302,4 +285,50 @@ internal sealed class TickList(string emptyText) : DialogField
             _ = _off.Add(_items[_selected]);
         }
     }
+}
+
+// What a program has said, line by line.
+internal sealed class OutputField(string text) : DialogField
+{
+    private const int MaxRows = 14;
+    private const int RowHeight = 16;
+    private const int Padding = 6;
+
+    private readonly RowList _rows = new();
+    private readonly string[] _lines = WithoutColors(text).ReplaceLineEndings("\n").Split('\n');
+
+    public override int Height(Canvas canvas, int width) => (Math.Min(MaxRows, _lines.Length) * canvas.Scaled(RowHeight)) + (2 * canvas.Scaled(Padding));
+
+    public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
+    {
+        _ = canvas.Area(bounds, focus);
+        canvas.RoundBox(bounds, 6, canvas.Palette.Field, hasFocus ? Palette.Accent : canvas.Palette.FieldBorder);
+        var inner = Rectangle.Inflate(bounds, -canvas.Scaled(Padding), -canvas.Scaled(Padding));
+        var height = canvas.Scaled(RowHeight);
+        _rows.Layout(_lines.Length, height, inner.Height);
+        var first = (int)Math.Ceiling(_rows.Y / height);
+        for (var i = first; i < Math.Min(_lines.Length, first + (inner.Height / height)); i++)
+        {
+            canvas.Fonts.Code.DrawCode(canvas.Dc, _lines[i], new Rectangle(inner.X, inner.Y + ((i - first) * height), inner.Width, height), canvas.Palette.Text);
+        }
+
+        canvas.ScrollBar(_rows, inner, focus);
+    }
+
+    public override bool Key(int key)
+    {
+        if (key is not (Keyboard.Up or Keyboard.Down))
+        {
+            return false;
+        }
+
+        Scroll(key == Keyboard.Down ? 1 : -1);
+        return true;
+    }
+
+    public override void Scroll(int rows) => _rows.ScrollTo(_rows.Y + (rows * _rows.RowHeight));
+
+    // Many programs colour their output for a console: an escape, a bracket, numbers and one letter. A regular expression would make the program a quarter larger.
+    private static string WithoutColors(string text) =>
+        string.Concat(text.Split("\u001b[").Select((part, i) => i == 0 ? part : part[Math.Min(part.Length, part.AsSpan().IndexOfAnyInRange('@', '~') + 1)..]));
 }

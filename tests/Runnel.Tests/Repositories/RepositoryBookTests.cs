@@ -45,7 +45,7 @@ public sealed class RepositoryBookTests
     [Test]
     public void Serialize_ReadBack_IsTheSame()
     {
-        Repository[] all = [One, new(@"C:\r\ünï")];
+        Repository[] all = [One, new(@"C:\r\ünï", Summary: "half \"written\"", Description: "two\nlines")];
 
         Assert.That(RepositoryBook.Deserialize(RepositoryBook.Serialize(all)), Is.EqualTo(all));
     }

@@ -19,12 +19,16 @@ public sealed class ChangesViewTests
     public void SetUp()
     {
         _fonts = new Fonts(1);
-        _view = new ChangesView((_, _) => { }, () => { }, () => { }) { Status = new RepositoryStatus("1", "main", null, 0, 0, [new ChangedFile("a.txt", ChangeKind.Modified)]) };
+        _view = new ChangesView(new ChangesActions()) { Status = new RepositoryStatus("1", "main", null, 0, 0, [new ChangedFile("a.txt", ChangeKind.Modified)]) };
         _view.Diff.Diff = DiffParser.Parse("@@ -1,99 +1,100 @@\n" + string.Concat(Enumerable.Range(0, 99).Select(i => $" \tline {i}\n")) + "+added\n");
     }
 
     [TearDown]
-    public void TearDown() => _fonts.Dispose();
+    public void TearDown()
+    {
+        _fonts.Dispose();
+        _view.Dispose();
+    }
 
     [Test]
     public void DrawDiff_AfterScrollingHalfARow_LooksLikeAFullyDrawnFrame()

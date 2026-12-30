@@ -45,6 +45,8 @@ internal sealed class RepositoryBook(IEnumerable<Repository> repositories, Actio
             json.WriteString(nameof(Repository.Group), repository.Group);
             json.WriteBoolean(nameof(Repository.IsPinned), repository.IsPinned);
             json.WriteNumber(nameof(Repository.OpenedAt), repository.OpenedAt);
+            json.WriteString(nameof(Repository.Summary), repository.Summary);
+            json.WriteString(nameof(Repository.Description), repository.Description);
             json.WriteEndObject();
         }
 
@@ -62,7 +64,8 @@ internal sealed class RepositoryBook(IEnumerable<Repository> repositories, Actio
                let path = JsonFile.Text(json, nameof(Repository.Path))
                where !string.IsNullOrEmpty(path)
                select new Repository(path, JsonFile.Text(json, nameof(Repository.Owner)), JsonFile.Text(json, nameof(Repository.Group)),
-                   JsonFile.Flag(json, nameof(Repository.IsPinned)) ?? false, (long)(JsonFile.Number(json, nameof(Repository.OpenedAt)) ?? 0)),
+                   JsonFile.Flag(json, nameof(Repository.IsPinned)) ?? false, (long)(JsonFile.Number(json, nameof(Repository.OpenedAt)) ?? 0),
+                   JsonFile.Text(json, nameof(Repository.Summary)) ?? string.Empty, JsonFile.Text(json, nameof(Repository.Description)) ?? string.Empty),
         ];
     }
 

@@ -464,7 +464,7 @@ public sealed partial class MainWindowTests
         MoveTo(right - 4, 2000);
         _ = SendMessageW(Handle, WmLeftUp, 0, 0);
 
-        Assert.That(Changes.Diff.Rows.Visible.Last, Is.EqualTo(199));
+        Assert.That(Changes.Diff.Rows.Visible.Last, Is.EqualTo(200));
     }
 
     [Test]

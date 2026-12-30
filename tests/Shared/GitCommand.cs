@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace Runnel.Tests.Shared;
 
@@ -11,6 +12,7 @@ internal static class GitCommand
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
+            StandardOutputEncoding = Encoding.UTF8,
             CreateNoWindow = true,
         };
         Isolate(start.Environment);

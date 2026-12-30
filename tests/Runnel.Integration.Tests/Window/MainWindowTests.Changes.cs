@@ -13,7 +13,7 @@ public sealed partial class MainWindowTests
     private const uint WmLeftDown = 0x0201;
     private const uint WmMouseWheel = 0x020A;
     private const uint WmLeftUp = 0x0202;
-    private const float FirstFile = 28 + 50 + 29 + 29;
+    private const float FirstFile = 28 + 50 + 29 + 61;
     private const nint KeyPageDown = 0x22;
     private const nint KeyEnd = 0x23;
     private const nint KeyHome = 0x24;
@@ -33,9 +33,9 @@ public sealed partial class MainWindowTests
         {
             Assert.That(Changes.Status!.Files, Has.Count.EqualTo(3));
             Assert.That(Changes.Selected!.Path, Is.EqualTo("file 00.txt"));
-            Assert.That(Changes.Diff.Diff!.Lines, Has.Count.EqualTo(200));
+            Assert.That(Changes.Diff.Diff!.Lines, Has.Count.EqualTo(201));
             Assert.That(PixelAt(Client(5, FirstFile + 5)), Is.EqualTo(Palette.Dark.Selected & 0xFFFFFF));
-            Assert.That(PixelAt(Client(700, 28 + 50 + 30 + 5)), Is.EqualTo(Palette.Dark.Added.Background & 0xFFFFFF));
+            Assert.That(PixelAt(Client(700, 28 + 50 + 30 + 25)), Is.EqualTo(Palette.Dark.Added.Background & 0xFFFFFF));
             Assert.That(_saved!.Repository, Is.EqualTo(repository.Root));
             Assert.That(_book.Find(repository.Root)!.OpenedAt, Is.Positive);
         }
@@ -77,7 +77,7 @@ public sealed partial class MainWindowTests
         Press(KeyHome);
         Wheel(-120, 600, 300);
 
-        Assert.That((page, last, rows.Y), Is.EqualTo(((double)rows.View, 199, 3.0 * rows.RowHeight)));
+        Assert.That((page, last, rows.Y), Is.EqualTo(((double)rows.View, 200, 3.0 * rows.RowHeight)));
     }
 
     [Test]

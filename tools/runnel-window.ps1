@@ -2,7 +2,7 @@
 #   . tools\runnel-window.ps1
 #   $app = Start-Runnel artifacts\publish\Runnel.exe artifacts\parity\runnel-home C:\some\test\repository
 #   Send-RunnelClick $app 100 50             # in units of 96 dpi, from the corner of the window's content; -Right for the other button
-#   Send-RunnelKey $app 0x28                 # a virtual key; Send-RunnelText types into the open edit box
+#   Send-RunnelKey $app 0x28                 # a virtual key; Send-RunnelText types into the text field that has the keyboard
 #   Save-RunnelPicture $app picture.png
 #   Stop-Runnel $app
 # Shortcuts with Ctrl, Shift or Alt can't be sent this way, because Runnel asks Windows which keys are held down. Choose them from the menus.
@@ -13,7 +13,6 @@ public static class RunnelWindow {
     [StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
     delegate bool Visit(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr data);
-    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit visit, IntPtr data);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
@@ -31,10 +30,12 @@ public static class RunnelWindow {
         EnumWindows((w, d) => { uint p; GetWindowThreadProcessId(w, out p); if (p == process && ClassOf(w) == kind) found = w; return found == IntPtr.Zero; }, IntPtr.Zero);
         return found;
     }
-    public static IntPtr[] Edits(IntPtr window) {
-        var all = new System.Collections.Generic.List<IntPtr>();
-        EnumChildWindows(window, (w, d) => { if (ClassOf(w) == "Edit") all.Add(w); return true; }, IntPtr.Zero);
-        return all.ToArray();
+    [StructLayout(LayoutKind.Sequential)] struct Input { public int Size, Flags; public IntPtr Active, Focus, Capture, Menu, Move, Caret; public Box At; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref Input info);
+    // What would get the keys, also while another program is in front.
+    public static IntPtr Focused(IntPtr window) {
+        uint process; var info = new Input { Size = Marshal.SizeOf(typeof(Input)) };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(window, out process), ref info) && info.Focus != IntPtr.Zero ? info.Focus : window;
     }
     public static void Resize(IntPtr window, int width, int height) {
         Box outer, inner; GetWindowRect(window, out outer); GetClientRect(window, out inner);
@@ -80,16 +81,14 @@ function Send-RunnelClick($App, [int]$X, [int]$Y, [switch]$Right) {
     Start-Sleep -Milliseconds 300
 }
 
-# To the edit box if one is open, as if it had the keyboard.
-function Send-RunnelKey($App, [int]$Key, [int]$Edit = 0) {
-    $edits = [RunnelWindow]::Edits($App.Window)
-    $target = if ($edits.Count -gt $Edit) { $edits[$Edit] } else { $App.Window }
-    [void][RunnelWindow]::PostMessage($target, 0x100, [IntPtr]$Key, [IntPtr]0)
+# To the window or the text field, whichever has the keyboard. Click a field first.
+function Send-RunnelKey($App, [int]$Key) {
+    [void][RunnelWindow]::PostMessage([RunnelWindow]::Focused($App.Window), 0x100, [IntPtr]$Key, [IntPtr]0)
     Start-Sleep -Milliseconds 200
 }
 
-function Send-RunnelText($App, [string]$Text, [int]$Edit = 0) {
-    foreach ($letter in $Text.ToCharArray()) { [void][RunnelWindow]::PostMessage([RunnelWindow]::Edits($App.Window)[$Edit], 0x102, [IntPtr][int]$letter, [IntPtr]0) }
+function Send-RunnelText($App, [string]$Text) {
+    foreach ($letter in $Text.ToCharArray()) { [void][RunnelWindow]::PostMessage([RunnelWindow]::Focused($App.Window), 0x102, [IntPtr][int]$letter, [IntPtr]0) }
     Start-Sleep -Milliseconds 300
 }
 

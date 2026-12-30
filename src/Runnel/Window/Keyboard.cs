@@ -6,6 +6,7 @@ namespace Runnel.Window;
 internal static class Keyboard
 {
     public const int Backspace = 0x08;
+    public const int Delete = 0x2E;
     public const int Tab = 0x09;
     public const int Enter = 0x0D;
     public const int Shift = 0x10;

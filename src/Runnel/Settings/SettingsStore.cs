@@ -14,6 +14,8 @@ internal static class SettingsStore
         json.WriteString(nameof(AppSettings.Theme), settings.Theme.ToString());
         json.WriteString(nameof(AppSettings.Repository), settings.Repository);
         json.WriteNumber(nameof(AppSettings.SidebarWidth), settings.SidebarWidth);
+        json.WriteBoolean(nameof(AppSettings.IsTree), settings.IsTree);
+        json.WriteString(nameof(AppSettings.Editor), settings.Editor);
         if (settings.Window is { } window)
         {
             json.WriteStartObject(nameof(AppSettings.Window));
@@ -41,6 +43,8 @@ internal static class SettingsStore
                 Theme = JsonFile.Name<Theme>(json, nameof(AppSettings.Theme)) ?? defaults.Theme,
                 Repository = JsonFile.Text(json, nameof(AppSettings.Repository)),
                 SidebarWidth = (int)Math.Clamp(JsonFile.Number(json, nameof(AppSettings.SidebarWidth)) ?? defaults.SidebarWidth, 100, 10_000),
+                IsTree = JsonFile.Flag(json, nameof(AppSettings.IsTree)) ?? defaults.IsTree,
+                Editor = JsonFile.Text(json, nameof(AppSettings.Editor)),
                 Window = ReadWindow(json),
             };
     }

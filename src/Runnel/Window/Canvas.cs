@@ -1,3 +1,4 @@
+using Runnel.Diff;
 using Runnel.Native;
 using System.Drawing;
 using Windows.Win32;
@@ -6,11 +7,13 @@ using Windows.Win32.Graphics.Gdi;
 namespace Runnel.Window;
 
 // A part of the frame that does something. Points are in the window. Press returns what follows the mouse until the button is released, if anything does.
-internal sealed record HotArea(Rectangle Bounds, Func<Point, Action<Point>?>? Press = null, Action<Point>? Menu = null, bool IsDivider = false, string? Tip = null);
+// Part is for an area that shows by itself what is under the mouse: a number for each place that looks different.
+internal sealed record HotArea(Rectangle Bounds, Func<Point, Action<Point>?>? Press = null, Action<Point>? Menu = null, bool IsDivider = false, string? Tip = null, Func<Point, int>? Part = null);
 
 // What the parts of the window draw with. While drawing they also say what can be clicked; where areas overlap, the later one is on top.
 internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, Fonts fonts, Point? mouse = null)
 {
+    public const int TickSide = 13;
     private const int ButtonRadius = 6;
     private const int TrackWidth = 10;
     private const int ThumbWidth = 4;
@@ -66,19 +69,16 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     public void Icon(PointF[][] icon, Rectangle bounds, uint color, float side = Icons.Side)
     {
         Finish();
-        var scale = side / Icons.Side * dpiScale;
-        var (left, top) = (bounds.X + ((bounds.Width - (side * dpiScale)) / 2), bounds.Y + ((bounds.Height - (side * dpiScale)) / 2));
-        foreach (var line in icon)
-        {
-            Strokes.Draw(Frame.Pixels(), Frame.Size.Width, Clip ?? new Rectangle(Point.Empty, Frame.Size), Array.ConvertAll(line, p => new PointF(left + (p.X * scale), top + (p.Y * scale))), Icons.LineWidth * dpiScale, color);
-        }
+        var whole = new Rectangle(Point.Empty, Frame.Size);
+        var at = new PointF(bounds.X + ((bounds.Width - (side * dpiScale)) / 2), bounds.Y + ((bounds.Height - (side * dpiScale)) / 2));
+        Fonts.DrawIcon(Frame, Rectangle.Intersect(Clip ?? whole, whole), icon, at, side, color);
     }
 
     // A border of one unit inside the bounds.
     public void RoundBox(Rectangle bounds, float radius, uint fill, uint border)
     {
         Finish();
-        Shapes.RoundBox(Frame.Pixels(), Frame.Size, bounds, radius * dpiScale, MathF.Max(1, MathF.Floor(dpiScale)), fill, border);
+        Shapes.RoundBox(Frame.Pixels(), Frame.Size, Clip ?? bounds, bounds, radius * dpiScale, MathF.Max(1, MathF.Floor(dpiScale)), fill, border);
     }
 
     // How a control shows that it has the keyboard.
@@ -92,12 +92,17 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     // Before the control itself is drawn.
     public void FocusStop(Rectangle control, Action press)
     {
-        if (_stops.Count == FocusedStop)
+        if (FocusStop(press))
         {
             FocusRing(control);
         }
+    }
 
+    // Whether it has the keyboard, for a control that shows this in its own way.
+    public bool FocusStop(Action press)
+    {
         _stops.Add(press);
+        return _stops.Count - 1 == FocusedStop;
     }
 
     public void Link(Rectangle bounds, string text, Action click)
@@ -107,22 +112,59 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
         Fill(new Rectangle(bounds.X, bounds.Y + ((bounds.Height + Fonts.Text.LineHeight) / 2) - Scaled(2), bounds.Width, Scaled(1)), isOver ? Palette.AccentHover : Palette.Link);
     }
 
-    public void Button(Rectangle bounds, string text, ButtonColors colors, Action click, PointF[][]? icon = null, bool isEnabled = true, bool isIconFirst = false)
+    // The box at the left of the row, and the text behind it. The box alone is drawn when there is no text.
+    public void Tick(Rectangle row, string text, TickState state, bool hasFocus = false, bool isEnabled = true)
     {
-        var isOver = Area(bounds, click) && isEnabled;
+        var side = Scaled(TickSide);
+        var box = new Rectangle(row.X, row.Y + ((row.Height - side) / 2), side, side);
+        if (hasFocus)
+        {
+            RoundBox(Rectangle.Inflate(box, Scaled(2), Scaled(2)), 4, Palette.Background, Palette.Accent);
+        }
+
+        var on = isEnabled ? Palette.Tick.Fill : Faded(Palette.SecondaryText);
+        var off = isEnabled ? Palette.FieldBorder : Faded(Palette.FieldBorder);
+        RoundBox(box, 2, state == TickState.Off ? Palette.Tick.Empty : on, state == TickState.Off ? off : on);
+        if (state != TickState.Off)
+        {
+            Icon(state == TickState.On ? Icons.Tick : Icons.Dash, box, Palette.Tick.Mark, TickSide - 2);
+        }
+
+        if (text.Length > 0)
+        {
+            Fonts.Text.Draw(Dc, text, Rectangle.FromLTRB(box.Right + Scaled(5), row.Top, row.Right, row.Bottom), isEnabled ? Palette.Text : Faded(Palette.Text), DRAW_TEXT_FORMAT.DT_PATH_ELLIPSIS);
+        }
+    }
+
+    // BoldEnd follows the text and is what gets shortened.
+    public void Button(Rectangle bounds, string text, ButtonColors colors, Action click, PointF[][]? icon = null, bool isEnabled = true, bool isIconFirst = false, string? boldEnd = null, string? tip = null)
+    {
+        var isOver = Area(new HotArea(bounds, _ =>
+        {
+            click();
+            return null;
+        }, Tip: tip)) && isEnabled;
         if (!isEnabled)
         {
             colors = new(Faded(colors.Background), 0, Faded(colors.Border), 0, Faded(colors.Text));
         }
 
         RoundBox(bounds, ButtonRadius, isOver ? colors.Hover : colors.Background, isOver ? colors.HoverBorder : colors.Border);
-        var iconWidth = icon == null ? 0 : Scaled(Icons.Side + 3);
-        var left = bounds.X + ((bounds.Width - Fonts.Text.Measure(text) - iconWidth) / 2);
-        Fonts.Text.Draw(Dc, text, Rectangle.FromLTRB(Math.Max(bounds.X, isIconFirst ? left + iconWidth : left), bounds.Top, bounds.Right, bounds.Bottom), colors.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        var gap = isIconFirst ? 5 : 3;
+        var iconWidth = icon == null ? 0 : Scaled(Icons.Side + gap);
+        var textWidth = Fonts.Text.Measure(text);
+        var left = Math.Max(bounds.X + Scaled(ButtonRadius), bounds.X + ((bounds.Width - textWidth - (boldEnd == null ? 0 : Fonts.Bold.Measure(boldEnd)) - iconWidth) / 2));
+        var textLeft = isIconFirst ? left + iconWidth : left;
+        Fonts.Text.Draw(Dc, text, Rectangle.FromLTRB(textLeft, bounds.Top, bounds.Right, bounds.Bottom), colors.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        if (boldEnd != null)
+        {
+            Fonts.Bold.Draw(Dc, boldEnd, Rectangle.FromLTRB(textLeft + textWidth, bounds.Top, bounds.Right - Scaled(ButtonRadius), bounds.Bottom), colors.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        }
+
         if (icon != null)
         {
             var iconLeft = isIconFirst ? left : bounds.Right - left + bounds.X - iconWidth;
-            Icon(icon, Rectangle.FromLTRB(iconLeft, bounds.Top, iconLeft + iconWidth, bounds.Bottom), colors.Text);
+            Icon(icon, new Rectangle(iconLeft, bounds.Top, isIconFirst ? Scaled(Icons.Side) : iconWidth, bounds.Height), colors.Text);
         }
     }
 
@@ -202,6 +244,7 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     }
 
     private Rectangle Track(Rectangle area) => Rectangle.FromLTRB(area.Right - Scaled(TrackWidth), area.Top, area.Right, area.Bottom);
+
     // GDI collects its text and would otherwise put it over pixels that are written directly later.
     private static void Finish() => _ = PInvoke.GdiFlush();
 }

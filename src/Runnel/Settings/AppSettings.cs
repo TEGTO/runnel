@@ -20,6 +20,12 @@ internal sealed record AppSettings
     // Of the list of changes, at 96 dpi.
     public int SidebarWidth { get; init; } = 250;
 
+    // Changed files as folders instead of a list.
+    public bool IsTree { get; init; }
+
+    // By name. Null for the first one that is found.
+    public string? Editor { get; init; }
+
     // As it was when the window was last closed.
     public WindowPlace? Window { get; init; }
 }

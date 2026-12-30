@@ -4,9 +4,10 @@ namespace Runnel.Window;
 
 internal static class Shapes
 {
-    public static void RoundBox(Span<uint> pixels, Size size, Rectangle bounds, float radius, float line, uint fill, uint border)
+    // Only inside of the clip, which may be larger than the picture.
+    public static void RoundBox(Span<uint> pixels, Size size, Rectangle clip, Rectangle bounds, float radius, float line, uint fill, uint border)
     {
-        var seen = Rectangle.Intersect(bounds, new Rectangle(Point.Empty, size));
+        var seen = Rectangle.Intersect(Rectangle.Intersect(bounds, clip), new Rectangle(Point.Empty, size));
         var corner = (int)MathF.Ceiling(radius);
         var edge = (int)line;
         for (var y = seen.Top; y < seen.Bottom; y++)

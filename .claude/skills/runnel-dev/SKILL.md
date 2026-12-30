@@ -32,6 +32,9 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 - Desktop Plus on an empty profile imports the user's old repositories and account. Start it only through `tools/desktop-plus.ps1`: a patched copy with `.config-migrated` in its own `--user-data-dir`.
 - Drawing is immediate: views draw on `Canvas` in units of 96 dpi (`Scaled`) and register what can be clicked (`Area`) in the same pass; the last frame's areas get the mouse. Shapes and icons go straight into the pixels, text through GDI, and `Canvas` flushes between the two.
 - One `Popup` at a time (menu, repository list, `Dialog`) gets all input. Dialogs are described by `DialogField`s, not drawn one by one. Text is typed into a Windows edit box (`InlineEdit`).
+- Everything that changes a repository goes through `MainWindow.Write` and `RepositoryWriter`: one at a time, in the background, with the errors that need an answer as exceptions of their own (`LockedException`, `HookException` …). Reads stay in `RepositoryReader`.
+- Which files and lines are ticked is in `FileChoices` and `LineChoice`; `Patch` turns lines into what Git applies.
+- Text fields are windows of their own on top of the frame. While a popup is open, and in the first frame after it, `InlineEdit.Show` draws their text instead.
 - Menus and all shortcuts are in `MainWindow.Commands.cs`. An item without an action is shown disabled: that is how features of later milestones appear.
 - The list of repositories is `repositories.json` beside the settings. Whatever is needed of a repository that isn't open is read from its files (`RepositoryFiles`), without starting Git.
 - Look at every change to the UI in a picture, in both themes; tests alone missed an empty window.

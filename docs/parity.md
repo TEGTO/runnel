@@ -25,16 +25,33 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Theme choice | As in Windows, Dark, Light | PRD §4.14 |
 | Empty window | "Add all repositories in a folder…"; no drawing at the side | FR-R3 |
 | Create repository | No choice of Git ignore and licence | Not in the PRD |
-| Options | Only the theme so far | M8 |
+| Options | Only the theme and the editor so far | M8 |
+| Above the list of changes | Only a filter by name, no button with more filters | PRD FR-C3 |
+| Commit message | No picture of the author and no co-authors | Not in v1 |
+| Commit message | Amending loads the last message and gives the typed one back afterwards | Nothing typed is lost |
+| Undo | A message typed since the commit stays below the one that comes back | Nothing typed is lost |
+| Undo | Not offered for merge commits | It would not say which side comes back |
+| Undo | Doesn't ask when there are other changes, and leaves what comes back staged | The files are not touched, so nothing can be lost |
+| Undo | Also with a detached HEAD | Works there too |
+| Selecting a folder | Shows no diff, also not the one of the file before | The folder is what Space and Delete act on |
+| Filter | Looks for the text itself, not for its letters in order | Fewer rows to read |
+| Commit while the filter hides ticked files | Only the question, no bar before it | The button names the number |
+| Menu of the header | No "Permanently discard all changes" | PRD FR-C6 |
+| Menu of a file | Ignoring is disabled for files Git knows already | It would have no effect |
+| Menu of a file | "Open with default program" shows programs and scripts in Explorer | They would run |
+| Discarding | Files that can't go to the Recycle Bin are asked about once more | FR-Y1 |
+| Discarding | Files with conflicts and folders with a repository of their own are left out | Conflicts come with M4 |
+| Discarding lines | Always asks | They can't go to the Recycle Bin |
+| Editors | Visual Studio is in the list | Many have no other |
 
 ## Comes later
 
 | Where | Milestone |
 |---|---|
-| Ticks, line selection, filter, folder tree, commit fields, "@@" line above new files, warning about line endings | M3 |
 | Branch list, fetch/pull/push button, clone | M4 |
-| Suggestions under "No local changes"; "Show in Explorer" for binary files | M3 |
-| History | M5 |
+| Suggesting a branch when committing with a detached HEAD | M4 |
+| "No newline at end of file" on the line itself instead of on its own | M7 |
+| History, with "Amend commit…" in the menu of the last commit | M5 |
 | Diff options, expanding unchanged lines | M7 |
 | Changes and ahead/behind in the repository list, Pull all | M8 |
 
@@ -48,6 +65,10 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Tooltips | No arrow and no shadow; "Full name:" and "Path:" are not bold |
 | Repository list, nothing found | No drawing, and the keys are not in boxes |
 | Missing repository | "Check again." is on a line of its own, not behind the path |
+| Bar about line endings | No link to the page of Git about them |
+| A hook fails | The title does not name the hook; its output is only as high as its text |
+| Discard dialog | File names are in a coloured box |
+| A repository is locked | No icon |
 
 ## Fixed
 
@@ -56,3 +77,5 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M2 | 36 of the 44 findings of the first review, among them: a bare repository inside another one opened the outer one; new repositories got no first commit; headings used an artificially thickened font; no tooltips; the start and missing-repository screens could not be used by keyboard; no offer to trust a repository of another user |
 | M2 | Second review: a menu opened by mouse did not follow the arrow keys; clearing the filter highlighted the first repository, not the open one; "Create" noticed an existing repository only when it was pressed; about 15 details of dialogs, tooltips and links |
 | M2 | Third review: a last repository that is gone from inside another one opened the other; text fields without the focus turned white in the dark theme |
+| M3 | First review: no question before committing files with conflict marks, or files the filter hides; Enter in the dialog of a failed hook committed without it; Left and Right in the folder tree; a tooltip below a text field; long names lost their end; colours of the ticks; buttons that Tab did not reach |
+| M3 | Second review: after committing with the keyboard, Undo had the focus; the menu of a folder could not open or close what is in it |

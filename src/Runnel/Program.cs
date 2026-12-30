@@ -53,7 +53,9 @@ internal static class Program
         }
 
         var book = new RepositoryBook(repositories, all => Try(() => JsonFile.Save(AppPaths.RepositoriesFile, RepositoryBook.Serialize(all)), log));
-        using var window = new MainWindow(settings, new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git));
+        // As warnings, because those are written in every build.
+        var services = new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git) { Log = log.Warning };
+        using var window = new MainWindow(settings, services);
         if (problem != null)
         {
             window.Fail("Runnel needs Git", problem);
@@ -81,6 +83,7 @@ internal static class Program
             window.BringToFront();
         });
         window.Show();
+        window.LookForEditors(Editors.Find);
         MessageLoop.Run();
         return 0;
     }

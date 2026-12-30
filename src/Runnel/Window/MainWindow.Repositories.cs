@@ -15,6 +15,8 @@ internal sealed partial class MainWindow
     // By path. What a repository looked like when it was last open.
     private readonly Dictionary<string, ChangesState> _known = new(StringComparer.OrdinalIgnoreCase);
     private RepositoryWorker? _worker;
+    // Saving takes longer than showing what is known. Posting it is not enough, because Windows draws only when no message is left.
+    private Action? _afterFrame;
     private string? _path;
     private bool _isMissing;
     private Problem? _problem;
@@ -42,6 +44,8 @@ internal sealed partial class MainWindow
             return;
         }
 
+        RunAfterFrame();
+        SaveDraft();
         if (_path != null && _changes.State is { } state)
         {
             if (_known.Count >= MaxKnownStates)
@@ -54,8 +58,11 @@ internal sealed partial class MainWindow
 
         _worker?.Dispose();
         (_worker, _path, _isMissing, _problem) = (worker, path, worker == null, null);
+        _focusedStop = -1;
         _changes.Restore(worker == null ? null : _known.GetValueOrDefault(path));
-        _ = PInvoke.SetWindowText(Handle, $"{Path.GetFileName(path)} - {Title}");
+        var draft = _services.Book.Find(path);
+        _changes.Panel!.Load(draft?.Summary ?? string.Empty, draft?.Description ?? string.Empty);
+        _changes.IsBusy = path == _writingIn;
         if (worker == null)
         {
             ShowMissing(path);
@@ -65,9 +72,15 @@ internal sealed partial class MainWindow
             worker.NotifyWith(() => Post(() => Collect(worker)));
         }
 
-        // After the first frame: saving takes longer than showing what is known.
-        Post(() => Remember(path));
+        _afterFrame = () => Remember(path);
         Redraw();
+    }
+
+    private void RunAfterFrame()
+    {
+        var action = _afterFrame;
+        _afterFrame = null;
+        action?.Invoke();
     }
 
     // One that may be new, may lie inside a repository or may be none at all.
@@ -127,9 +140,15 @@ internal sealed partial class MainWindow
                     _changes.Status = read.Status;
                     Redraw();
                     break;
-                case DiffRead read:
-                    _changes.Show(read.File, read.Diff);
+                case LastCommitRead read:
+                    _changes.Last = read.Commit;
+                    Redraw();
+                    break;
+                case DiffRead read when _changes.Show(read.File, read.Diff):
                     RedrawDiff();
+                    break;
+                case DiffRead:
+                    Redraw();
                     break;
                 case ReadFailed when !RepositoryFiles.IsRoot(_path!):
                     Open(_path!, worker: null);
@@ -148,6 +167,7 @@ internal sealed partial class MainWindow
         var known = _services.Book.Find(path) ?? new Repository(path);
         _services.Book.Replace(path, known with { OpenedAt = DateTime.UtcNow.Ticks, Owner = _isMissing ? known.Owner : RepositoryFiles.ReadRemote(path)?.Owner });
         SaveSettings(_settings with { Repository = path });
+        _ = PInvoke.SetWindowText(Handle, $"{Path.GetFileName(path)} - {Title}");
     }
 
     private void ShowMissing(string path) => ShowProblem(new Problem($"Can't find \"{Path.GetFileName(path)}\"", "It was last seen at", path,
@@ -207,7 +227,7 @@ internal sealed partial class MainWindow
         }
 
         // The one that was open before.
-        _path = null;
+        (_path, _afterFrame) = (null, null);
         if (_services.Book.All.MaxBy(r => r.OpenedAt) is { } next)
         {
             Open(next.Path, Read(next.Path));

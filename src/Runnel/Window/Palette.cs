@@ -3,8 +3,11 @@ using Runnel.Settings;
 
 namespace Runnel.Window;
 
-// Behind the text of a diff line, and behind its line numbers.
-internal readonly record struct LineColors(uint Background, uint Gutter);
+// Behind the text of a diff line, and behind its line numbers. Edge is around the numbers.
+internal readonly record struct LineColors(uint Background, uint Gutter, uint Edge, uint Hover = 0);
+
+// The numbers of a line that will be committed.
+internal readonly record struct ChosenColors(uint Gutter, uint Hover, uint Edge, uint Text);
 
 internal readonly record struct ButtonColors(uint Background, uint Hover, uint Border, uint HoverBorder, uint Text);
 
@@ -57,6 +60,8 @@ internal sealed record Palette
 
     public uint FieldBorder { get; init; }
 
+    public (uint Fill, uint Mark, uint Empty) Tick { get; init; }
+
     public uint Toolbar { get; init; }
 
     public uint ToolbarLine { get; init; }
@@ -85,7 +90,17 @@ internal sealed record Palette
 
     public uint Conflicted { get; init; }
 
-    public uint DiffGutter { get; init; }
+    public LineColors Unchanged { get; init; }
+
+    public ChosenColors Chosen { get; init; }
+
+    // The bar beside a block of which nothing is chosen.
+    public uint EmptyHandle { get; init; }
+
+    // Behind the choice between list and folders, and behind the one that is chosen.
+    public (uint Track, uint Chosen) Switch { get; init; }
+
+    public (uint Background, uint Line, uint Icon) Notice { get; init; }
 
     public LineColors Added { get; init; }
 
@@ -119,6 +134,7 @@ internal sealed record Palette
         LineNumber = 0xFF959DA5,
         Field = 0xFF1D2125,
         FieldBorder = 0xFF717B85,
+        Tick = (0xFFC8E1FF, 0xFF24292E, 0xFF3B3B3B),
         Toolbar = 0xFF1D2125,
         ToolbarLine = 0xFF141414,
         ToolbarText = 0xFFF6F8FA,
@@ -133,10 +149,14 @@ internal sealed record Palette
         Removed = 0xFFD73A49,
         Renamed = 0xFF0366D6,
         Conflicted = 0xFFF66A0A,
-        DiffGutter = 0xFF1D2125,
-        Added = new(0xFF113A1B, 0xFF0B2611),
-        Deleted = new(0xFF450C0F, 0xFF2F090A),
-        Block = new(0xFF1D2125, 0xFF171A1D),
+        Unchanged = new(0xFF24292E, 0xFF1D2125, 0xFF2F363D),
+        Added = new(0xFF113A1B, 0xFF0B2611, 0xFF123E1C, 0xFF144620),
+        Deleted = new(0xFF450C0F, 0xFF2F090A, 0xFF5B1014, 0xFF9E1C23),
+        Block = new(0xFF1D2125, 0xFF171A1D, 0xFF2B3137),
+        Chosen = new(0xFF044289, 0xFF0366D6, 0xFF005CC5, 0xFFF6F8FA),
+        EmptyHandle = 0xFF444D56,
+        Switch = (0xFF1D2125, 0xFF444D56),
+        Notice = (0xFF443D22, 0xFF5C4F1C, 0xFFDBAB09),
         BlockText = 0xFF959DA5,
         Secondary = new(0xFF2F363D, 0xFF2F363D, 0xFF717B85, 0xFFD1D5DA, 0xFFF6F8FA),
         Destructive = new(0xFF43262B, 0xFFB31D28, 0xFF86181D, 0xFF86181D, 0xFFF6F8FA),
@@ -159,6 +179,7 @@ internal sealed record Palette
         LineNumber = 0xFF444D56,
         Field = White,
         FieldBorder = 0xFF879099,
+        Tick = (0xFF2188FF, White, White),
         Toolbar = 0xFF24292E,
         ToolbarLine = 0xFF000000,
         ToolbarText = White,
@@ -173,10 +194,14 @@ internal sealed record Palette
         Removed = 0xFFCB2431,
         Renamed = 0xFF0366D6,
         Conflicted = 0xFFC24E00,
-        DiffGutter = White,
-        Added = new(0xFFE6FFED, 0xFFCDFFD8),
-        Deleted = new(0xFFFFEEF0, 0xFFFFDCE0),
-        Block = new(0xFFF1F8FF, 0xFFDBEDFF),
+        Unchanged = new(White, White, 0xFFE1E4E8),
+        Added = new(0xFFE6FFED, 0xFFCDFFD8, 0xFF85E89D, 0xFF85E89D),
+        Deleted = new(0xFFFFEEF0, 0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7),
+        Block = new(0xFFF1F8FF, 0xFFDBEDFF, 0xFFDBEDFF),
+        Chosen = new(0xFF2188FF, 0xFF79B8FF, 0xFF005CC5, White),
+        EmptyHandle = 0xFFD1D5DA,
+        Switch = (0xFFEBEEF1, White),
+        Notice = (0xFFFFFBDD, 0xFFF1DD9D, 0xFFAA8507),
         BlockText = 0xFF586069,
         Secondary = new(0xFFF6F8FA, White, 0xFF879099, 0xFF879099, 0xFF24292E),
         Destructive = new(0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7, 0xFFF97583, 0xFF9E1C23),

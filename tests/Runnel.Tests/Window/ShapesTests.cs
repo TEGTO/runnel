@@ -22,7 +22,7 @@ public sealed class ShapesTests
     [Test]
     public void RoundBox_InsideTheFrame_LeavesOutItsCorners()
     {
-        Shapes.RoundBox(_pixels, Size, new Rectangle(5, 5, 20, 20), 6, 1, Fill, Border);
+        Shapes.RoundBox(_pixels, Size, new Rectangle(Point.Empty, Size), new Rectangle(5, 5, 20, 20), 6, 1, Fill, Border);
 
         Assert.That((At(5, 5), At(15, 5), At(5, 15), At(24, 15), At(15, 24), At(15, 15), At(25, 15)), Is.EqualTo((Back, Border, Border, Border, Border, Fill, Back)));
     }
@@ -30,7 +30,7 @@ public sealed class ShapesTests
     [Test]
     public void RoundBox_ReachingOutOfTheFrame_DrawsWhatIsInside()
     {
-        Shapes.RoundBox(_pixels, Size, new Rectangle(-10, -10, 100, 30), 6, 1, Fill, Border);
+        Shapes.RoundBox(_pixels, Size, new Rectangle(Point.Empty, Size), new Rectangle(-10, -10, 100, 30), 6, 1, Fill, Border);
 
         Assert.That((At(0, 0), At(39, 10), At(20, 19), At(20, 20)), Is.EqualTo((Fill, Fill, Border, Back)));
     }

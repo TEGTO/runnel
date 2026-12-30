@@ -7,6 +7,9 @@ internal abstract record RepositoryEvent;
 
 internal sealed record StatusRead(RepositoryStatus Status) : RepositoryEvent;
 
+// Follows StatusRead when it is another one than before.
+internal sealed record LastCommitRead(LastCommit Commit) : RepositoryEvent;
+
 internal sealed record DiffRead(ChangedFile File, FileDiff Diff) : RepositoryEvent;
 
 internal sealed record ReadFailed(string Reason) : RepositoryEvent;
@@ -26,6 +29,8 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
     // After Dispose: ends once no Git of this repository is running any more.
     public Task Stopped => Task.WhenAll(_statusWork, _diffWork);
     private Action? _notify;
+    // What the last commit was read for. Pushing it changes the second part.
+    private (string? Head, string? Upstream, int Ahead) _commitOf;
     private bool _isReading;
     private bool _readAgain;
 
@@ -141,9 +146,11 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
         do
         {
             RepositoryEvent answer;
+            RepositoryStatus? status = null;
             try
             {
-                answer = new StatusRead(await reader.ReadStatusAsync(cancel));
+                status = await reader.ReadStatusAsync(cancel);
+                answer = new StatusRead(status);
             }
             catch (GitException ex)
             {
@@ -157,8 +164,20 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
             }
 
             Finish(answer);
+            await ReadLastCommitAsync(status, cancel);
         }
         while (again);
+    }
+
+    private async Task ReadLastCommitAsync(RepositoryStatus? status, CancellationToken cancel)
+    {
+        if (status is not { Head: not null } || (status.Head, status.Upstream, status.Ahead) == _commitOf)
+        {
+            return;
+        }
+
+        _commitOf = (status.Head, status.Upstream, status.Ahead);
+        Finish(new LastCommitRead(await reader.ReadLastCommitAsync(cancel)));
     }
 
     private Task Start(Func<Task> work) => Task.Run(async () =>

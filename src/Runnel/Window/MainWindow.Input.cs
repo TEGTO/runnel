@@ -22,10 +22,16 @@ internal sealed unsafe partial class MainWindow
     private IReadOnlyList<HotArea> _areas = [];
     private Point? _mouse;
     private HotArea? _hot;
+    // What of it is under the mouse.
+    private int? _part;
     private Action<Point>? _drag;
     private Popup? _popup;
     private int _menusEnd;
     private int _wheel;
+    // The text field that had the keyboard before something was opened over the window.
+    private InlineEdit? _fieldBefore;
+    // Or until the mouse button went down, which takes the keyboard away from it.
+    private InlineEdit? _fieldPressed;
     private bool _altAlone;
     private ToolTip? _tip;
     // For the keyboard, where there is no list to move in.
@@ -51,11 +57,45 @@ internal sealed unsafe partial class MainWindow
         PInvoke.WM_KEYDOWN => Key((int)wParam.Value) ? 0 : null,
         PInvoke.WM_SYSKEYDOWN => AltKey((int)wParam.Value) ? 0 : null,
         PInvoke.WM_SYSKEYUP or PInvoke.WM_SYSCHAR => AltEnds(msg, (int)wParam.Value),
-        PInvoke.WM_COMMAND when wParam.Value >> 16 == PInvoke.EN_CHANGE => Done(() => _popup?.TextChanged()),
-        PInvoke.WM_CTLCOLOREDIT => _popup?.EditOf(new HWND(lParam.Value))?.Colors(new HDC((nint)wParam.Value), _palette),
+        PInvoke.WM_COMMAND when FieldOf(new HWND(lParam.Value)) is { } field => Done(() => FieldSays(field, (uint)(wParam.Value >> 16))),
+        PInvoke.WM_CTLCOLOREDIT => FieldOf(new HWND(lParam.Value))?.Colors(new HDC((nint)wParam.Value), _palette),
         PInvoke.WM_DROPFILES => Done(() => Dropped(new HDROP((nint)wParam.Value))),
         _ => null,
     };
+
+    private IEnumerable<InlineEdit> Fields => new[] { _changes.Filter, _changes.Panel?.Summary, _changes.Panel?.Description }.OfType<InlineEdit>();
+
+    private InlineEdit? FocusedField => Fields.FirstOrDefault(f => f.HasFocus);
+
+    private InlineEdit? FieldOf(HWND window) => _popup?.EditOf(window) ?? Fields.FirstOrDefault(f => f.Handle == window);
+
+    private void FieldSays(InlineEdit field, uint what)
+    {
+        var isOwn = Fields.Contains(field);
+        switch (what)
+        {
+            case PInvoke.EN_CHANGE:
+                field.TextChanged();
+                if (!isOwn)
+                {
+                    _popup?.TextChanged();
+                }
+                else if (field == _changes.Filter)
+                {
+                    _changes.FilterChanged();
+                }
+
+                Redraw();
+                break;
+            case PInvoke.EN_SETFOCUS or PInvoke.EN_KILLFOCUS when isOwn:
+                _focusedStop = what == PInvoke.EN_SETFOCUS ? -1 : _focusedStop;
+                _changes.LoseFocus();
+                Redraw();
+                break;
+            default:
+                break;
+        }
+    }
 
     private void ClosePopup()
     {
@@ -63,7 +103,15 @@ internal sealed unsafe partial class MainWindow
         _popup = null;
         if (popup != null)
         {
-            _ = PInvoke.SetFocus(Handle);
+            // Shown again first, because what isn't there can't have the keyboard.
+            var field = _fieldBefore;
+            _fieldBefore = null;
+            field?.Return();
+            if (field == null)
+            {
+                _ = PInvoke.SetFocus(Handle);
+            }
+
             popup.Dispose();
             Redraw();
         }
@@ -94,6 +142,9 @@ internal sealed unsafe partial class MainWindow
     private void OpenPopup(Func<Popup> create)
     {
         ClosePopup();
+        HideTip();
+        _fieldBefore = FocusedField ?? _fieldPressed;
+        _ = PInvoke.SetFocus(Handle);
         _popup = create();
         Redraw();
     }
@@ -116,10 +167,16 @@ internal sealed unsafe partial class MainWindow
         }
 
         var hot = HotAt(at);
-        if (hot?.Bounds != _hot?.Bounds)
+        var part = at is { } over ? hot?.Part?.Invoke(over) : null;
+        if (hot?.Bounds == _hot?.Bounds && part != _part)
+        {
+            _part = part;
+            RedrawDiff();
+        }
+        else if (hot?.Bounds != _hot?.Bounds)
         {
             HideTip();
-            _hot = hot;
+            (_hot, _part) = (hot, part);
             if (hot?.Tip != null)
             {
                 _ = PInvoke.SetTimer(Handle, TipTimer, TipDelay, null);
@@ -135,6 +192,13 @@ internal sealed unsafe partial class MainWindow
         HideTip();
         // A click can come without the mouse having moved, for example after a window above was closed.
         _mouse = at;
+        _fieldPressed = _popup == null ? FocusedField : null;
+        _focusedStop = -1;
+        if (_fieldPressed != null)
+        {
+            _ = PInvoke.SetFocus(Handle);
+        }
+
         if (HotAt(at)?.Press is { } press)
         {
             if (press(at) is { } drag)
@@ -179,9 +243,20 @@ internal sealed unsafe partial class MainWindow
             return _popup.Key(key) || (!_popup.IsDialog && Shortcut(key));
         }
 
-        if (Shortcut(key) || MoveFocus(key))
+        if (IsShowingChanges && key == Keyboard.Enter && Keyboard.IsDown(Keyboard.Control))
+        {
+            Commit();
+            return true;
+        }
+
+        if (Shortcut(key) || MoveFocus(key) || (IsShowingChanges && MoveInChanges(key)))
         {
             return true;
+        }
+
+        if (FocusedField != null)
+        {
+            return false;
         }
 
         var rows = _changes.Diff.Rows;
@@ -189,10 +264,6 @@ internal sealed unsafe partial class MainWindow
         {
             case Keyboard.F10:
                 OpenMenu(0, isByKeyboard: true);
-                return true;
-            case Keyboard.Up or Keyboard.Down:
-                _changes.Move(key == Keyboard.Down ? 1 : -1);
-                Redraw();
                 return true;
             case Keyboard.PageUp or Keyboard.PageDown or Keyboard.Home or Keyboard.End:
                 _changes.ScrollDiff(key switch
@@ -209,10 +280,96 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
+    private bool IsShowingChanges => _path != null && _problem == null;
+
+    // First the list, then the text fields, then the buttons below them.
+    private void MoveOn(bool isBack)
+    {
+        var fields = Fields.ToList();
+        var count = 1 + fields.Count + _stops.Count;
+        var now = _focusedStop >= 0 ? 1 + fields.Count + _focusedStop : 1 + fields.FindIndex(f => f.HasFocus);
+        var next = (now + (isBack ? count - 1 : 1)) % count;
+        _focusedStop = next - 1 - fields.Count;
+        if (next == 0)
+        {
+            FocusList();
+        }
+        else if (next <= fields.Count)
+        {
+            fields[next - 1].Focus();
+        }
+        else
+        {
+            _ = PInvoke.SetFocus(Handle);
+            _changes.LoseFocus();
+            Redraw();
+        }
+    }
+
+    // Between the list, the filter and the commit message, and in the list.
+    private bool MoveInChanges(int key)
+    {
+        var field = FocusedField;
+        if (key == Keyboard.Tab)
+        {
+            MoveOn(Keyboard.IsDown(Keyboard.Shift));
+            return true;
+        }
+
+        if (_focusedStop >= 0 && _focusedStop < _stops.Count && key is Keyboard.Enter or Keyboard.Space)
+        {
+            var press = _stops[_focusedStop];
+            // Not left on the button: "Commit" is gone while Git works, and "Undo" would be the next one in its place.
+            FocusList();
+            press();
+            return true;
+        }
+
+        if (field == null)
+        {
+            _focusedStop = -1;
+            var isUsed = _changes.Key(key);
+            if (isUsed)
+            {
+                Redraw();
+            }
+
+            return isUsed;
+        }
+
+        switch (key)
+        {
+            case Keyboard.Escape:
+                if (field == _changes.Filter)
+                {
+                    field.Clear();
+                }
+
+                FocusList();
+                return true;
+            case Keyboard.Down or Keyboard.Enter when field == _changes.Filter:
+                FocusList();
+                return true;
+            case Keyboard.Down or Keyboard.Enter when field == _changes.Panel!.Summary:
+                _changes.Panel.Description.Focus();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void FocusList()
+    {
+        _focusedStop = -1;
+        _ = PInvoke.SetFocus(Handle);
+        _changes.FocusList();
+        Redraw();
+    }
+
     // On the start and the missing-repository screen.
     private bool MoveFocus(int key)
     {
-        if (_stops.Count == 0)
+        if (_stops.Count == 0 || IsShowingChanges)
         {
             return false;
         }

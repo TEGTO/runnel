@@ -17,18 +17,22 @@ internal sealed unsafe class ChildProcess : IDisposable
 
     private readonly HANDLE _process;
 
-    private ChildProcess(HANDLE process, HANDLE output, HANDLE error)
+    private ChildProcess(HANDLE process, HANDLE input, HANDLE output, HANDLE error)
     {
         _process = process;
+        Input = new FileStream(new SafeFileHandle(input, true), FileAccess.Write, bufferSize: 0);
         Output = new FileStream(new SafeFileHandle(output, true), FileAccess.Read, bufferSize: 0);
         Error = new FileStream(new SafeFileHandle(error, true), FileAccess.Read, bufferSize: 0);
     }
+
+    // The program waits for more until this is closed.
+    public Stream Input { get; }
 
     public Stream Output { get; }
 
     public Stream Error { get; }
 
-    // Its input is empty. Throws Win32Exception.
+    // Throws Win32Exception.
     public static ChildProcess Start(string file, IEnumerable<string> arguments, string folder, string environment)
     {
         var (inputRead, inputWrite) = CreatePipe();
@@ -36,17 +40,17 @@ internal sealed unsafe class ChildProcess : IDisposable
         var (errorRead, errorWrite) = CreatePipe();
         try
         {
-            return new ChildProcess(Create(file, CommandLine([file, .. arguments]), folder, environment, [inputRead, outputWrite, errorWrite]), outputRead, errorRead);
+            return new ChildProcess(Create(file, CommandLine([file, .. arguments]), folder, environment, [inputRead, outputWrite, errorWrite]), inputWrite, outputRead, errorRead);
         }
         catch
         {
-            Close(outputRead, errorRead);
+            Close(inputWrite, outputRead, errorRead);
             throw;
         }
         finally
         {
             // The program has its own copies; its output would never end while these are open.
-            Close(inputRead, inputWrite, outputWrite, errorWrite);
+            Close(inputRead, outputWrite, errorWrite);
         }
     }
 
@@ -105,6 +109,7 @@ internal sealed unsafe class ChildProcess : IDisposable
 
     public void Dispose()
     {
+        Input.Dispose();
         Output.Dispose();
         Error.Dispose();
         Close(_process);

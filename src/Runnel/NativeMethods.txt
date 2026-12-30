@@ -1,5 +1,6 @@
 AllowSetForegroundWindow
 AppendMenu
+AssocIsDangerous
 BeginPaint
 BitBlt
 ClientToScreen
@@ -7,6 +8,7 @@ CloseClipboard
 CloseHandle
 CoCreateInstance
 CoInitializeEx
+CombineRgn
 COPYDATASTRUCT
 CoTaskMemFree
 CreateCompatibleDC
@@ -15,6 +17,7 @@ CreateFont
 CreatePipe
 CreatePopupMenu
 CreateProcess
+CreateRectRgn
 CreateSolidBrush
 CreateWindowEx
 CW_USEDEFAULT
@@ -33,13 +36,19 @@ DrawText
 DwmSetWindowAttribute
 EC_LEFTMARGIN
 EC_RIGHTMARGIN
-EM_SETCUEBANNER
+EM_GETSEL
+EM_REPLACESEL
 EM_SETMARGINS
 EM_SETSEL
 EmptyClipboard
 EN_CHANGE
+EN_KILLFOCUS
+EN_SETFOCUS
 EndPaint
 ES_AUTOHSCROLL
+ES_AUTOVSCROLL
+ES_MULTILINE
+ES_WANTRETURN
 ExtTextOut
 FileOpenDialog
 FILEOPERATION_FLAGS
@@ -123,6 +132,7 @@ SetTimer
 SetWindowLongPtr
 SetWindowPlacement
 SetWindowPos
+SetWindowRgn
 SetWindowSubclass
 SetWindowText
 ShellExecute
@@ -142,10 +152,13 @@ WM_ACTIVATEAPP
 WM_APP
 WM_CAPTURECHANGED
 WM_CHAR
+WM_CLEAR
 WM_CLOSE
 WM_COMMAND
+WM_COPY
 WM_COPYDATA
 WM_CTLCOLOREDIT
+WM_CUT
 WM_DESTROY
 WM_DPICHANGED
 WM_DROPFILES
@@ -168,6 +181,7 @@ WM_NCLBUTTONUP
 WM_NCMOUSELEAVE
 WM_NCMOUSEMOVE
 WM_PAINT
+WM_PASTE
 WM_RBUTTONUP
 WM_SETCURSOR
 WM_SETFONT
@@ -178,3 +192,4 @@ WM_SYSCOMMAND
 WM_SYSKEYDOWN
 WM_SYSKEYUP
 WM_TIMER
+WM_UNDO

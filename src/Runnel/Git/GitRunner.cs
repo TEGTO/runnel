@@ -7,7 +7,7 @@ namespace Runnel.Git;
 // IsCut: there was more than asked for, and Git was stopped.
 internal sealed record GitOutput(int ExitCode, string Text, string Error, bool IsCut);
 
-internal sealed class GitException : Exception
+internal class GitException : Exception
 {
     public GitException(string message)
         : base(message)
@@ -24,23 +24,27 @@ internal sealed class GitRunner(GitExecutable git)
 {
     private const int BufferBytes = 64 * 1024;
 
-    private readonly string _environment = ChildProcess.Environment(("PATH", git.SearchPath), ("GIT_TERMINAL_PROMPT", "0"));
+    // In English, because some of what Git says decides what Runnel offers. Without the setting Git leaves out paths of more than 260 letters.
+    private readonly string _environment = ChildProcess.Environment(("PATH", git.SearchPath), ("GIT_TERMINAL_PROMPT", "0"), ("LANGUAGE", "en"),
+        ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.longpaths"), ("GIT_CONFIG_VALUE_0", "true"));
 
-    // Starting a process blocks for a while, so never call this on the window's thread without Task.Run.
-    public async Task<GitOutput> RunAsync(string folder, IReadOnlyList<string> arguments, int maxBytes, CancellationToken cancel)
+    // Starting a process blocks for a while, so never call this on the window's thread without Task.Run. The output is read as UTF-8 unless told otherwise.
+    public async Task<GitOutput> RunAsync(string folder, IReadOnlyList<string> arguments, int maxBytes, CancellationToken cancel, byte[]? input = null, Encoding? encoding = null)
     {
         cancel.ThrowIfCancellationRequested();
         using var process = Start(folder, arguments);
         await using var stopping = cancel.Register(process.Stop);
-        // Read beside the output: Git would wait forever once either pipe is full.
-        var error = Task.Run(() => ReadAsync(process.Error, int.MaxValue), CancellationToken.None);
-        var (text, isCut) = await ReadAsync(process.Output, maxBytes);
+        // Beside the output: Git would wait forever once one of the pipes is full.
+        var error = Task.Run(() => ReadAsync(process.Error, int.MaxValue, Encoding.UTF8), CancellationToken.None);
+        var writing = Task.Run(() => WriteAsync(process.Input, input ?? []), CancellationToken.None);
+        var (text, isCut) = await ReadAsync(process.Output, maxBytes, encoding ?? Encoding.UTF8);
         if (isCut)
         {
             process.Stop();
         }
 
         var (errorText, _) = await error;
+        await writing;
         var exitCode = process.WaitForExit();
         cancel.ThrowIfCancellationRequested();
         return new GitOutput(exitCode, text, errorText, isCut);
@@ -58,7 +62,22 @@ internal sealed class GitRunner(GitExecutable git)
         }
     }
 
-    private static async Task<(string Text, bool IsCut)> ReadAsync(Stream output, int maxBytes)
+    private static async Task WriteAsync(Stream input, byte[] content)
+    {
+        await using (input)
+        {
+            try
+            {
+                await input.WriteAsync(content);
+            }
+            catch (IOException)
+            {
+                // Git ended without reading all of it, and says why itself.
+            }
+        }
+    }
+
+    private static async Task<(string Text, bool IsCut)> ReadAsync(Stream output, int maxBytes, Encoding encoding)
     {
         using var bytes = new MemoryStream();
         var buffer = new byte[BufferBytes];
@@ -72,6 +91,6 @@ internal sealed class GitRunner(GitExecutable git)
             }
         }
 
-        return (Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length), false);
+        return (encoding.GetString(bytes.GetBuffer(), 0, (int)bytes.Length), false);
     }
 }

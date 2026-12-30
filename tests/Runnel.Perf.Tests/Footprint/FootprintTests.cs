@@ -320,11 +320,11 @@ public sealed partial class FootprintTests
         var screen = GetDC(0);
         var memory = CreateCompatibleDC(screen);
         // Large enough for the row, so taking the picture is quick.
-        var bitmap = CreateCompatibleBitmap(screen, (int)(20 * scale), (int)(160 * scale));
+        var bitmap = CreateCompatibleBitmap(screen, (int)(20 * scale), (int)(190 * scale));
         var previous = SelectObject(memory, bitmap);
         try
         {
-            return PrintWindow(window, memory, ClientOnlyFullContent) && Selected.Contains(GetPixel(memory, (int)(5 * scale), (int)(141 * scale)));
+            return PrintWindow(window, memory, ClientOnlyFullContent) && Selected.Contains(GetPixel(memory, (int)(5 * scale), (int)(173 * scale)));
         }
         finally
         {

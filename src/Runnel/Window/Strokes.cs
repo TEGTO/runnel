@@ -23,19 +23,41 @@ internal static class Strokes
             Cover(covered, box, points.Slice(i - 1, 2), width);
         }
 
-        for (var y = 0; y < box.Height; y++)
+        Blend(pixels, stride, box, covered, box, color);
+        ArrayPool<byte>.Shared.Return(rented);
+    }
+
+    // How much of each pixel of a square the lines cover, to draw them many times.
+    public static byte[] Mask(PointF[][] lines, float width, int side)
+    {
+        var covered = new byte[side * side];
+        foreach (var line in lines)
         {
-            var row = pixels.Slice(((box.Top + y) * stride) + box.Left, box.Width);
+            for (var i = 1; i < line.Length; i++)
+            {
+                Cover(covered, new Rectangle(0, 0, side, side), line.AsSpan(i - 1, 2), width);
+            }
+        }
+
+        return covered;
+    }
+
+    // Box is where the covered pixels belong. The clip must lie inside of the picture.
+    public static void Blend(Span<uint> pixels, int stride, Rectangle clip, ReadOnlySpan<byte> covered, Rectangle box, uint color)
+    {
+        var seen = Rectangle.Intersect(box, clip);
+        for (var y = seen.Top; y < seen.Bottom; y++)
+        {
+            var row = pixels.Slice((y * stride) + seen.Left, seen.Width);
+            var alphas = covered.Slice(((y - box.Top) * box.Width) + seen.Left - box.Left, seen.Width);
             for (var x = 0; x < row.Length; x++)
             {
-                if (covered[(y * box.Width) + x] is > 0 and var alpha)
+                if (alphas[x] is > 0 and var alpha)
                 {
                     row[x] = Mix(row[x], color, alpha);
                 }
             }
         }
-
-        ArrayPool<byte>.Shared.Return(rented);
     }
 
     // Only looks at the pixels near the segment, however long the whole line is.

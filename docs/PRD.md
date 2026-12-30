@@ -89,7 +89,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 
 - FR-M1: Summary and description below the list; Ctrl+Enter commits. The button names the branch and the number of files.
 - FR-M2: The ticks decide what is committed. As in Desktop Plus, the index is rebuilt from them, so what was staged in a terminal does not matter.
-- FR-M3: Amend the last commit, also only its message. Amending a pushed commit warns first.
+- FR-M3: Amend the last commit, also only its message. Amending a pushed commit warns first. As in Desktop Plus it is chosen from the menu of the last commit in the history, so it comes with M5.
 - FR-M4: The summary shows a hint beyond 72 characters.
 - FR-M5: Commit hooks run. When one fails, its output is shown with **Commit without hooks** and Cancel; the message and ticks stay.
 - FR-M6: Undo beside the last commit while it is not pushed. Its changes and message come back.
@@ -290,7 +290,7 @@ As in Desktop Plus.
 | M0 | Repo, build, empty window, this PRD | PRD reviewed |
 | M1 | Running Git, changed files and unified diff, read only; comparison | Budgets measured against Git, SourceGit and Desktop Plus |
 | M2 | Look of Desktop Plus, repository list, themes, menus, parity agent | §4.1 except FR-R4, R7, R8; owner agrees with the look |
-| M3 | Commit, amend, single lines, discard, folder tree | §4.3, §4.4 |
+| M3 | Commit, undo, single lines, discard, folder tree | §4.3, §4.4 except FR-M3 |
 | M4 | Fetch, pull, push, clone, signing in, branches, merge, rebase onto a branch, force push, conflicts, merge request link | §4.8, §4.11, §4.12; Runnel usable every day |
 | M5 | History, graph, search, tags | §4.6, §4.10; G6 passes |
 | M6 | Rewriting (undo, revert, reset, cherry-pick, squash, reorder), stashes, worktrees | §4.2, §4.7, §4.9; every operation tested with abort |
@@ -348,6 +348,24 @@ The same PC, with the look of Desktop Plus, menus, dialogs and the repository li
 
 - Frames are measured with the window in front. Windows moves the others to the slow cores of the processor, where a frame takes twice as long.
 - Only one Git reads a diff at a time. Going through the files quickly started one for each, which slowed down everything else.
+
+### M3
+
+With ticks, line selection, folder tree and the commit message. From the release build:
+
+| Goal | Measured |
+|---|---|
+| G1 | 66 ms |
+| G2 | 120 ms; `git status` alone 56 ms |
+| G4 | 28 ms for 95% of the switches, half of them within 14 ms |
+| G5 | 13 ms for 95% of frames while selecting files |
+| G6 | 8 ms for the diff |
+| G7 | 16 MB |
+| G9 | 2.7 MB |
+
+- Icons are worked out once and then copied: a diff has a tick beside every line.
+- The text fields of Windows take several milliseconds to appear, so the first frame after a menu or a switch shows a drawing of them.
+- What is saved after a switch waits for the frame. Windows handles posted messages before it draws.
 
 ## 13. Open questions
 

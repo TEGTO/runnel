@@ -1,14 +1,20 @@
 using System.Globalization;
+using System.Text;
 
 namespace Runnel.Diff;
 
 internal static class DiffParser
 {
+    public const string NoFinalBreak = "\\ No newline at end of file";
+    private const string Binary = "This binary file has changed.";
+
     // Reads the patch of one file.
     public static FileDiff Parse(string patch)
     {
         var lines = new List<DiffLine>();
         string? note = null;
+        // One line that names a commit, which Git takes only as a whole.
+        var isSubmodule = false;
         // Told by the block's header, because a deleted line "-- x" looks like the start of another file.
         int oldNumber = 0, newNumber = 0, oldLeft = 0, newLeft = 0;
         foreach (var range in Lines(patch))
@@ -30,11 +36,17 @@ internal static class DiffParser
             }
             else
             {
-                note ??= NoteIn(line);
+                // The last one is the most exact: a file can be renamed and binary.
+                note = NoteIn(line) ?? note;
+                isSubmodule |= line.EndsWith(" 160000");
             }
         }
 
-        return new FileDiff(lines.Count == 0 ? string.Empty : patch, lines, lines.Count > 0 ? null : note ?? "The content has not changed.");
+        return new FileDiff(lines.Count == 0 ? string.Empty : patch, lines, lines.Count > 0 ? null : note ?? "The content has not changed.")
+        {
+            HasChoice = !isSubmodule && lines.Count > 0,
+            IsBinary = note == Binary,
+        };
 
         void Add(ReadOnlySpan<char> line, int start)
         {
@@ -49,7 +61,7 @@ internal static class DiffParser
                 '-' => DiffLineKind.Deleted,
                 _ => DiffLineKind.Unchanged,
             };
-            lines.Add(new DiffLine(lineKind, isOld ? oldNumber : 0, isNew ? newNumber : 0, length == 0 ? start : start + 1, length));
+            lines.Add(new DiffLine(lineKind, isOld ? oldNumber : 0, isNew ? newNumber : 0, line.IsEmpty ? start : start + 1, length));
             (oldNumber, oldLeft) = isOld ? (oldNumber + 1, oldLeft - 1) : (oldNumber, oldLeft);
             (newNumber, newLeft) = isNew ? (newNumber + 1, newLeft - 1) : (newNumber, newLeft);
         }
@@ -63,13 +75,15 @@ internal static class DiffParser
             return FileDiff.Only("The file is empty.");
         }
 
-        var lines = new List<DiffLine>();
+        // Written the way Git would, so that it can be used like any other.
+        var count = content.AsSpan().Count('\n') + (content.EndsWith('\n') ? 0 : 1);
+        var patch = new StringBuilder(content.Length + count + 80).Append(CultureInfo.InvariantCulture, $"@@ -0,0 +1{(count == 1 ? string.Empty : $",{count}")} @@\n");
         foreach (var range in Lines(content))
         {
-            lines.Add(new DiffLine(DiffLineKind.Added, 0, lines.Count + 1, range.Start.Value, content.AsSpan(range).TrimEnd('\r').Length));
+            _ = patch.Append('+').Append(content.AsSpan(range)).Append('\n');
         }
 
-        return new FileDiff(content, lines);
+        return Parse((content.EndsWith('\n') ? patch : patch.Append(NoFinalBreak).Append('\n')).ToString());
     }
 
     // Without the empty one after a final line break.
@@ -78,15 +92,16 @@ internal static class DiffParser
 
     private static string? NoteIn(ReadOnlySpan<char> line) => line switch
     {
-        _ when line.StartsWith("Binary files ") => "This binary file has changed.",
+        _ when line.StartsWith("Binary files ") => Binary,
         _ when line.StartsWith("new mode ") => "Only the file mode has changed.",
         _ when line.StartsWith("new file ") => "The file is empty.",
         _ when line.StartsWith("deleted file ") => "The file was empty.",
         _ when line.StartsWith("rename to ") => "The file was renamed without changing its content.",
         _ => null,
     };
+
     // @@ -12,7 +12,9 @@, where a count of 1 is left out.
-    private static (int OldNumber, int OldCount, int NewNumber, int NewCount) ReadHeader(ReadOnlySpan<char> line)
+    public static (int OldNumber, int OldCount, int NewNumber, int NewCount) ReadHeader(ReadOnlySpan<char> line)
     {
         var minus = line.IndexOf('-');
         var plus = line.IndexOf('+');

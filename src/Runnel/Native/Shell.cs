@@ -20,6 +20,32 @@ internal static unsafe class Shell
         }
     }
 
+    public static void Run(string program, params string[] arguments)
+    {
+        fixed (char* verb = "open", file = program, line = ChildProcess.CommandLine(arguments))
+        {
+            _ = PInvoke.ShellExecute(HWND.Null, verb, file, line, null, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+        }
+    }
+
+    // Opens the folder with this file or folder selected. Explorer wants the quotes only around the path.
+    public static void ShowInExplorer(string path)
+    {
+        fixed (char* verb = "open", file = "explorer.exe", line = $"/select,\"{path}\"")
+        {
+            _ = PInvoke.ShellExecute(HWND.Null, verb, file, line, null, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+        }
+    }
+
+    // Whether opening it would run something. Windows doesn't know that Git starts these scripts.
+    public static bool IsDangerous(string path)
+    {
+        fixed (char* extension = Path.GetExtension(path))
+        {
+            return PInvoke.AssocIsDangerous(extension) || string.Equals(Path.GetExtension(path), ".sh", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     public static void CopyText(HWND owner, string text)
     {
         if (!PInvoke.OpenClipboard(owner))
@@ -39,10 +65,15 @@ internal static unsafe class Shell
         _ = PInvoke.CloseClipboard();
     }
 
-    // False if it is still there. Windows shows the progress, and asks when the folder is too large for the Recycle Bin.
-    public static bool Recycle(HWND owner, string path)
+    // False if something is still there. Windows shows the progress, and asks when something is too large for the Recycle Bin.
+    public static bool Recycle(HWND owner, params string[] paths)
     {
-        fixed (char* from = path + "\0\0")
+        if (paths.Length == 0)
+        {
+            return true;
+        }
+
+        fixed (char* from = string.Concat(paths.Select(p => p + '\0')) + '\0')
         {
             var operation = new SHFILEOPSTRUCTW
             {

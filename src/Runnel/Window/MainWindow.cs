@@ -14,7 +14,10 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace Runnel.Window;
 
 // What the window works with. Git is null when it isn't installed or too old.
-internal sealed record WindowServices(Action<AppSettings> Save, RepositoryBook Book, GitRunner? Git);
+internal sealed record WindowServices(Action<AppSettings> Save, RepositoryBook Book, GitRunner? Git)
+{
+    public Action<string> Log { get; init; } = _ => { };
+}
 
 internal sealed unsafe partial class MainWindow : IDisposable
 {
@@ -41,7 +44,23 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _dpiScale = PInvoke.GetDpiForWindow(Handle) / 96f;
         _fonts = new Fonts(_dpiScale);
         _host = new PopupHost(Handle, Redraw, ClosePopup);
-        _changes = new ChangesView((file, head) => _worker?.ReadDiff(file, head), Redraw, RedrawDiff);
+        _changes = new ChangesView(new ChangesActions
+        {
+            ReadDiff = (file, head) => _worker?.ReadDiff(file, head),
+            Redraw = Redraw,
+            RedrawDiff = RedrawDiff,
+            Commit = () => Commit(),
+            Undo = Undo,
+            Discard = () => AskToDiscard(_changes!.SelectedFiles),
+            ShowFileMenu = ShowFileMenu,
+            ShowHeaderMenu = ShowHeaderMenu,
+            ShowLinesMenu = ShowLinesMenu,
+            SaveIsTree = isTree => SaveSettings(_settings with { IsTree = isTree }),
+            ShowInExplorer = file => Shell.ShowInExplorer(FullPath(file)),
+            Suggestions = () => Suggestions,
+        })
+        { IsTree = settings.IsTree };
+        _changes.Attach(Handle, Key);
         _ = PInvoke.SetWindowText(Handle, Title);
         PInvoke.DragAcceptFiles(Handle, true);
         // Windows asked for the frame while the window was being created, before it could answer.
@@ -81,6 +100,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _searching?.Dispose();
         ClosePopup();
         _worker?.Dispose();
+        _changes.Dispose();
         _window.Dispose();
         _frame?.Dispose();
         _fonts.Dispose();
@@ -89,7 +109,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private nint? OnMessage(uint msg, WPARAM wParam, LPARAM lParam) => OnFrameMessage(msg, wParam, lParam) ?? OnInputMessage(msg, wParam, lParam) ?? msg switch
     {
         WmPosted => Done(RunPosted),
-        PInvoke.WM_ACTIVATEAPP when wParam.Value != 0 => Done(Refresh),
+        PInvoke.WM_ACTIVATEAPP => Done(wParam.Value == 0 ? SaveDraft : Refresh),
         PInvoke.WM_PAINT => Done(Paint),
         PInvoke.WM_ERASEBKGND => 1, // Paint covers everything; erasing first would flicker
         PInvoke.WM_SIZE => Done(Redraw),
@@ -97,7 +117,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
         PInvoke.WM_CLOSE => Done(Close),
-        PInvoke.WM_ENDSESSION when wParam.Value != 0 => Done(SavePlace), // Windows ends the process without closing the window
+        PInvoke.WM_ENDSESSION when wParam.Value != 0 => Done(SaveAll), // Windows ends the process without closing the window
         PInvoke.WM_DESTROY => Done(() => PInvoke.PostQuitMessage(0)),
         _ => null,
     };
@@ -118,8 +138,26 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void Close()
     {
-        SavePlace();
+        if (_writingIn == null)
+        {
+            CloseNow();
+            return;
+        }
+
+        Ask("Runnel is still working", [new TextLines($"Git is changing \"{Path.GetFileName(_writingIn)}\" right now. Closing Runnel could stop it halfway.")], "Close anyway", _ => CloseNow(), isDangerous: true);
+    }
+
+    private void CloseNow()
+    {
+        SaveAll();
         _ = PInvoke.DestroyWindow(Handle);
+    }
+
+    private void SaveAll()
+    {
+        RunAfterFrame();
+        SaveDraft();
+        SavePlace();
     }
 
     private void SavePlace() => SaveSettings(_settings with { Window = Place, SidebarWidth = _sidebar ?? _settings.SidebarWidth });
@@ -148,6 +186,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _palette = Palette.For(_settings.Theme);
         int dark = _palette.IsDark ? 1 : 0;
         _ = PInvoke.DwmSetWindowAttribute(Handle, DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(int));
+        foreach (var field in Fields)
+        {
+            field.Repaint();
+        }
+
         Redraw();
     }
 
@@ -187,6 +230,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
 
         _ = PInvoke.EndPaint(Handle, paint);
+        if (Fields.Any(f => f.IsDue))
+        {
+            Post(() => Fields.ToList().ForEach(f => f.Appear()));
+        }
+
+        if (_afterFrame != null)
+        {
+            Post(RunAfterFrame);
+        }
     }
 
     private void Compose(DibSurface frame, bool isDiffOnly)
@@ -211,7 +263,19 @@ internal sealed unsafe partial class MainWindow : IDisposable
             }
 
             _stops = canvas.Stops;
-            _tip?.Draw(canvas, window);
+            var tip = _tip?.Draw(canvas, window) ?? Rectangle.Empty;
+            // Windows has decided already where this frame can be seen, so what was cut out now needs another one.
+            var isCut = false;
+            foreach (var field in Fields)
+            {
+                isCut |= field.CutOut(tip);
+            }
+
+            if (isCut)
+            {
+                Post(Redraw);
+            }
+
             _areas = canvas.Areas;
             _hot = HotAt(_mouse);
         }
@@ -224,6 +288,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
     {
         var top = _path == null && _services.Book.All.Count == 0 ? TitleBar.Height(_dpiScale) : Toolbar.Bottom(canvas);
         var area = Rectangle.FromLTRB(0, top, window.Right, window.Bottom);
+        if (_problem != null || _path == null)
+        {
+            _changes.HideFields();
+        }
+
         if (_problem != null)
         {
             BlankView.DrawProblem(canvas, area, _problem);
@@ -235,7 +304,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         else
         {
             var width = SidebarWidth(window.Width);
-            _changes.Draw(canvas, area, width);
+            _changes.Draw(canvas, area, width, isCovered: _popup != null);
             _ = canvas.Area(new HotArea(new Rectangle(canvas.Scaled(width) - canvas.Scaled(3), top, canvas.Scaled(6), area.Height), DragSidebar, IsDivider: true));
         }
 

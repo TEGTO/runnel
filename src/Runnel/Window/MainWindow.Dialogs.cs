@@ -225,7 +225,7 @@ internal sealed partial class MainWindow
                 _worker = null;
             }
 
-            Do(() => worker?.Stopped ?? Task.CompletedTask, _ =>
+            Do(() => Task.WhenAll(worker?.Stopped ?? Task.CompletedTask, _writingIn == path ? _writing : Task.CompletedTask), _ =>
             {
                 if (Shell.Recycle(Handle, path))
                 {
@@ -259,10 +259,11 @@ internal sealed partial class MainWindow
     {
         // In the order of the Theme enumeration.
         var theme = new ChoiceField("Theme", ["As in Windows", "Dark", "Light"], (int)_settings.Theme);
-        Ask("Options", [theme], "Save", _ =>
+        var editor = new ChoiceField("Editor", [.. _editors.Select(e => e.Name)], Math.Max(0, _editors.ToList().FindIndex(e => e == ChosenEditor)));
+        Ask("Options", _editors.Count == 0 ? [theme] : [theme, editor], "Save", _ =>
         {
             ClosePopup();
-            SaveSettings(_settings with { Theme = (Theme)theme.Chosen });
+            SaveSettings(_settings with { Theme = (Theme)theme.Chosen, Editor = _editors.Count == 0 ? _settings.Editor : _editors[editor.Chosen].Name });
             ApplyTheme();
         });
     }

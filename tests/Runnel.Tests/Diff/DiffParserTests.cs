@@ -45,6 +45,7 @@ public sealed class DiffParserTests
         Assert.That(Describe(DiffParser.Parse(Header + "@@ -1,2 +1,2 @@\n\n-a\n+b\n"))[1], Is.EqualTo("Unchanged 1 1 "));
 
     [TestCase("diff --git a/i.png b/i.png\nindex 1..2 100644\nBinary files a/i.png and b/i.png differ\n", "This binary file has changed.")]
+    [TestCase("diff --git a/i.png b/i.png\nnew file mode 100644\nindex 0..1\nBinary files /dev/null and b/i.png differ\n", "This binary file has changed.")]
     [TestCase("diff --git a/a b/a\nold mode 100644\nnew mode 100755\n", "Only the file mode has changed.")]
     [TestCase("diff --git a/a b/a\nnew file mode 100644\nindex 0..e\n", "The file is empty.")]
     [TestCase("diff --git a/a b/a\ndeleted file mode 100644\nindex e..0\n", "The file was empty.")]
@@ -54,10 +55,10 @@ public sealed class DiffParserTests
 
     [Test]
     public void ForNewFile_Text_AddsEveryLine() =>
-        Assert.That(Describe(DiffParser.ForNewFile("a\r\n\nb")), Is.EqualTo(["Added 0 1 a", "Added 0 2 ", "Added 0 3 b"]));
+        Assert.That(Describe(DiffParser.ForNewFile("a\r\n\nb")), Is.EqualTo(["Block 0 0 @@ -0,0 +1,3 @@", "Added 0 1 a", "Added 0 2 ", "Added 0 3 b", "Remark 0 0 No newline at end of file"]));
 
     [Test]
-    public void ForNewFile_FinalLineBreak_AddsNoLine() => Assert.That(DiffParser.ForNewFile("a\n").Lines, Has.Count.EqualTo(1));
+    public void ForNewFile_FinalLineBreak_AddsNoLine() => Assert.That(DiffParser.ForNewFile("a\n").Lines, Has.Count.EqualTo(2));
 
     [Test]
     public void ForNewFile_Empty_SaysSo() => Assert.That(DiffParser.ForNewFile("").Note, Is.EqualTo("The file is empty."));

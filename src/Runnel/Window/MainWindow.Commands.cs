@@ -1,6 +1,7 @@
 using Runnel.App;
 using Runnel.Native;
 using Runnel.Repositories;
+using Windows.Win32;
 
 namespace Runnel.Window;
 
@@ -23,30 +24,31 @@ internal sealed partial class MainWindow
         new("E&xit", "Alt+F4", Close),
     ]);
 
-    private static Menu EditMenu => new("Edit",
+    // For the text field that had the keyboard before the menu was opened.
+    private Menu EditMenu => new("Edit",
     [
-        new("&Undo", "Ctrl+Z", null),
+        new("&Undo", "Ctrl+Z", ForField(f => f.Send(PInvoke.WM_UNDO))),
         new("&Redo", "Ctrl+Y", null),
         null,
-        new("Cu&t", "Ctrl+X", null),
-        new("&Copy", "Ctrl+C", null),
-        new("&Paste", "Ctrl+V", null),
-        new("Select &all", "Ctrl+A", null),
+        new("Cu&t", "Ctrl+X", ForField(f => f.Send(PInvoke.WM_CUT))),
+        new("&Copy", "Ctrl+C", ForField(f => f.Send(PInvoke.WM_COPY))),
+        new("&Paste", "Ctrl+V", ForField(f => f.Send(PInvoke.WM_PASTE))),
+        new("Select &all", "Ctrl+A", ForField(f => f.SelectAll())),
         null,
         new("&Find", "Ctrl+F", null),
     ]);
 
     private Menu ViewMenu => new("View",
     [
-        new("&Changes", "Ctrl+1", null),
+        new("&Changes", "Ctrl+1", ForChanges(FocusList)),
         new("&History", "Ctrl+2", null),
         new("Repository &list", "Ctrl+T", OpenRepositoryList),
         new("&Branches list", "Ctrl+B", null),
         new("&Worktrees list", "Ctrl+Alt+W", null),
         null,
-        new("Go to &Summary", "Ctrl+G", null),
+        new("Go to &Summary", "Ctrl+G", ForChanges(() => _changes.Panel!.Summary.Focus())),
         new("Show stashed changes", "Ctrl+H", null),
-        new("Filter changes", "Ctrl+L", null),
+        new("Filter changes", "Ctrl+L", ForChanges(() => _changes.Filter!.Focus())),
         new("Toggle &full screen", "F11", null),
     ]);
 
@@ -60,18 +62,18 @@ internal sealed partial class MainWindow
         new("&View in your browser", "Ctrl+Shift+G", WebPage(_path) is { } page ? () => Shell.Open(page) : null),
         new("O&pen in PowerShell", "Ctrl+`", ForOpenFolder(OpenShell)),
         new("Show in E&xplorer", "Ctrl+Shift+F", ForOpenFolder(folder => Shell.Open(folder))),
-        new("&Open in editor", "Ctrl+Shift+A", null),
+        new($"&Open in {ChosenEditor?.Name ?? "editor"}", "Ctrl+Shift+A", OpenInEditor),
         null,
         new("New &worktree…", "Ctrl+Shift+W", null),
     ]);
 
-    private static Menu BranchMenu => new("Branch",
+    private Menu BranchMenu => new("Branch",
     [
         new("New &branch…", "Ctrl+Shift+N", null),
         new("&Rename…", "Ctrl+Shift+R", null),
         new("&Delete…", "Ctrl+Shift+D", null),
         null,
-        new("Discard all changes…", "Ctrl+Shift+Backspace", null),
+        new("Discard all changes…", "Ctrl+Shift+Backspace", DiscardAll),
         new("&Stash all changes", "Ctrl+Shift+S", null),
         null,
         new("&Update from default branch", "Ctrl+Shift+U", null),
@@ -152,6 +154,10 @@ internal sealed partial class MainWindow
         run();
         return true;
     }
+
+    private Action? ForChanges(Action action) => _path != null && _problem == null ? action : null;
+
+    private Action? ForField(Action<InlineEdit> action) => (_fieldBefore ?? FocusedField) is { } field ? () => action(field) : null;
 
     private Action? ForOpen(Action<string> action) => _path is { } path ? () => action(path) : null;
 
