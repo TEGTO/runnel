@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="docs/PRD.md" />
+    <File Path="coverage.sh" />
+    <File Path="publish.sh" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Runnel/Runnel.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Runnel.Tests/Runnel.Tests.csproj" />
+    <Project Path="tests/Runnel.Integration.Tests/Runnel.Integration.Tests.csproj" />
+    <Project Path="tests/Runnel.Perf.Tests/Runnel.Perf.Tests.csproj" />
+  </Folder>
+</Solution>

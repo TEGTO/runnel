@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Runnel</AssemblyName>
+    <RootNamespace>Runnel</RootNamespace>
+    <Product>Runnel</Product>
+    <AssemblyTitle>Runnel</AssemblyTitle>
+    <!-- Shown as the process description in Task Manager. -->
+    <Description>Runnel</Description>
+    <Copyright>Copyright (c) 2026 Eugene. MIT License.</Copyright>
+    <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Version>0.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- .NET otherwise lets garbage pile up according to the processor cache, 3 MB in Pagelet. In hex, so 1 MB. -->
+    <IlcArg Include="--runtimeopt:GCgen0size=100000" />
+  </ItemGroup>
+
+  <!-- Footprint: native single exe, no JIT/runtime load. -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StackTraceSupport>false</StackTraceSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The linker embeds the full .pdb path (local user folder) in the exe; keep only the file name. -->
+    <LinkerArg Include="/PDBALTPATH:%_PDB%" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWin32">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Runnel.Tests" />
+    <InternalsVisibleTo Include="Runnel.Integration.Tests" />
+    <InternalsVisibleTo Include="Runnel.Perf.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
+</Project>

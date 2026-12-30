@@ -1,0 +1,12 @@
+<Project>
+	<!-- The compiler and runtime go into the published exe. SDK 10.0.301 still brings 10.0.9, which has a known vulnerability
+	     (GHSA-p3jp-9v83-76w9). Can go once the SDK in use brings a newer one. -->
+	<PropertyGroup>
+		<NativeAotVersion>10.0.16</NativeAotVersion>
+	</PropertyGroup>
+	<ItemGroup>
+		<KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="$(NativeAotVersion)" />
+		<KnownFrameworkReference Update="Microsoft.NETCore.App" LatestRuntimeFrameworkVersion="$(NativeAotVersion)" />
+		<KnownRuntimePack Update="Microsoft.NETCore.App" LatestRuntimeFrameworkVersion="$(NativeAotVersion)" />
+	</ItemGroup>
+</Project>

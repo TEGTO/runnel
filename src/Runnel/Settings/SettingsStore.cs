@@ -1,0 +1,57 @@
+using System.Text.Json;
+
+namespace Runnel.Settings;
+
+internal static class SettingsStore
+{
+    public static (AppSettings Settings, string? Warning) Load(string path) => JsonFile.Load(path, Deserialize, new AppSettings());
+
+    public static void Save(string path, AppSettings settings) => JsonFile.Save(path, Serialize(settings));
+
+    public static string Serialize(AppSettings settings) => JsonFile.Write(json =>
+    {
+        json.WriteStartObject();
+        json.WriteString(nameof(AppSettings.Theme), settings.Theme.ToString());
+        if (settings.Window is { } window)
+        {
+            json.WriteStartObject(nameof(AppSettings.Window));
+            json.WriteNumber(nameof(WindowPlace.X), window.X);
+            json.WriteNumber(nameof(WindowPlace.Y), window.Y);
+            json.WriteNumber(nameof(WindowPlace.Width), window.Width);
+            json.WriteNumber(nameof(WindowPlace.Height), window.Height);
+            json.WriteBoolean(nameof(WindowPlace.IsMaximized), window.IsMaximized);
+            json.WriteEndObject();
+        }
+
+        json.WriteEndObject();
+    });
+
+    // Missing or wrongly typed keys keep their defaults; unknown keys (a newer version's) are ignored.
+    public static AppSettings Deserialize(string text)
+    {
+        using var document = JsonFile.Parse(text);
+        var json = document.RootElement;
+        var defaults = new AppSettings();
+        return json.ValueKind != JsonValueKind.Object
+            ? defaults
+            : new AppSettings
+            {
+                Theme = JsonFile.Name<Theme>(json, nameof(AppSettings.Theme)) ?? defaults.Theme,
+                Window = ReadWindow(json),
+            };
+    }
+
+    private static WindowPlace? ReadWindow(JsonElement json)
+    {
+        if (!json.TryGetProperty(nameof(AppSettings.Window), out var saved) || saved.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return Pixels(nameof(WindowPlace.X)) is { } x && Pixels(nameof(WindowPlace.Y)) is { } y && Pixels(nameof(WindowPlace.Width)) is > 0 and var width && Pixels(nameof(WindowPlace.Height)) is > 0 and var height
+            ? new WindowPlace(x, y, width, height, JsonFile.Flag(saved, nameof(WindowPlace.IsMaximized)) ?? false)
+            : null;
+
+        int? Pixels(string name) => JsonFile.Number(saved, name) is >= -100_000 and <= 100_000 and var number ? (int)number : null;
+    }
+}

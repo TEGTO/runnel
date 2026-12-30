@@ -1,0 +1,316 @@
+# Runnel — Product Requirements
+
+Status: draft for review · Owner: project author · Last updated: 2026-12-30
+
+## 1. Overview
+
+Runnel is a small, fast Git client for Windows. It looks and behaves like Desktop Plus (a fork of GitHub Desktop), but is one native exe with only the features that get used.
+
+- Platform: Windows 10 1903+ / Windows 11, x64.
+- Works through the Git that is installed. Hooks, LFS, credentials and configuration behave as in the terminal.
+- No accounts, telemetry or update check. The only network traffic is Git's own.
+- Licence: MIT.
+
+## 2. Goals and non-goals
+
+### Goals (measurable)
+
+The bar is the plain Git command line: Runnel should feel as fast as typing the command. Budgets are provisional until M1 measures them, and are loosened only with numbers shown to the owner. A release that misses one fails.
+
+The reference repository is generated: 6,500 commits, 5,200 files, 100 branches.
+
+| # | Goal | Budget |
+|---|---|---|
+| G1 | Launch → window drawn | < 100 ms |
+| G2 | Launch → changed files visible | time of `git status` + 100 ms |
+| G3 | Runnel's own time on top of the same Git command (status, log, diff), to the first rows | < 5 ms |
+| G4 | Switching repository → its last known state visible | < 50 ms |
+| G5 | Click or key → next frame, also while Git runs | < 16 ms |
+| G6 | Scrolling history and diffs, 95% of frames | < 16 ms |
+| G7 | Private memory with the reference repository | < 30 MB; Git's own processes are reported beside it |
+| G8 | Idle CPU | ~0% (≤ 50 ms per 10 s) |
+| G9 | Exe | < 10 MB |
+| G10 | No operation loses work without saying so first | §4.13 |
+
+Runnel must beat SourceGit and Desktop Plus on launch, memory and size. Results go in the README, including the ones Runnel loses.
+
+### Non-goals (v1)
+
+Merge request and pipeline status, sign-in to hosting services, a built-in merge editor, tabs, several windows, submodule management, avatars, SVG preview, commit message generation, spell checking, an in-app updater, other platforms, localization (English only).
+
+## 3. Technical constraints
+
+- C# on .NET 10 with **Native AOT**. Raw Win32 through **CsWin32**, drawing with GDI. No WinForms, WPF or web view.
+- No DI container, Generic Host or Microsoft.Extensions.Logging. Plain classes in feature folders, wired in `Program.cs`.
+- Settings are JSON mapped by hand.
+- **Git is a separate process**, never linked. Starting it is a large part of what a command costs on Windows, so:
+  - as few processes as possible, one combined call where Git allows it;
+  - one long-lived `git cat-file --batch` per open repository;
+  - `.git/HEAD` is read directly for the repository list.
+- If M1 shows that process start alone breaks a budget, Runnel may read refs, the index or the commit-graph itself for that one path. **Only Git ever writes to a repository.**
+- One worker per open repository. Operations that change it run one after another; reads run beside each other and are cancelled when no longer needed. The UI thread never waits for either.
+- Output is read as a stream: first rows appear while Git is still running.
+- Arguments are passed as a list, never as a shell command. Branch names, paths and URLs can't be taken for options.
+- Per-Monitor-V2 DPI awareness.
+
+## 4. Functional requirements
+
+### 4.1 Repositories
+
+- FR-R1: The dropdown at the left of the toolbar lists all repositories, with a filter. Enter opens the first match.
+- FR-R2: Add a local repository, by dialog, by dropping a folder on the window, or on the command line (`Runnel.exe <folder>`).
+- FR-R3: **Add all repositories in a folder** searches a folder and its subfolders and lists what it found to choose from.
+- FR-R4: Clone by URL, with progress and Cancel. A cancelled clone removes only the folder it created itself.
+- FR-R5: Create a new repository.
+- FR-R6: Repositories can be pinned and put into named groups. Without a group they are sorted under the host and owner of their remote.
+- FR-R7: Each row shows the branch, the number of changed files and ahead/behind. This is read when the list opens, a few repositories at a time, from what is on disk. Nothing is fetched, so "behind" is as old as the last fetch.
+- FR-R8: **Pull all** fetches every repository and fast-forwards those without local changes or commits of their own. A summary lists what was pulled, skipped and why.
+- FR-R9: Remove from the list, with the option to move the folder to the Recycle Bin. A repository that is no longer there offers Locate and Remove.
+- FR-R10: Runnel starts with the repository that was open last. A second start hands its folder to the running window.
+
+### 4.2 Worktrees
+
+- FR-W1: When a repository has more than one worktree, the toolbar shows a worktree dropdown; it opens any of them.
+- FR-W2: Create a worktree for a new or existing branch, choosing the folder.
+- FR-W3: Remove a worktree. With changes in it, Runnel lists them and asks first.
+- FR-W4: A branch that is checked out in another worktree says so, and choosing it opens that worktree.
+
+### 4.3 Changes
+
+- FR-C1: The list of changed files with their state (new, modified, deleted, renamed, conflicted) and a tick for each. A tick in the header takes all or none.
+- FR-C2: List or **folder tree**. A folder can be ticked, unticked or discarded as a whole.
+- FR-C3: Filter by name.
+- FR-C4: Refreshed when the window gets the focus and after Runnel's own operations.
+- FR-C5: **Single lines**: clicking or dragging over line numbers in the diff includes or excludes lines; the bar beside them does so for a block.
+- FR-C6: Discard files, blocks or lines. Whole files go to the Recycle Bin; what can't go there asks first.
+- FR-C7: Context menu: discard, ignore the file, folder or extension, copy the path, show in Explorer, open in the editor or with the default program.
+
+### 4.4 Commit
+
+- FR-M1: Summary and description below the list; Ctrl+Enter commits. The button names the branch and the number of files.
+- FR-M2: The ticks decide what is committed. As in Desktop Plus, the index is rebuilt from them, so what was staged in a terminal does not matter.
+- FR-M3: Amend the last commit, also only its message. Amending a pushed commit warns first.
+- FR-M4: The summary shows a hint beyond 72 characters.
+- FR-M5: Commit hooks run. When one fails, its output is shown with **Commit without hooks** and Cancel; the message and ticks stay.
+- FR-M6: Undo beside the last commit while it is not pushed. Its changes and message come back.
+- FR-M7: A message that was typed but not committed is kept per repository, also after a restart.
+- FR-M8: Without `user.name` or `user.email`, Runnel asks for them before the first commit.
+
+### 4.5 Diff
+
+- FR-D1: **Unified** or **side by side**, remembered.
+- FR-D2: Changed words within a line are marked more strongly.
+- FR-D3: **Syntax colours** for C#, TypeScript, JavaScript, TSX, JSON, SQL, XML (also project files), HTML, YAML, Terraform, Markdown, PowerShell, shell, Python, CSS, SCSS and TOML. The text appears first and gets its colours after.
+- FR-D4: Unchanged lines between blocks can be shown step by step or all at once.
+- FR-D5: Hide whitespace changes; wrap long lines.
+- FR-D6: **Images** (PNG, JPEG, GIF, BMP, ICO): old and new beside each other with size and dimensions.
+- FR-D7: A binary file shows its old and new size. A very large diff asks before showing.
+- FR-D8: Select and copy text; Ctrl+F searches in the diff.
+- FR-D9: Changes of line endings or of the file mode alone are named in words. LFS files show their size, not the pointer.
+
+### 4.6 History
+
+- FR-H1: Commits of the current branch with title, author, time, tags, and a mark on those not pushed. Loaded while scrolling.
+- FR-H2: **Graph**: lines of branches and merges beside the commits, for the current or all branches.
+- FR-H3: **Search** by title, message, tag, hash or author.
+- FR-H4: A selected commit shows its message, author, hash, files and their diffs. Several selected commits show their combined diff.
+- FR-H5: Context menu: the operations of §4.7, create branch, create or delete tag, copy hash, open on the host.
+
+### 4.7 Rewriting history
+
+- FR-E1: **Undo** the last commit, **revert** any commit, **reset** to a commit.
+- FR-E2: **Cherry-pick** one or more commits to another branch, by menu or by dragging them onto it.
+- FR-E3: **Squash** and **reorder** by dragging in the list, or by menu.
+- FR-E4: Rewriting pushed commits warns that a force push will be needed.
+- FR-E5: After each of these a notice offers **Undo**, which returns the branch to where it was, as long as nothing else changed it.
+
+### 4.8 Branches
+
+- FR-B1: The dropdown lists the default branch, recent branches and others, with a filter, and sorted by last change or name. Branches that exist only here have a mark.
+- FR-B2: Create from the current branch, the default branch or a commit. Names with spaces are corrected while typing.
+- FR-B3: Switching with changes asks whether to leave them in a stash or take them along.
+- FR-B4: Rename and delete, also on the remote if asked to. Deleting a branch with commits found nowhere else says so first.
+- FR-B5: **Merge** into the current branch and **rebase** the current branch; before starting, the number of commits is shown.
+- FR-B6: **Update from the default branch**, by merge or rebase.
+
+### 4.9 Stashes
+
+- FR-S1: Stash all changes or the ticked files, with a name.
+- FR-S2: The stashes of the current branch are listed above the changes; those of other branches can be shown too. Selecting one shows its files and diffs.
+- FR-S3: Apply (keeps the stash), pop, rename, drop. Drop asks first.
+- FR-S4: Stashes made in Desktop Plus or a terminal are shown as well.
+
+### 4.10 Tags
+
+- FR-T1: Create a tag on a commit, with an optional message. Delete it, also on the remote if asked to.
+- FR-T2: Tags not on the remote yet are marked and go with the next push.
+
+### 4.11 Remote
+
+- FR-N1: One toolbar button that does what is next: publish the branch, fetch, pull or push, with the ahead/behind numbers and the time of the last fetch. Its arrow offers the others.
+- FR-N2: Progress is shown in the button; the operation can be cancelled.
+- FR-N3: Pull follows the user's Git configuration. If nothing is configured and the branches have diverged, it merges.
+- FR-N4: **Force push** only as `--force-with-lease`, offered after a rewrite, and always asks first.
+- FR-N5: **Background fetch** as in GitHub Desktop: on opening a repository, then every hour, for the open repository only. 5 minutes is the shortest interval; it can be switched off. A failure is only noted beside the button.
+- FR-N6: Signing in is left to Git's credential helper or SSH agent. When Git asks for something itself, Runnel shows a small window and passes the answer on. Runnel stores no passwords.
+- FR-N7: **Create or view the merge request / pull request** in the browser, for GitLab and GitHub, also self-hosted. Only `http` and `https` addresses open.
+
+### 4.12 Conflicts
+
+- FR-X1: When a merge, rebase, pull, cherry-pick or stash stops with conflicts, a window lists the files. For each: use ours, use theirs, or open in the editor. Both sides are named by branch.
+- FR-X2: A file counts as resolved when no conflict markers are left. Continue is available when all are.
+- FR-X3: Abort returns to the state before.
+- FR-X4: An operation left unfinished, also by a terminal, is found when the repository opens.
+
+### 4.13 Safety
+
+- FR-Y1: These ask first and say what would be lost: discarding what can't go to the Recycle Bin, reset that drops changes, force push, dropping a stash, deleting a branch with unique commits, removing a worktree with changes.
+- FR-Y2: The commit a branch pointed to is written to the log before every rewrite, so it can be found again.
+- FR-Y3: Renaming a stash stores the new entry before the old one is dropped.
+- FR-Y4: When another program holds `index.lock`, Runnel says so and offers to try again. It never deletes the lock.
+- FR-Y5: Closing the window while an operation changes the repository asks first.
+
+### 4.14 Options
+
+| Setting | Default |
+|---|---|
+| Theme (Windows / dark / light) | Windows |
+| Editor (found in the registry / default program / own path) | first one found |
+| Shell (PowerShell / Command Prompt / Git Bash / Windows Terminal) | PowerShell |
+| Background fetch (off / 5 min to 1 day) | 1 hour |
+| Diff: side by side, hide whitespace, wrap lines | off, off, on |
+| Changes as a folder tree | off |
+| Update from the default branch by (merge / rebase) | merge |
+| Name and email for commits | from Git's configuration |
+
+- FR-O1: Editors are found as in Desktop Plus, through the installed programs in the registry: Zed, Visual Studio Code, Cursor, JetBrains Rider and others. Visual Studio is found too.
+- FR-O2: The editor can be set per repository.
+- FR-O3: Settings live in `%APPDATA%\runnel`. A corrupt file falls back to the defaults and logs a warning. Writes go to a temporary file that is then swapped in.
+
+## 5. UI
+
+The look is that of Desktop Plus. Where this document says nothing, Desktop Plus decides.
+
+- **Title bar** 28 px, dark in both themes, with the menus File, Edit, View, Repository, Branch, Help.
+- **Toolbar** 50 px: repository, worktree (if there are several), branch, fetch/pull/push.
+- **Left side**, its width can be changed: tabs Changes and History (29 px), filter, list, and the commit fields at the bottom.
+- **Right side**: the diff; in History the commit's details and files above it.
+- Text 12 px Segoe UI, code Consolas, spacing 10 px, buttons 25 px.
+- Never smaller than 960 x 660.
+- Dark: background `#24292E`, toolbar `#1D2125`, text `#F6F8FA`, accent `#0366D6`. Light: background white, toolbar and text `#24292E`.
+- Icons are drawn by Runnel. GitHub's logo is not used.
+- Notices are one line below the toolbar. Dialogs are only for input and for questions that could lose work.
+- Everything can be reached with the keyboard.
+
+## 6. Keyboard map
+
+As in Desktop Plus.
+
+| Key | Action |
+|---|---|
+| Ctrl+N / Ctrl+O / Ctrl+Shift+O | New / add local / clone repository |
+| Ctrl+comma / Ctrl+Shift+comma | Options / repository options |
+| Ctrl+1 / Ctrl+2 | Changes / History |
+| Ctrl+T / Ctrl+B / Ctrl+Alt+W | Repository / branch / worktree list |
+| Ctrl+G | Go to the commit summary |
+| Ctrl+Enter | Commit |
+| Ctrl+F / Ctrl+L | Find / filter changes |
+| Ctrl+H | Show or hide stashes |
+| Ctrl+P / Ctrl+Shift+P / Ctrl+Shift+T | Push / pull / fetch |
+| Ctrl+Shift+N / Ctrl+Shift+R / Ctrl+Shift+D | New / rename / delete branch |
+| Ctrl+Shift+U | Update from the default branch |
+| Ctrl+Shift+M / Ctrl+Shift+E | Merge into / rebase the current branch |
+| Ctrl+Shift+S | Stash all changes |
+| Ctrl+Shift+Backspace | Discard all changes |
+| Ctrl+R | Create or view merge request / pull request |
+| Ctrl+Shift+G / Ctrl+Alt+B | Repository / branch on the host |
+| Ctrl+Shift+W | New worktree |
+| Ctrl+` / Ctrl+Shift+F / Ctrl+Shift+A | Open in shell / Explorer / editor |
+| Ctrl+Backspace | Remove the repository from the list |
+| F11 | Full screen |
+
+## 7. Non-functional requirements
+
+- NFR-1 Idle: no polling. The only timer is the one for the background fetch.
+- NFR-2 Memory: lists keep only what is needed for the rows on screen. The drawing buffer is given back while the window is minimized.
+- NFR-3 Untrusted content: file names, messages and remote addresses come from others. Control characters are shown, not interpreted, and sizes are checked before allocating.
+- NFR-4 No admin rights to install or run.
+- NFR-5 Logs: `%LOCALAPPDATA%\runnel\logs`, newest 10 launches, Warning and above in release builds, plus FR-Y2. No passwords, and no addresses that contain them.
+
+## 8. Edge cases
+
+| Case | Expected behaviour |
+|---|---|
+| Git missing or too old | Said in the window, with a link to the download. The oldest supported version is set in M1 |
+| Repository owned by another user (`safe.directory`) | Git's reason, and an offer to trust this folder |
+| Empty repository, no commits yet | First commit works; History says there is nothing yet |
+| Detached HEAD | The toolbar shows the hash; committing suggests a branch |
+| Unrelated or shallow history | The graph ends where the history does |
+| Names with spaces, Unicode, quotes, a leading dash or 260+ characters | Work everywhere |
+| Names that differ only in case | Both shown; switching warns when Windows can't hold both |
+| Tens of thousands of changed files | The list stays usable |
+| File locked by another program | The operation says which file and leaves the rest as it was |
+| No network, or the host does not answer | The window stays usable; the operation can be cancelled |
+| Push rejected because the remote has new commits | Offers to fetch |
+| Branch deleted on the remote | Shown as such; offers to publish again |
+| Bare repository | Said when adding it |
+| Submodules | A changed one is shown as one line and can be committed |
+
+## 9. Quality and tests
+
+- **Every warning is an error**: .NET analyzers, SonarAnalyzer.CSharp, code style and nullable checks. A disabled rule needs a reason in `.editorconfig`.
+- NUnit 4 + Moq. `coverage.sh` requires **80%** line and branch coverage.
+
+| Suite | Covers |
+|---|---|
+| Unit | Parsers for Git's output, patches for single lines, graph lanes, highlighter, layout, settings |
+| Integration | Real Git on temporary repositories with local remotes and their own configuration, never the user's; windows; every operation including abort and failure |
+| Perf | G1–G9 against the published exe, micro-benchmarks |
+
+**Comparison** (`tools/compare-clients.ps1`, M1): the same repository in Runnel, Git on the command line, SourceGit and Desktop Plus. Repeated runs, medians, child processes counted, versions and machine stated.
+
+**Parity review** (from M2, at the end of every milestone): a separate review agent, `.claude/agents/parity-reviewer.md`, that did not write the code.
+
+- It opens the same generated repository in Desktop Plus and Runnel, in the same window size and theme, and does the same steps in both.
+- It compares screenshots, the state Git reports afterwards, and the source of Desktop Plus: spacing, colours, hover, selection, disabled and empty states, menus, tooltips, shortcuts, wording, confirmations, focus, long names, 100–200% scaling and errors.
+- Results are kept in `docs/parity.md`; each feature is the same, different on purpose, or a defect. It reports only; fixes are checked again in the next run.
+- It never touches the user's repositories or the user's Desktop Plus profile.
+
+## 10. Packaging
+
+- Velopack as installer only, as in Pagelet and Darkshot: per user, no admin, Start menu shortcut. Uninstalling leaves the settings.
+- `./publish.sh --version X.Y.Z` tests, builds and packs. Releases come from GitHub Actions on push to `main`.
+- Update = run a newer Setup.exe.
+- The release carries the MIT text and the notices of Desktop Plus and .NET.
+
+## 11. Milestones
+
+| M | Scope | Done when |
+|---|---|---|
+| M0 | Repo, build, empty window, this PRD | PRD reviewed |
+| M1 | Running Git, changed files and unified diff, read only; comparison | Budgets measured against Git, SourceGit and Desktop Plus |
+| M2 | Look of Desktop Plus, repository list, themes, menus, parity agent | §4.1 except FR-R4, R7, R8; owner agrees with the look |
+| M3 | Commit, amend, single lines, discard, folder tree | §4.3, §4.4 |
+| M4 | Fetch, pull, push, clone, signing in, branches, merge, conflicts, merge request link | §4.8, §4.11, §4.12; Runnel usable every day |
+| M5 | History, graph, search, tags | §4.6, §4.10; G6 passes |
+| M6 | Rewriting, rebase, force push, stashes, worktrees | §4.2, §4.7, §4.9; every operation tested with abort |
+| M7 | Side by side, syntax colours, image diff | §4.5 |
+| M8 | Status in the repository list, Pull all, background fetch, options | §4.1, §4.14; G8 passes |
+| M9 | Installer, comparison, full parity run, README | All goals pass in `publish.sh`; no open parity defects |
+
+If M1 shows that a budget can't be met, work stops until a different approach is agreed.
+
+## 12. Open questions
+
+1. **Compare to branch** (Ctrl+Shift+B in Desktop Plus: commits ahead of and behind another branch) is not in v1. Is it used?
+2. **Squash and merge** a branch locally is not in v1. Is it used?
+3. **Several remotes** (adding, removing, pushing to a chosen one) are not in v1; Runnel uses the branch's own remote, else `origin`. Enough?
+4. **Zoom** (Ctrl+plus / Ctrl+minus) is not in v1; Runnel follows the scaling of Windows. Enough?
+
+### Decided
+
+- Git CLI is the performance reference; SourceGit and Desktop Plus are the apps to beat.
+- One window, one repository at a time, no tabs.
+- Other repositories are never fetched in the background. Desktop Plus refreshes all of them every 15 minutes.
+- No import of the repository list from Desktop Plus (FR-R3 instead).
+- Staging in a terminal is overruled by the ticks (FR-M2).
