@@ -126,7 +126,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 
 ### 4.8 Branches
 
-- FR-B1: The dropdown lists the default branch, recent branches and others, with a filter, and sorted by last change or name. Branches that exist only here have a mark.
+- FR-B1: The dropdown lists the default branch, recent branches and others, with a filter, and sorted by last change or name. Branches that exist only here have a mark. Remote branches are listed from the remote in use only, so a second one, such as the `glab-head` that GitLab's command line tool adds, does not show every branch twice.
 - FR-B2: Create from the current branch, the default branch or a commit. Names with spaces are corrected while typing.
 - FR-B3: Switching with changes asks whether to leave them in a stash or take them along.
 - FR-B4: Rename and delete, also on the remote if asked to. Deleting a branch with commits found nowhere else says so first.
@@ -302,10 +302,7 @@ If M1 shows that a budget can't be met, work stops until a different approach is
 
 ## 12. Open questions
 
-1. **Compare to branch** (Ctrl+Shift+B in Desktop Plus: commits ahead of and behind another branch) is not in v1. Is it used?
-2. **Squash and merge** a branch locally is not in v1. Is it used?
-3. **Several remotes** (adding, removing, pushing to a chosen one) are not in v1; Runnel uses the branch's own remote, else `origin`. Enough?
-4. **Zoom** (Ctrl+plus / Ctrl+minus) is not in v1; Runnel follows the scaling of Windows. Enough?
+None.
 
 ### Decided
 
@@ -314,3 +311,6 @@ If M1 shows that a budget can't be met, work stops until a different approach is
 - Other repositories are never fetched in the background. Desktop Plus refreshes all of them every 15 minutes.
 - No import of the repository list from Desktop Plus (FR-R3 instead).
 - Staging in a terminal is overruled by the ticks (FR-M2).
+- Not in v1: comparing with another branch, and "squash and merge" of a whole branch. Squashing commits before a merge request is FR-E3.
+- Not in v1: managing several remotes. Runnel uses the branch's own remote, else `origin`.
+- Not in v1: zoom inside the app, which Desktop Plus has. Runnel follows the scaling of Windows.
