@@ -12,6 +12,7 @@ internal static class SettingsStore
     {
         json.WriteStartObject();
         json.WriteString(nameof(AppSettings.Theme), settings.Theme.ToString());
+        json.WriteString(nameof(AppSettings.Repository), settings.Repository);
         if (settings.Window is { } window)
         {
             json.WriteStartObject(nameof(AppSettings.Window));
@@ -37,6 +38,7 @@ internal static class SettingsStore
             : new AppSettings
             {
                 Theme = JsonFile.Name<Theme>(json, nameof(AppSettings.Theme)) ?? defaults.Theme,
+                Repository = JsonFile.Text(json, nameof(AppSettings.Repository)),
                 Window = ReadWindow(json),
             };
     }

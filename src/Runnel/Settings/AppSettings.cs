@@ -14,6 +14,9 @@ internal sealed record AppSettings
 {
     public Theme Theme { get; init; } = Theme.Windows;
 
+    // The one that was open last.
+    public string? Repository { get; init; }
+
     // As it was when the window was last closed.
     public WindowPlace? Window { get; init; }
 }

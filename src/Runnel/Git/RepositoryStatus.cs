@@ -1,0 +1,16 @@
+namespace Runnel.Git;
+
+internal enum ChangeKind
+{
+    New,
+    Modified,
+    Deleted,
+    Renamed,
+    Conflicted,
+}
+
+// Paths are relative to the repository, with forward slashes. IsTracked: Git knows the file, so it can compare it.
+internal sealed record ChangedFile(string Path, ChangeKind Kind, bool IsTracked = true, string? OldPath = null);
+
+// Head is null before the first commit, Branch while no branch is checked out.
+internal sealed record RepositoryStatus(string? Head, string? Branch, string? Upstream, int Ahead, int Behind, IReadOnlyList<ChangedFile> Files);

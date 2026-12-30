@@ -1,3 +1,4 @@
+using Runnel.Changes;
 using Runnel.Native;
 using Runnel.Settings;
 using System.Drawing;
@@ -21,7 +22,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private Palette _palette;
     private float _dpiScale;
     private TextPainter _text;
+    private TextPainter _code;
     private DibSurface? _frame;
+    private bool _onlyDiffMoved;
 
     public MainWindow(AppSettings settings, Action<AppSettings> save)
     {
@@ -29,7 +32,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
         var bounds = new Rectangle(PInvoke.CW_USEDEFAULT, PInvoke.CW_USEDEFAULT, DefaultWidth, DefaultHeight);
         _window = new NativeWindow("Runnel.Main", new WindowOptions(Style: WINDOW_STYLE.WS_OVERLAPPEDWINDOW | WINDOW_STYLE.WS_CLIPCHILDREN, Bounds: bounds), OnMessage);
         _dpiScale = PInvoke.GetDpiForWindow(Handle) / 96f;
-        _text = new TextPainter(_dpiScale);
+        (_text, _code) = (new TextPainter(_dpiScale), new TextPainter(_dpiScale, TextPainter.Code));
+        _changes = new ChangesView((file, head) => _worker?.ReadDiff(file, head)) { Message = NothingOpen };
         _ = PInvoke.SetWindowText(Handle, Title);
         // Windows asked for the frame while the window was being created, before it could answer.
         _ = PInvoke.SetWindowPos(Handle, HWND.Null, 0, 0, (int)(DefaultWidth * _dpiScale), (int)(DefaultHeight * _dpiScale),
@@ -57,12 +61,14 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     public void Dispose()
     {
+        _worker?.Dispose();
         _window.Dispose();
         _frame?.Dispose();
         _text.Dispose();
+        _code.Dispose();
     }
 
-    private nint? OnMessage(uint msg, WPARAM wParam, LPARAM lParam) => OnFrameMessage(msg, wParam, lParam) ?? msg switch
+    private nint? OnMessage(uint msg, WPARAM wParam, LPARAM lParam) => OnFrameMessage(msg, wParam, lParam) ?? OnChangesMessage(msg, wParam, lParam) ?? msg switch
     {
         PInvoke.WM_PAINT => Done(Paint),
         PInvoke.WM_ERASEBKGND => 1, // Paint covers everything; erasing first would flicker
@@ -97,7 +103,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
     {
         _dpiScale = dpi / 96f;
         _text.Dispose();
-        _text = new TextPainter(_dpiScale);
+        _code.Dispose();
+        (_text, _code) = (new TextPainter(_dpiScale), new TextPainter(_dpiScale, TextPainter.Code));
         _ = PInvoke.SetWindowPos(Handle, HWND.Null, suggested.left, suggested.top, suggested.Width, suggested.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
         Redraw();
@@ -111,7 +118,19 @@ internal sealed unsafe partial class MainWindow : IDisposable
         Redraw();
     }
 
-    private void Redraw() => PInvoke.InvalidateRect(Handle, (RECT*)null, false);
+    private void Redraw()
+    {
+        _onlyDiffMoved = false;
+        _ = PInvoke.InvalidateRect(Handle, (RECT*)null, false);
+    }
+
+    // The file list costs twice as much as the diff, and would make scrolling the diff miss frames.
+    private void RedrawDiff()
+    {
+        var area = _changes.DiffArea;
+        var box = new RECT(area.Left, area.Top, area.Right, area.Bottom);
+        _ = PInvoke.InvalidateRect(Handle, &box, false);
+    }
 
     private void Paint()
     {
@@ -123,9 +142,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
             {
                 _frame?.Dispose();
                 _frame = new DibSurface(size);
+                _onlyDiffMoved = false;
             }
 
             Compose(_frame);
+            // Until something asks for all of it again.
+            _onlyDiffMoved = true;
             _ = PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, _frame.Dc, 0, 0, ROP_CODE.SRCCOPY);
         }
 
@@ -134,10 +156,19 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void Compose(DibSurface frame)
     {
-        var area = new Rectangle(Point.Empty, frame.Size);
-        frame.Fill(area, _palette.Background);
-        TitleBar.Draw(frame, _dpiScale, _text, Title, IsMaximized, _hovered);
-        _text.Draw(frame.Dc, "No repository is open", area, _palette.SecondaryText, DRAW_TEXT_FORMAT.DT_CENTER);
+        var canvas = new Canvas(frame, _dpiScale, _palette, _text, _code);
+        if (_onlyDiffMoved)
+        {
+            _changes.DrawDiff(canvas);
+        }
+        else
+        {
+            var area = new Rectangle(Point.Empty, frame.Size);
+            frame.Fill(area, _palette.Background);
+            _changes.Draw(canvas, Rectangle.FromLTRB(0, TitleBar.Height(_dpiScale), area.Right, area.Bottom));
+            TitleBar.Draw(frame, _dpiScale, _text, _title, IsMaximized, _hovered);
+        }
+
         // GDI batches its text, and the pixels are read by the next frame's strokes.
         _ = PInvoke.GdiFlush();
     }

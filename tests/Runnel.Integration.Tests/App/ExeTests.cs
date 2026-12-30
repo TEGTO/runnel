@@ -1,3 +1,4 @@
+using Runnel.Integration.Tests.Git;
 using Runnel.Tests.Shared;
 using System.Diagnostics;
 
@@ -56,6 +57,31 @@ public sealed class ExeTests
         var firstExit = await RunnelProcess.ExitCodeAsync(first);
 
         Assert.That((firstExit, secondExit, isFirstRunning), Is.EqualTo((0, 0, true)));
+    }
+
+    [Test]
+    public async Task Run_RepositoryFromASecondCopy_IsOpenedByTheFirstAndByTheNextStart()
+    {
+        using var repository = new TestRepository();
+        using var first = Start();
+        Assert.That(first.WaitForInputIdle(RunnelProcess.Timeout), Is.True);
+
+        using var second = Start(Path.Combine(repository.Root, ".git"));
+        _ = await RunnelProcess.ExitCodeAsync(second);
+        Assert.That(() => TitleOf(first) == "repo - Runnel", Is.True.After(5000, 20));
+        Assert.That(first.CloseMainWindow(), Is.True);
+        _ = await RunnelProcess.ExitCodeAsync(first);
+        using var next = Start();
+
+        Assert.That(() => TitleOf(next) == "repo - Runnel", Is.True.After(5000, 20));
+        Assert.That(next.CloseMainWindow(), Is.True);
+        Assert.That(await RunnelProcess.ExitCodeAsync(next), Is.Zero);
+    }
+
+    private static string TitleOf(Process app)
+    {
+        app.Refresh();
+        return app.MainWindowTitle;
     }
 
     private Process Start(params string[] arguments) =>

@@ -1,4 +1,5 @@
 using Runnel.App;
+using Runnel.Git;
 using Runnel.Logging;
 using Runnel.Settings;
 using Runnel.Window;
@@ -24,7 +25,8 @@ internal static class Program
 #else
         var log = FileLog.Create(AppPaths.LogDirectory, LogLevel.Warning, DateTime.Now);
 #endif
-        using var instance = SingleInstance.Claim(AppPaths.InstanceName, [.. args.Select(Path.GetFullPath)], AnswerTime);
+        string[] folders = [.. args.Select(Path.GetFullPath)];
+        using var instance = SingleInstance.Claim(AppPaths.InstanceName, folders, AnswerTime);
         if (instance == null)
         {
             return 0;
@@ -36,12 +38,54 @@ internal static class Program
             log.Warning(warning);
         }
 
+        var git = GitExecutable.Find();
+        var problem = ProblemWith(git);
+        // Before the window is created: Git reads the repository in the meantime.
+        var folder = folders.FirstOrDefault() ?? settings.Repository;
+        var opened = folder == null ? null : Read(folder);
         using var window = new MainWindow(settings, changed => Save(changed, log));
-        instance.Listen(_ => window.BringToFront());
+        if (folder != null)
+        {
+            window.Open(RepositoryReader.FindRoot(folder) ?? folder, opened);
+        }
+
+        if (problem != null)
+        {
+            window.Fail(problem);
+        }
+
+        instance.Listen(paths =>
+        {
+            if (paths is [var path, ..])
+            {
+                window.Open(RepositoryReader.FindRoot(path) ?? path, Read(path));
+            }
+
+            window.BringToFront();
+        });
         window.Show();
         MessageLoop.Run();
         return 0;
+
+        RepositoryWorker? Read(string path)
+        {
+            if (git == null || problem != null || RepositoryReader.FindRoot(path) is not { } root)
+            {
+                return null;
+            }
+
+            var worker = new RepositoryWorker(new RepositoryReader(new GitRunner(git), root));
+            worker.Refresh();
+            return worker;
+        }
     }
+
+    private static string? ProblemWith(GitExecutable? git) => git switch
+    {
+        null => "Git was not found. Install it from https://git-scm.com and start Runnel again.",
+        { Version: { } version } when version < GitExecutable.Oldest => $"Git {version} is too old. Runnel needs {GitExecutable.Oldest} or newer, from https://git-scm.com",
+        _ => null,
+    };
 
     private static void Save(AppSettings settings, FileLog log)
     {

@@ -78,8 +78,7 @@ internal sealed unsafe partial class MainWindow
     private nint HitTest(LPARAM lParam)
     {
         var hit = PInvoke.DefWindowProc(Handle, PInvoke.WM_NCHITTEST, 0, lParam).Value;
-        var at = new Point((short)(lParam.Value & 0xFFFF), (short)((lParam.Value >> 16) & 0xFFFF));
-        _ = PInvoke.ScreenToClient(Handle, &at);
+        var at = ClientPoint(lParam);
         if (hit != PInvoke.HTCLIENT || at.Y >= TitleBar.Height(_dpiScale))
         {
             return hit;

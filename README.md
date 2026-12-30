@@ -6,7 +6,7 @@
 
 A small, fast Git client for Windows that looks like [Desktop Plus](https://github.com/desktop-plus/desktop-plus). One native exe that works through the Git you have installed: no account, no telemetry.
 
-**Status:** early development. There is only an empty window so far; what it will do is in [docs/PRD.md](docs/PRD.md).
+**Status:** early development. So far it shows the changed files of a repository and their diffs, read only: `Runnel.exe <folder>`. What it will do is in [docs/PRD.md](docs/PRD.md).
 
 ## Build it yourself
 

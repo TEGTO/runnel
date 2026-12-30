@@ -1,3 +1,5 @@
+using Runnel.Git;
+using Runnel.Native;
 using Runnel.Tests.Shared;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -12,11 +14,28 @@ public sealed partial class FootprintTests
     private const long MaxExeBytes = 10 * 1024 * 1024;
     private static readonly TimeSpan MaxIdleCpu = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan MaxLaunch = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan MaxOwnTime = TimeSpan.FromMilliseconds(5);
+    private static readonly TimeSpan MaxFrame = TimeSpan.FromMilliseconds(16);
     private static readonly TimeSpan IdleWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
 
+    private const uint WmKeyDown = 0x0100;
+    private const uint WmMouseWheel = 0x020A;
+    private const nint VkUp = 0x26;
+    private const nint VkDown = 0x28;
+    private const uint ClientOnlyFullContent = 3;
+    private const uint WmNull = 0;
+    // Of the selected file, as Windows orders the bytes.
+    private const uint Accent = 0xD66603;
+
+    private static readonly string[] StatusCommand = ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"];
+
     private TempFolder _home = null!;
     private string _exe = null!;
+    private string _repository = null!;
+
+    [OneTimeSetUp]
+    public void CreateRepository() => _repository = ReferenceRepository.Create(Path.Combine(RepoRoot(), "artifacts", "reference"));
 
     [SetUp]
     public void SetUp()
@@ -39,12 +58,18 @@ public sealed partial class FootprintTests
     }
 
     [Test]
-    public async Task Idle_MemoryAndCpu_StayWithinBudget()
+    public async Task RepositoryOpen_MemoryAndIdleCpu_StayWithinBudget()
     {
-        using var app = RunnelProcess.Start(_exe, _home);
+        using var app = RunnelProcess.Start(_exe, _home, _repository);
         try
         {
-            _ = app.WaitForInputIdle(RunnelProcess.Timeout);
+            WaitUntil(() => ShowsFiles(app));
+            for (var i = 0; i < ReferenceRepository.ChangedFiles; i++)
+            {
+                _ = SendMessageW(app.MainWindowHandle, WmKeyDown, VkDown, 0);
+                await Task.Delay(20);
+            }
+
             await Task.Delay(SettleTime);
             app.Refresh();
             var before = app.TotalProcessorTime;
@@ -67,6 +92,98 @@ public sealed partial class FootprintTests
     }
 
     [Test]
+    public async Task Launch_UntilTheFilesAreVisible_TakesLittleLongerThanGit()
+    {
+        const int Launches = 9;
+        List<double> git = [], runnel = [];
+        for (var i = 0; i <= Launches; i++)
+        {
+            git.Add(Plain(StatusCommand));
+            var clock = Stopwatch.StartNew();
+            using var app = RunnelProcess.Start(_exe, _home, _repository);
+            try
+            {
+                WaitUntil(() => ShowsFiles(app));
+                runnel.Add(clock.Elapsed.TotalMilliseconds);
+            }
+            finally
+            {
+                app.Kill();
+                await app.WaitForExitAsync();
+            }
+        }
+
+        var (status, files) = (Median(git.Skip(1)), Median(runnel.Skip(1)));
+        await TestContext.Out.WriteLineAsync($"files visible: median {files:F0} ms, git status alone {status:F0} ms");
+
+        Assert.That(files - status, Is.LessThan(MaxLaunch.TotalMilliseconds));
+    }
+
+    // With a short command, because the time of a long one varies by more than the budget. What Runnel adds is the same for every command.
+    [Test]
+    public async Task ReadStatus_ComparedWithPlainGit_AddsAlmostNothing()
+    {
+        const int Rounds = 80;
+        const int WarmUp = 10;
+        string[] shortCommand = ["--version"];
+        var runner = new GitRunner(GitExecutable.Find()!);
+        List<double> added = [], noise = [], parsing = [];
+        for (var i = 0; i < Rounds; i++)
+        {
+            // In turns, so neither always runs first.
+            var before = i % 2 == 0 ? Plain(shortCommand) : 0;
+            var start = Stopwatch.GetTimestamp();
+            _ = await runner.RunAsync(_repository, shortCommand, 1024, default);
+            var through = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var plain = i % 2 == 0 ? before : Plain(shortCommand);
+            added.Add(through - plain);
+            noise.Add(Plain(shortCommand) - plain);
+        }
+
+        var status = (await runner.RunAsync(_repository, StatusCommand, int.MaxValue, default)).Text;
+        for (var i = 0; i < Rounds; i++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            _ = StatusParser.Parse(status);
+            parsing.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+
+        var own = Median(added.Skip(WarmUp)) + Median(parsing.Skip(WarmUp));
+        await TestContext.Out.WriteLineAsync($"own time: {own:F1} ms, of it parsing {Median(parsing.Skip(WarmUp)):F2} ms; plain git against itself {Median(noise.Skip(WarmUp)):F1} ms");
+
+        Assert.That(own, Is.LessThan(MaxOwnTime.TotalMilliseconds));
+    }
+
+    // Every key selects another file, so Git is running for the diff all the time.
+    [Test]
+    public Task SelectFiles_WhileGitRuns_EveryFrameStaysWithinBudget() =>
+        MeasureFramesAsync("select", (window, i) => SendMessageW(window, WmKeyDown, i / 50 % 2 == 0 ? VkDown : VkUp, 0));
+
+    [Test]
+    public Task ScrollDiff_EveryFrame_StaysWithinBudget() =>
+        MeasureFramesAsync("scroll", (window, i) => SendMessageW(window, WmMouseWheel, (i < 200 ? -120 : 120) << 16, 0));
+
+    private async Task MeasureFramesAsync(string name, Action<nint, int> input)
+    {
+        using var app = RunnelProcess.Start(_exe, _home, _repository);
+        try
+        {
+            WaitUntil(() => ShowsFiles(app));
+            await Task.Delay(SettleTime);
+            var frames = Enumerable.Range(0, 400).Select(i => FrameTime(app.MainWindowHandle, i, input)).Order().ToArray();
+            var slow = frames[frames.Length * 95 / 100];
+            await TestContext.Out.WriteLineAsync($"{name}: median {frames[frames.Length / 2]:F1} ms, 95% {slow:F1} ms, worst {frames[^1]:F1} ms");
+
+            Assert.That(slow, Is.LessThan(MaxFrame.TotalMilliseconds));
+        }
+        finally
+        {
+            app.Kill();
+            await app.WaitForExitAsync();
+        }
+    }
+
+    [Test]
     public async Task Launch_UntilTheWindowIsDrawn_StaysWithinBudget()
     {
         const int Launches = 9;
@@ -77,11 +194,7 @@ public sealed partial class FootprintTests
             using var app = RunnelProcess.Start(_exe, _home);
             try
             {
-                while (!IsDrawn(app))
-                {
-                    Assert.That(clock.Elapsed, Is.LessThan(RunnelProcess.Timeout));
-                    await Task.Delay(1);
-                }
+                WaitUntil(() => IsDrawn(app));
 
                 times.Add(clock.Elapsed.TotalMilliseconds);
             }
@@ -98,6 +211,67 @@ public sealed partial class FootprintTests
         Assert.That(counted[Launches / 2], Is.LessThan(MaxLaunch.TotalMilliseconds));
     }
 
+    // The same command and the same Git with nothing around it, and as fast as in a terminal: with a hidden console it takes 25 ms more.
+    private double Plain(string[] arguments)
+    {
+        var start = Stopwatch.GetTimestamp();
+        using var git = ChildProcess.Start(GitExecutable.Find()!.FilePath, arguments, _repository, ChildProcess.Environment());
+        git.Output.CopyTo(Stream.Null);
+        _ = git.WaitForExit();
+        return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+    private static double Median(IEnumerable<double> values) => values.Order().ToArray() is var sorted ? sorted[sorted.Length / 2] : 0;
+
+    private static void WaitUntil(Func<bool> done)
+    {
+        // Otherwise a millisecond takes up to 16, which is counted as launch time.
+        _ = timeBeginPeriod(1);
+        using var never = new ManualResetEventSlim();
+        var clock = Stopwatch.StartNew();
+        while (!done())
+        {
+            Assert.That(clock.Elapsed, Is.LessThan(RunnelProcess.Timeout));
+            _ = never.Wait(1);
+        }
+    }
+
+    private static double FrameTime(nint window, int frame, Action<nint, int> input)
+    {
+        var start = Stopwatch.GetTimestamp();
+        input(window, frame);
+        // Either this draws the frame, or the window is drawing it already and answers the message after it.
+        _ = UpdateWindow(window);
+        _ = SendMessageW(window, WmNull, 0, 0);
+        return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+
+    // The first file is selected, so the row below the title bar and the header has the accent colour.
+    private static bool ShowsFiles(Process app)
+    {
+        if (!IsDrawn(app))
+        {
+            return false;
+        }
+
+        var window = app.MainWindowHandle;
+        var scale = GetDpiForWindow(window) / 96f;
+        var screen = GetDC(0);
+        var memory = CreateCompatibleDC(screen);
+        // Large enough for the row, so taking the picture is quick.
+        var bitmap = CreateCompatibleBitmap(screen, (int)(20 * scale), (int)(80 * scale));
+        var previous = SelectObject(memory, bitmap);
+        try
+        {
+            return PrintWindow(window, memory, ClientOnlyFullContent) && GetPixel(memory, (int)(5 * scale), (int)(64 * scale)) == Accent;
+        }
+        finally
+        {
+            _ = SelectObject(memory, previous);
+            _ = DeleteObject(bitmap);
+            _ = DeleteDC(memory);
+            _ = ReleaseDC(0, screen);
+        }
+    }
     // Nothing left to paint means the first frame is on its way to the screen.
     private static bool IsDrawn(Process app)
     {
@@ -124,4 +298,47 @@ public sealed partial class FootprintTests
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetUpdateRect(nint window, nint area, [MarshalAs(UnmanagedType.Bool)] bool erase);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint SendMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UpdateWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetDC(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial int ReleaseDC(nint window, nint dc);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PrintWindow(nint window, nint dc, uint flags);
+
+    [LibraryImport("winmm.dll")]
+    private static partial uint timeBeginPeriod(uint milliseconds);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateCompatibleDC(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateCompatibleBitmap(nint dc, int width, int height);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint SelectObject(nint dc, nint item);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial uint GetPixel(nint dc, int x, int y);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteObject(nint item);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteDC(nint dc);
 }
