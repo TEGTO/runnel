@@ -12,6 +12,7 @@ internal sealed partial class MainWindow
 
     private IReadOnlyList<(PointF[][] Icon, string Text, Action Click)> StartCards =>
     [
+        (Icons.Sync, "Clone a repository from the Internet…", AskToClone),
         (Icons.Plus, "Create a New Repository on your local drive…", () => AskToCreate()),
         (Icons.Folder, "Add an Existing Repository from your local drive…", () => AskToAdd()),
         (Icons.Folders, "Add all repositories in a folder…", AskToAddAll),
@@ -260,10 +261,11 @@ internal sealed partial class MainWindow
         // In the order of the Theme enumeration.
         var theme = new ChoiceField("Theme", ["As in Windows", "Dark", "Light"], (int)_settings.Theme);
         var editor = new ChoiceField("Editor", [.. _editors.Select(e => e.Name)], Math.Max(0, _editors.ToList().FindIndex(e => e == ChosenEditor)));
-        Ask("Options", _editors.Count == 0 ? [theme] : [theme, editor], "Save", _ =>
+        var order = new ChoiceField("Sort branches", ["Last changed", "Alphabetical"], _settings.SortsBranchesByName ? 1 : 0);
+        Ask("Options", _editors.Count == 0 ? [theme, order] : [theme, editor, order], "Save", _ =>
         {
             ClosePopup();
-            SaveSettings(_settings with { Theme = (Theme)theme.Chosen, Editor = _editors.Count == 0 ? _settings.Editor : _editors[editor.Chosen].Name });
+            SaveSettings(_settings with { Theme = (Theme)theme.Chosen, SortsBranchesByName = order.Chosen == 1, Editor = _editors.Count == 0 ? _settings.Editor : _editors[editor.Chosen].Name });
             ApplyTheme();
         });
     }

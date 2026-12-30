@@ -431,14 +431,24 @@ internal sealed partial class ChangesView
 
     private void DrawNoChanges(Canvas canvas, Rectangle area)
     {
+        var palette = canvas.Palette;
         var width = Math.Min(canvas.Scaled(SuggestionsWidth), area.Width - canvas.Scaled(2 * Padding));
         var left = area.X + ((area.Width - width) / 2);
         var title = new Rectangle(left, area.Top + canvas.Scaled(41), width, canvas.Scaled(45));
         canvas.Fonts.Large.Draw(canvas.Dc, "No local changes", title, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         canvas.Fonts.Text.DrawLines(canvas.Dc, "There are no uncommitted changes in this repository. Here are some friendly suggestions for what to do next.", new Rectangle(left, title.Bottom + canvas.Scaled(1), width - canvas.Scaled(100), canvas.Scaled(36)), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         var top = title.Bottom + canvas.Scaled(65);
-        var suggestions = actions.Suggestions();
-        var heights = suggestions.Select(s => canvas.Scaled(s.Hint == null ? 78 : 100)).ToList();
+        foreach (var next in actions.Suggestions().Where(s => s.Text != null))
+        {
+            var room = width - canvas.Scaled(40) - canvas.Fonts.Text.Measure(next.Button) - canvas.Scaled(Icons.Side + 3 + 21 + 20);
+            var card = new Rectangle(left, top, width, canvas.Scaled(81) + RichText.HeightOf(canvas, next.Text!, room));
+            canvas.RoundBox(card, 6, palette.Tip.Background, palette.Tip.Line);
+            DrawSuggestion(canvas, Rectangle.Inflate(card, -canvas.Scaled(20), -canvas.Scaled(20)), next, room);
+            top = card.Bottom + canvas.Scaled(Padding);
+        }
+
+        var suggestions = actions.Suggestions().Where(s => s.Text == null).ToList();
+        var heights = suggestions.ConvertAll(s => canvas.Scaled(s.Hint == null ? 78 : 100));
         canvas.RoundBox(new Rectangle(left, top, width, heights.Sum()), 6, canvas.Palette.Background, canvas.Palette.Line);
         for (var i = 0; i < suggestions.Count; i++)
         {
@@ -453,20 +463,26 @@ internal sealed partial class ChangesView
         }
     }
 
-    private static void DrawSuggestion(Canvas canvas, Rectangle bounds, Suggestion suggestion)
+    private static void DrawSuggestion(Canvas canvas, Rectangle bounds, Suggestion suggestion, int room = 0)
     {
         var text = canvas.Fonts.Text;
         var row = bounds with { Height = canvas.Scaled(19) };
         canvas.Fonts.Bold.Draw(canvas.Dc, suggestion.Title, row, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         row.Y += row.Height;
-        if (suggestion.Hint is var (hint, link, click))
+        if (suggestion.Text is { } why)
+        {
+            var height = RichText.HeightOf(canvas, why, room);
+            RichText.Draw(canvas, why, row with { Width = room, Height = height }, canvas.Palette.Text, canvas.Palette.Text);
+            row.Y += height + canvas.Scaled(4);
+        }
+        else if (suggestion.Hint is var (hint, link, click))
         {
             text.Draw(canvas.Dc, hint, row, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
             canvas.Link(row with { X = row.X + text.Measure(hint), Width = text.Measure(link) + 1 }, link, click);
             row.Y += canvas.Scaled(22);
         }
 
-        var x = Write(row.X, $"{suggestion.Menu} menu or ");
+        var x = Write(row.X, suggestion.Menu.Length > 0 ? $"{suggestion.Menu} menu or " : "Always available in the toolbar or ");
         foreach (var key in suggestion.Keys.Split('+'))
         {
             if (x > row.X && key != suggestion.Keys.Split('+')[0])
@@ -481,7 +497,7 @@ internal sealed partial class ChangesView
         }
 
         var width = text.Measure(suggestion.Button) + canvas.Scaled(Icons.Side + 3 + 21);
-        canvas.Button(new Rectangle(bounds.Right - width, bounds.Y + ((bounds.Height - canvas.Scaled(25)) / 2), width, canvas.Scaled(25)), suggestion.Button, canvas.Palette.Secondary, suggestion.Run, suggestion.Icon, isIconFirst: true);
+        canvas.Button(new Rectangle(bounds.Right - width, bounds.Y + ((bounds.Height - canvas.Scaled(25)) / 2), width, canvas.Scaled(25)), suggestion.Button, suggestion.Text == null ? canvas.Palette.Secondary : canvas.Palette.Primary, suggestion.Run, suggestion.Icon, isIconFirst: true);
 
         int Write(int from, string words)
         {

@@ -50,7 +50,7 @@ public sealed class StatusParserTests
 
     [Test]
     public void Parse_Conflict_IsConflicted() =>
-        Assert.That(Parse("u UU N... 100644 100644 100644 100644 1 2 3 both sides.txt").Files, Is.EqualTo([new ChangedFile("both sides.txt", ChangeKind.Conflicted)]));
+        Assert.That(Parse("u UU N... 100644 100644 100644 100644 1 2 3 both sides.txt").Files, Is.EqualTo([new ChangedFile("both sides.txt", ChangeKind.Conflicted, Sides: "UU")]));
 
     [Test]
     public void Parse_RemovedFromTheIndexButStillOnDisk_IsOneModifiedFile() =>

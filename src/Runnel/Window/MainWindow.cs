@@ -1,6 +1,8 @@
+using Runnel.Branches;
 using Runnel.Changes;
 using Runnel.Git;
 using Runnel.Native;
+using Runnel.Remotes;
 using Runnel.Repositories;
 using Runnel.Settings;
 using System.Collections.Concurrent;
@@ -17,6 +19,12 @@ namespace Runnel.Window;
 internal sealed record WindowServices(Action<AppSettings> Save, RepositoryBook Book, GitRunner? Git)
 {
     public Action<string> Log { get; init; } = _ => { };
+
+    // Only for addresses that Runnel has built itself.
+    public Action<string> OpenPage { get; init; } = page => Shell.Open(page);
+
+    // Where the program that Git asks can find this window.
+    public string? QuestionAddress { get; init; }
 }
 
 internal sealed unsafe partial class MainWindow : IDisposable
@@ -98,7 +106,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
     {
         _searching?.Cancel();
         _searching?.Dispose();
+        _listening?.Cancel();
+        _listening?.Dispose();
+        CloseQuestion();
         ClosePopup();
+        foreach (var sync in _syncs.Values)
+        {
+            sync.Stop();
+        }
+
         _worker?.Dispose();
         _changes.Dispose();
         _window.Dispose();
@@ -113,7 +129,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_PAINT => Done(Paint),
         PInvoke.WM_ERASEBKGND => 1, // Paint covers everything; erasing first would flicker
         PInvoke.WM_SIZE => Done(Redraw),
-        PInvoke.WM_TIMER => Done(ShowTip),
+        PInvoke.WM_TIMER => Done(wParam.Value == NoticeTimer ? Forget : ShowTip),
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
         PInvoke.WM_CLOSE => Done(Close),
@@ -138,13 +154,14 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void Close()
     {
-        if (_writingIn == null)
+        var pushing = _syncs.FirstOrDefault(s => s.Value.IsPush).Key;
+        if ((_writingIn ?? pushing) is not { } busy)
         {
             CloseNow();
             return;
         }
 
-        Ask("Runnel is still working", [new TextLines($"Git is changing \"{Path.GetFileName(_writingIn)}\" right now. Closing Runnel could stop it halfway.")], "Close anyway", _ => CloseNow(), isDangerous: true);
+        Ask("Runnel is still working", [new TextLines($"Git is changing \"{Path.GetFileName(busy)}\" right now. Closing Runnel could stop it halfway.")], "Close anyway", _ => CloseNow(), isDangerous: true);
     }
 
     private void CloseNow()
@@ -288,6 +305,13 @@ internal sealed unsafe partial class MainWindow : IDisposable
     {
         var top = _path == null && _services.Book.All.Count == 0 ? TitleBar.Height(_dpiScale) : Toolbar.Bottom(canvas);
         var area = Rectangle.FromLTRB(0, top, window.Right, window.Bottom);
+        if (Notice is { } notice)
+        {
+            var bar = area with { Height = canvas.Scaled(NoticeBar.Height) };
+            NoticeBar.Draw(canvas, notice, bar);
+            area = Rectangle.FromLTRB(0, bar.Bottom, window.Right, window.Bottom);
+        }
+
         if (_problem != null || _path == null)
         {
             _changes.HideFields();
@@ -305,12 +329,26 @@ internal sealed unsafe partial class MainWindow : IDisposable
         {
             var width = SidebarWidth(window.Width);
             _changes.Draw(canvas, area, width, isCovered: _popup != null);
-            _ = canvas.Area(new HotArea(new Rectangle(canvas.Scaled(width) - canvas.Scaled(3), top, canvas.Scaled(6), area.Height), DragSidebar, IsDivider: true));
+            _ = canvas.Area(new HotArea(new Rectangle(canvas.Scaled(width) - canvas.Scaled(3), area.Top, canvas.Scaled(6), area.Height), DragSidebar, IsDivider: true));
         }
 
         if (top == Toolbar.Bottom(canvas))
         {
-            Toolbar.Draw(canvas, new ToolbarState(_path, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, _popup is RepositoryPopup), SidebarWidth(window.Width), OpenRepositoryList, at => Choose(at, ItemsFor(_services.Book.Find(_path!) ?? new Repository(_path!))));
+            var open = _popup switch
+            {
+                RepositoryPopup => ToolbarList.Repositories,
+                BranchPopup => ToolbarList.Branches,
+                SyncPopup => ToolbarList.Sync,
+                _ => ToolbarList.None,
+            };
+            Toolbar.Draw(canvas, new ToolbarState(_path, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, open, SyncButton), SidebarWidth(window.Width),
+                new ToolbarActions(OpenRepositoryList, at => Choose(at, ItemsFor(_services.Book.Find(_path!) ?? new Repository(_path!))), OpenBranchList, at =>
+                {
+                    if (CurrentBranch is { } branch)
+                    {
+                        ChooseForBranch(at, branch);
+                    }
+                }, OpenSyncList));
         }
     }
 }

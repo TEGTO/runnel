@@ -1,3 +1,5 @@
+using Runnel.Window;
+
 namespace Runnel.Repositories;
 
 // A heading when Repository is null. Prefix tells repositories with the same name apart.
@@ -14,7 +16,7 @@ internal static class RepositoryRows
 
     public static IReadOnlyList<RepositoryRow> Build(IReadOnlyList<Repository> all, string filter, string? current)
     {
-        var matching = Matching(all, filter.Trim());
+        var matching = NameFilter.Matching(all, filter.Trim(), r => r.Name);
         var groups = new List<(string Title, IEnumerable<Repository> Repositories)>
         {
             (Pinned, matching.Where(r => r.IsPinned)),
@@ -29,27 +31,6 @@ internal static class RepositoryRows
         groups.AddRange(Grouped(rest.Where(r => r.Group == null && r.Owner != null), r => r.Owner!));
         groups.Add((Other, rest.Where(r => r.Group == null && r.Owner == null)));
         return [.. groups.SelectMany(g => Rows(g.Title, [.. g.Repositories]))];
-    }
-
-    // Names that contain the text; only if there are none, those that have its letters in this order.
-    private static List<Repository> Matching(IReadOnlyList<Repository> all, string filter)
-    {
-        var containing = all.Where(r => r.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
-        return containing.Count > 0 ? containing : [.. all.Where(r => HasLetters(r.Name, filter))];
-    }
-
-    private static bool HasLetters(string name, string letters)
-    {
-        var next = 0;
-        foreach (var letter in name)
-        {
-            if (next < letters.Length && char.ToUpperInvariant(letter) == char.ToUpperInvariant(letters[next]))
-            {
-                next++;
-            }
-        }
-
-        return next == letters.Length;
     }
 
     private static IEnumerable<(string Title, IEnumerable<Repository> Repositories)> Grouped(IEnumerable<Repository> repositories, Func<Repository, string> title) =>

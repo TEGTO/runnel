@@ -10,13 +10,17 @@ internal sealed record StatusRead(RepositoryStatus Status) : RepositoryEvent;
 // Follows StatusRead when it is another one than before.
 internal sealed record LastCommitRead(LastCommit Commit) : RepositoryEvent;
 
+// Follows every StatusRead. Conflicts are those of the files in it.
+internal sealed record BranchesRead(BranchList Branches, IReadOnlyList<Conflict> Conflicts) : RepositoryEvent;
+
 internal sealed record DiffRead(ChangedFile File, FileDiff Diff) : RepositoryEvent;
 
 internal sealed record ReadFailed(string Reason) : RepositoryEvent;
 
 // One open repository. The window asks and collects the answers later; it never waits.
-internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
+internal sealed class RepositoryWorker(GitRunner git, string root) : IDisposable
 {
+    private readonly RepositoryReader _reader = new(git, root);
     private readonly Lock _gate = new();
     private readonly ConcurrentQueue<RepositoryEvent> _finished = [];
     private readonly CancellationTokenSource _closing = new();
@@ -120,7 +124,7 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
 
             try
             {
-                Finish(new DiffRead(file, await reader.ReadDiffAsync(file, head, current.Token)));
+                Finish(new DiffRead(file, await _reader.ReadDiffAsync(file, head, current.Token)));
             }
             catch (GitException ex)
             {
@@ -149,7 +153,7 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
             RepositoryStatus? status = null;
             try
             {
-                status = await reader.ReadStatusAsync(cancel);
+                status = await _reader.ReadStatusAsync(cancel);
                 answer = new StatusRead(status);
             }
             catch (GitException ex)
@@ -157,16 +161,35 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
                 answer = new ReadFailed(ex.Message);
             }
 
-            lock (_gate)
-            {
-                again = _readAgain;
-                (_isReading, _readAgain) = (again, false);
-            }
-
             Finish(answer);
-            await ReadLastCommitAsync(status, cancel);
+            try
+            {
+                await Task.WhenAll(ReadLastCommitAsync(status, cancel), ReadBranchesAsync(status, cancel));
+            }
+            catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
+            {
+                Finish(new ReadFailed(ex.Message));
+            }
+            finally
+            {
+                // Not before the branches are read: those of two rounds could arrive in the wrong order.
+                lock (_gate)
+                {
+                    again = _readAgain;
+                    (_isReading, _readAgain) = (again, false);
+                }
+            }
         }
         while (again);
+    }
+
+    private async Task ReadBranchesAsync(RepositoryStatus? status, CancellationToken cancel)
+    {
+        if (status != null)
+        {
+            var conflicts = Conflict.ReadAllAsync(git, root, status.Files, cancel);
+            Finish(new BranchesRead(await new BranchReader(git, root).ReadAsync(status.Branch, cancel), await conflicts));
+        }
     }
 
     private async Task ReadLastCommitAsync(RepositoryStatus? status, CancellationToken cancel)
@@ -177,7 +200,7 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
         }
 
         _commitOf = (status.Head, status.Upstream, status.Ahead);
-        Finish(new LastCommitRead(await reader.ReadLastCommitAsync(cancel)));
+        Finish(new LastCommitRead(await _reader.ReadLastCommitAsync(cancel)));
     }
 
     private Task Start(Func<Task> work) => Task.Run(async () =>
@@ -186,7 +209,7 @@ internal sealed class RepositoryWorker(RepositoryReader reader) : IDisposable
         {
             await work();
         }
-        catch (GitException ex)
+        catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
         {
             Finish(new ReadFailed(ex.Message));
         }

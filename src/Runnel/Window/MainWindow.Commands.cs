@@ -1,6 +1,8 @@
 using Runnel.App;
 using Runnel.Native;
+using Runnel.Remotes;
 using Runnel.Repositories;
+using Runnel.Branches;
 using Windows.Win32;
 
 namespace Runnel.Window;
@@ -16,7 +18,7 @@ internal sealed partial class MainWindow
         null,
         new("Add &local repository…", "Ctrl+O", () => AskToAdd()),
         new("Add all repositories in a &folder…", string.Empty, AskToAddAll),
-        new("Clo&ne repository…", "Ctrl+Shift+O", null),
+        new("Clo&ne repository…", "Ctrl+Shift+O", AskToClone),
         null,
         new("&Options…", "Ctrl+,", ShowOptions),
         new("Repository options…", "Ctrl+Shift+,", null),
@@ -43,7 +45,7 @@ internal sealed partial class MainWindow
         new("&Changes", "Ctrl+1", ForChanges(FocusList)),
         new("&History", "Ctrl+2", null),
         new("Repository &list", "Ctrl+T", OpenRepositoryList),
-        new("&Branches list", "Ctrl+B", null),
+        new("&Branches list", "Ctrl+B", _branches == null || _problem != null ? null : OpenBranchList),
         new("&Worktrees list", "Ctrl+Alt+W", null),
         null,
         new("Go to &Summary", "Ctrl+G", ForChanges(() => _changes.Panel!.Summary.Focus())),
@@ -54,9 +56,9 @@ internal sealed partial class MainWindow
 
     private Menu RepositoryMenu => new("Repository",
     [
-        new("&Push", "Ctrl+P", null),
-        new("Pu&ll", "Ctrl+Shift+P", null),
-        new("&Fetch", "Ctrl+Shift+T", null),
+        new(NextStep?.Action == SyncAction.ForcePush ? "Force &push…" : "&Push", "Ctrl+P", ForRemote(NextStep?.Action == SyncAction.ForcePush ? SyncAction.ForcePush : SyncAction.Push)),
+        new("Pu&ll", "Ctrl+Shift+P", ForRemote(SyncAction.Pull)),
+        new("&Fetch", "Ctrl+Shift+T", ForRemote(SyncAction.Fetch)),
         new("&Remove…", "Ctrl+Backspace", ForOpen(AskToRemove)),
         null,
         new("&View in your browser", "Ctrl+Shift+G", WebPage(_path) is { } page ? () => Shell.Open(page) : null),
@@ -69,19 +71,19 @@ internal sealed partial class MainWindow
 
     private Menu BranchMenu => new("Branch",
     [
-        new("New &branch…", "Ctrl+Shift+N", null),
-        new("&Rename…", "Ctrl+Shift+R", null),
-        new("&Delete…", "Ctrl+Shift+D", null),
+        new("New &branch…", "Ctrl+Shift+N", _branches == null || _problem != null || Stopped != null ? null : () => AskToCreateBranch(string.Empty)),
+        new("&Rename…", "Ctrl+Shift+R", ForCurrentBranch(AskToRename)),
+        new("&Delete…", "Ctrl+Shift+D", CurrentBranch is { } branch ? DeleteAction(branch) : null),
         null,
         new("Discard all changes…", "Ctrl+Shift+Backspace", DiscardAll),
         new("&Stash all changes", "Ctrl+Shift+S", null),
         null,
-        new("&Update from default branch", "Ctrl+Shift+U", null),
-        new("&Merge into current branch…", "Ctrl+Shift+M", null),
-        new("R&ebase current branch…", "Ctrl+Shift+E", null),
+        new($"&Update from {UpdateSource?.Name ?? "default branch"}", "Ctrl+Shift+U", UpdateSource is { } source ? ForCurrentBranch(current => Merge(source, current)) : null),
+        new("&Merge into current branch…", "Ctrl+Shift+M", ForCurrentBranch(_ => AskForBranch(isRebase: false))),
+        new("R&ebase current branch…", "Ctrl+Shift+E", ForCurrentBranch(_ => AskForBranch(isRebase: true))),
         null,
-        new("View branch in your browser", "Ctrl+Alt+B", null),
-        new("Create &pull request", "Ctrl+R", null),
+        new("View branch in your browser", "Ctrl+Alt+B", OpenBranchPage(CurrentBranch)),
+        new($"Create or view {Pages?.RequestName ?? "pull request"}", "Ctrl+R", OpenRequest),
     ]);
 
     private Menu HelpMenu => new("Help",
@@ -97,7 +99,7 @@ internal sealed partial class MainWindow
 
     private IReadOnlyList<MenuItem?> AddItems =>
     [
-        new("Clone repository…", string.Empty, null),
+        new("Clone repository…", string.Empty, AskToClone),
         new("Create new repository…", string.Empty, () => AskToCreate()),
         new("Add existing repository…", string.Empty, () => AskToAdd()),
         new("Add all repositories in a folder…", string.Empty, AskToAddAll),
@@ -146,7 +148,7 @@ internal sealed partial class MainWindow
         }
 
         // The list itself decides what its own shortcut does while it is open.
-        if (_popup is not RepositoryPopup)
+        if (_popup is not (RepositoryPopup or BranchPopup))
         {
             ClosePopup();
         }

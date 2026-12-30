@@ -37,10 +37,30 @@ internal sealed class TestRepository : IDisposable
         _ = Git("commit", "-q", "-m", "x");
     }
 
+    // A second repository that this one pushes to and fetches from.
+    public string AddRemote()
+    {
+        var remote = Path.Combine(_folder.Path, "remote.git");
+        _ = Git("init", "-q", "--bare", "-b", "main", remote);
+        _ = Git("remote", "add", "origin", remote);
+        return remote;
+    }
+
+    // As somebody else would do it.
+    public void CommitOnRemote(string branch, string path, string content)
+    {
+        var other = Path.Combine(_folder.Path, $"other {Guid.NewGuid():N}");
+        _ = Git("clone", "-q", "-b", branch, Path.Combine(_folder.Path, "remote.git"), other);
+        File.WriteAllText(Path.Combine(other, path), content);
+        _ = GitCommand.Run(other, null, "add", "-A");
+        _ = GitCommand.Run(other, null, "commit", "-q", "-m", "from somebody else");
+        _ = GitCommand.Run(other, null, "push", "-q", "origin", branch);
+    }
+
     // Git makes its objects read-only, and Windows doesn't delete those.
     public void Dispose()
     {
-        foreach (var file in new DirectoryInfo(Root).EnumerateFiles("*", SearchOption.AllDirectories))
+        foreach (var file in new DirectoryInfo(_folder.Path).EnumerateFiles("*", SearchOption.AllDirectories))
         {
             file.Attributes = FileAttributes.Normal;
         }

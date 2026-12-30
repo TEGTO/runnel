@@ -1,0 +1,224 @@
+using Runnel.Conflicts;
+using Runnel.Git;
+using Runnel.Native;
+using System.Drawing;
+using Windows.Win32;
+
+namespace Runnel.Window;
+
+// Operations that have stopped halfway, and the line below the toolbar that tells about them and other news.
+internal sealed partial class MainWindow
+{
+    private const uint NoticeTime = 5000;
+    private const nuint NoticeTimer = 2;
+
+    private readonly Dictionary<string, Resolution> _resolved = new(StringComparer.Ordinal);
+    // Repositories whose window was opened by itself already.
+    private readonly HashSet<string> _shownConflicts = new(StringComparer.OrdinalIgnoreCase);
+    // Commits of stashes the user doesn't want to hear about.
+    private readonly HashSet<string> _dismissed = [];
+    private IReadOnlyList<Conflict> _conflicts = [];
+    private Carried? _carried;
+    private Notice? _news;
+
+    // For tests: what is said below the toolbar.
+    public Notice? Notice
+    {
+        get
+        {
+            if (_path == null || _problem != null)
+            {
+                return null;
+            }
+
+            if (Stopped is { } operation && _writingIn != _path)
+            {
+                return new Notice(TextFor(operation), IsWarning: true, (_conflicts.Count > 0 ? "View conflicts" : "Continue or abort", ShowConflicts));
+            }
+
+            var left = _changes.Status?.Branch is { } branch ? _branches?.Left.FirstOrDefault(l => l.Branch == branch && !_dismissed.Contains(l.Commit)) : null;
+            return _news ?? (left == null || _writingIn == _path ? null : new Notice($"You left changes on *{left.Branch}*.", Link: ("Restore", () => Restore(left)), Close: () =>
+            {
+                _ = _dismissed.Add(left.Commit);
+                Redraw();
+            }));
+        }
+    }
+
+    // Git keeps no note of changes that didn't fit, but their conflicts are there.
+    private Operation? Stopped => _branches?.Operation ?? (_conflicts.Count > 0 ? new Operation(OperationKind.Stash, _changes.Status?.Branch, "your changes") : null);
+
+    private string TextFor(Operation operation)
+    {
+        var what = operation.Kind switch
+        {
+            OperationKind.Merge => $"merging into *{operation.Ours}*",
+            OperationKind.Rebase => $"rebasing *{operation.Theirs}*",
+            OperationKind.CherryPick => $"cherry-picking onto *{operation.Ours}*",
+            OperationKind.Revert => $"reverting on *{operation.Ours}*",
+            _ => $"with your changes on *{operation.Ours}*",
+        };
+        return _conflicts.Count > 0 ? $"Resolve conflicts to continue {what}." : $"Git has not finished {what}.";
+    }
+
+    // For a few seconds.
+    private void Tell(string text, bool isWarning = false)
+    {
+        _news = new Notice(text, isWarning, Close: Forget);
+        _ = PInvoke.KillTimer(Handle, NoticeTimer);
+        unsafe
+        {
+            // What went wrong stays until it was read.
+            _ = isWarning ? 0 : PInvoke.SetTimer(Handle, NoticeTimer, NoticeTime, null);
+        }
+
+        Redraw();
+    }
+
+    private void Forget()
+    {
+        _ = PInvoke.KillTimer(Handle, NoticeTimer);
+        _news = null;
+        Redraw();
+    }
+
+    private void Restore(LeftChanges left)
+    {
+        _carried = null;
+        ChangeBranches("Restoring changes", "The changes were not restored", writer => writer.RestoreAsync(left.Commit), _ => { });
+    }
+
+    private void BranchesWereRead(BranchesRead read)
+    {
+        // What was read in the middle of a rebase or a switch is wrong already.
+        if (_writingIn == _path)
+        {
+            return;
+        }
+
+        (_branches, _conflicts) = (read.Branches, read.Conflicts);
+        foreach (var path in _resolved.Keys.Where(k => _conflicts.All(c => c.Path != k)).ToList())
+        {
+            _ = _resolved.Remove(path);
+        }
+
+        (_popup as Branches.BranchPopup)?.Picker.Refresh(read.Branches);
+        if (Stopped == null)
+        {
+            _ = _shownConflicts.Remove(_path!);
+        }
+        else if (_conflicts.Count > 0 && _popup == null && _shownConflicts.Add(_path!))
+        {
+            ShowConflicts();
+        }
+
+        Redraw();
+    }
+
+    private void ShowConflicts()
+    {
+        if (Stopped is not { } operation)
+        {
+            return;
+        }
+
+        var name = operation.Name;
+        var isStash = operation.Kind == OperationKind.Stash;
+        var list = new ConflictList(State, new ConflictActions(ChosenEditor?.Name, Open, (file, at) => ChooseFor(file, at, operation), file =>
+        {
+            _ = _resolved.Remove(file.Path);
+            Redraw();
+        }));
+        var dialog = Ask(isStash ? "Resolve conflicts with your changes" : $"Resolve conflicts before {char.ToUpperInvariant(name[0])}{name[1..]}",
+            [list, new TextLines(() => State().Open == 0 ? string.Empty : "Open the files in your tool of choice, or close to resolve them later.", isQuiet: true)],
+            isStash ? "Done" : $"Continue {name}", _ => Continue(operation), width: 500);
+        dialog.IsReady = () => State().Open == 0;
+        dialog.AnswerWidth = 140;
+        dialog.CancelText = $"Abort {name}";
+        dialog.Cancel = () => AskToAbort(operation);
+        if (isStash && _carried == null)
+        {
+            // Where the changes came from is not known, so there is nothing to go back to.
+            (dialog.CancelText, dialog.Cancel) = ("Close", null);
+        }
+
+        ConflictState State() => new(_conflicts, _resolved, operation);
+
+        void Open(Conflict file)
+        {
+            if (ChosenEditor is { } editor)
+            {
+                Shell.Run(editor.Program, Path.GetFullPath(Path.Combine(_path!, file.Path)));
+            }
+        }
+    }
+
+    private void ChooseFor(Conflict file, Point at, Operation operation) => Choose(at,
+    [
+        new("Show in Explorer", string.Empty, () => Shell.ShowInExplorer(Path.GetFullPath(Path.Combine(_path!, file.Path)))),
+        null,
+        new(ConflictState.UseText(file.Ours, operation.Ours), string.Empty, () => Resolve(file, Resolution.Ours)),
+        new(ConflictState.UseText(file.Theirs, operation.Theirs), string.Empty, () => Resolve(file, Resolution.Theirs)),
+        .. file.IsManual ? [new("Use the file as it is now", string.Empty, () => Resolve(file, Resolution.AsItIs))] : Array.Empty<MenuItem?>(),
+    ]);
+
+    // Only noted; Continue does it.
+    public void Resolve(Conflict file, Resolution resolution)
+    {
+        _resolved[file.Path] = resolution;
+        Redraw();
+    }
+
+    private void Continue(Operation operation)
+    {
+        var resolved = _conflicts.ToDictionary(c => c.Path, c => _resolved.GetValueOrDefault(c.Path, Resolution.AsItIs));
+        var carried = _carried;
+        ClosePopup();
+        ChangeBranches($"Continuing {operation.Name}", $"The {operation.Name} did not go on", async writer =>
+        {
+            var outcome = await writer.ContinueAsync(operation, resolved);
+            if (operation.Kind == OperationKind.Stash && carried != null)
+            {
+                // All of it is in the folder now.
+                await writer.DropAsync(carried.Commit);
+            }
+
+            return outcome;
+        }, outcome =>
+        {
+            _carried = null;
+            _resolved.Clear();
+            // The next commit of a rebase may have conflicts of its own.
+            _ = _shownConflicts.Remove(_path!);
+            if (outcome != Outcome.Stopped && operation.Kind is OperationKind.Merge or OperationKind.Rebase)
+            {
+                if (operation.Kind == OperationKind.Rebase)
+                {
+                    Rewritten(operation.Theirs);
+                }
+
+                Tell(operation.Kind == OperationKind.Merge ? $"Successfully merged *{operation.Theirs}* into *{operation.Ours}*" : $"Successfully rebased *{operation.Theirs}* onto *{operation.Ours}*");
+            }
+        });
+    }
+
+    private void AskToAbort(Operation operation)
+    {
+        var dialog = Ask($"Confirm abort {operation.Name}", [new TextLines($"Are you sure you want to abort this {operation.Name}?"), new TextLines("This will take you back to the original branch state and the conflicts you have already resolved will be discarded.")], $"Abort {operation.Name}", _ =>
+        {
+            var carried = _carried;
+            ClosePopup();
+            ChangeBranches($"Aborting {operation.Name}", $"The {operation.Name} was not aborted", async writer =>
+            {
+                await writer.AbortAsync(operation, carried);
+                return Outcome.Done;
+            }, _ =>
+            {
+                _carried = null;
+                _resolved.Clear();
+            });
+        }, isDangerous: true);
+        (dialog.Cancel, dialog.IsCancelOnly) = (ShowConflicts, true);
+        dialog.AnswerWidth = 140;
+    }
+}

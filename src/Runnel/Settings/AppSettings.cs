@@ -26,6 +26,9 @@ internal sealed record AppSettings
     // By name. Null for the first one that is found.
     public string? Editor { get; init; }
 
+    // In the lists of branches, instead of the last changed first.
+    public bool SortsBranchesByName { get; init; }
+
     // As it was when the window was last closed.
     public WindowPlace? Window { get; init; }
 }

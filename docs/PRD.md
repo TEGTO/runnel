@@ -48,7 +48,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
   - one long-lived `git cat-file --batch` per open repository;
   - `.git/HEAD` is read directly for the repository list.
 - If M1 shows that process start alone breaks a budget, Runnel may read refs, the index or the commit-graph itself for that one path. **Only Git ever writes to a repository.**
-- One worker per open repository. Operations that change it run one after another; reads run beside each other and are cancelled when no longer needed. The UI thread never waits for either.
+- One worker per open repository. Operations that change it run one after another; reads run beside each other and are cancelled when no longer needed. Fetch and push run beside both, because they touch neither files nor index. The UI thread never waits for either.
 - Output is read as a stream: first rows appear while Git is still running.
 - Arguments are passed as a list, never as a shell command. Branch names, paths and URLs can't be taken for options.
 - Per-Monitor-V2 DPI awareness.
@@ -181,6 +181,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 | Diff: side by side, hide whitespace, wrap lines | off, off, on |
 | Changes as a folder tree | off |
 | Update from the default branch by (merge / rebase) | merge |
+| Sort branches by (last changed / name) | last changed |
 | Name and email for commits | from Git's configuration |
 
 - FR-O1: Editors are found as in Desktop Plus, through the installed programs in the registry: Zed, Visual Studio Code, Cursor, JetBrains Rider and others. Visual Studio is found too.
@@ -366,6 +367,23 @@ With ticks, line selection, folder tree and the commit message. From the release
 - Icons are worked out once and then copied: a diff has a tick beside every line.
 - The text fields of Windows take several milliseconds to appear, so the first frame after a menu or a switch shows a drawing of them.
 - What is saved after a switch waits for the frame. Windows handles posted messages before it draws.
+
+### M4
+
+With remotes, branches and conflicts. From the release build, on another PC than before: Windows 11, Git 2.53. M3 was measured again there, so the two columns can be compared with each other, but not with the tables above:
+
+| Goal | M3 | M4 |
+|---|---|---|
+| G1 | 40 ms | 37 ms |
+| G2 | 83 ms; `git status` alone 52 ms | 77 ms; `git status` alone 50 ms |
+| G4 | 11 ms for 95% of the switches | 11 ms |
+| G5 | 5 ms for 95% of frames while selecting files | 5 ms |
+| G6 | 3 ms for the diff | 3 ms |
+| G7 | 16 MB | 20 MB |
+| G8 | 0 ms in 10 s | 0 ms in 10 s |
+| G9 | 2.7 MB | 3.4 MB |
+
+- All branches come from one Git process, which starts after the changed files are on screen. Recent branches, the last fetch, unfinished operations and what was left on a branch are read from Git's files.
 
 ## 13. Open questions
 

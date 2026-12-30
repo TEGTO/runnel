@@ -3,15 +3,31 @@ using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.Window;
 
+internal enum ToolbarList
+{
+    None,
+    Repositories,
+    Branches,
+    Sync,
+}
+
+// The last button. Run is null when nothing can be done. While something is under way, Share is how much of it is done and Cancel ends it.
+internal sealed record SyncButton(PointF[][] Icon, string Title, string Text, int Ahead, int Behind, Action? Run, bool HasMore, double? Share = null, Action? Cancel = null);
+
 // Path is that of the repository. Branch is null while it isn't known; IsDetached means that it is a commit.
-internal sealed record ToolbarState(string? Path, string? Branch, bool IsDetached, bool IsMissing, bool IsListOpen);
+internal sealed record ToolbarState(string? Path, string? Branch, bool IsDetached, bool IsMissing, ToolbarList Open, SyncButton? Sync);
+
+internal sealed record ToolbarActions(Action OpenRepositories, Action<Point> ShowMenu, Action OpenBranches, Action<Point> ShowBranchMenu, Action OpenSync);
 
 // Below the title bar. Sizes are for 96 dpi.
 internal static class Toolbar
 {
     private const int Top = 28;
     private const int Height = 50;
-    private const int BranchWidth = 230;
+    public const int BranchWidth = 230;
+    public const int SyncWidth = 230;
+    private const int ArrowWidth = 39;
+    private const int BadgeHeight = 14;
     private const int Padding = 10;
     private const int TextLeft = 36;
 
@@ -19,40 +35,127 @@ internal static class Toolbar
 
     public static Rectangle RepositoryButton(Canvas canvas, int sidebarWidth) => new(0, canvas.Scaled(Top), canvas.Scaled(sidebarWidth), canvas.Scaled(Height));
 
-    public static void Draw(Canvas canvas, ToolbarState state, int sidebarWidth, Action openList, Action<Point> showMenu)
+    public static void Draw(Canvas canvas, ToolbarState state, int sidebarWidth, ToolbarActions actions)
     {
         var palette = canvas.Palette;
         var line = canvas.Scaled(1);
         var bar = new Rectangle(0, canvas.Scaled(Top), canvas.Frame.Size.Width, canvas.Scaled(Height));
         canvas.Fill(bar, palette.Toolbar);
         var repository = RepositoryButton(canvas, sidebarWidth);
-        var isOver = canvas.Area(new HotArea(repository, _ =>
-        {
-            openList();
-            return null;
-        }, state.Path == null ? null : showMenu, Tip: state.Path));
-        if (state.IsListOpen || isOver)
-        {
-            canvas.Fill(repository, state.IsListOpen ? palette.Background : Palette.TitleBarHover);
-        }
-
-        var (text, secondary) = state.IsListOpen ? (palette.Text, palette.SecondaryText) : (palette.ToolbarText, palette.ToolbarSecondaryText);
-        DrawButton(canvas, repository, state.IsMissing ? Icons.Warning : Icons.Computer, ("Current repository", Path.GetFileName(state.Path) ?? "Choose a repository"), (text, secondary));
-        canvas.Icon(state.IsListOpen ? Icons.Up : Icons.Down, Rectangle.FromLTRB(repository.Right - canvas.Scaled(27), repository.Top, repository.Right - canvas.Scaled(11), repository.Bottom), text);
-        canvas.Fill(new Rectangle(repository.Right - line, bar.Y, line, bar.Height), palette.ToolbarLine);
+        DrawList(canvas, repository, state.IsMissing ? Icons.Warning : Icons.Computer, ("Current repository", Path.GetFileName(state.Path) ?? "Choose a repository"), state.Open == ToolbarList.Repositories,
+            new HotArea(repository, Pressing(actions.OpenRepositories), state.Path == null ? null : actions.ShowMenu, Tip: state.Path));
+        var opened = state.Open == ToolbarList.Repositories ? repository : Rectangle.Empty;
         if (state.Branch != null)
         {
             var branch = new Rectangle(repository.Right, bar.Y, canvas.Scaled(BranchWidth), bar.Height);
-            _ = canvas.Area(new HotArea(branch, Tip: canvas.Fonts.Bold.Measure(state.Branch) > branch.Width - canvas.Scaled(2 * TextLeft) ? state.Branch : null));
-            DrawButton(canvas, branch, state.IsDetached ? Icons.Commit : Icons.Branch, state.IsDetached ? ("Detached HEAD", $"On {state.Branch}") : ("Current branch", state.Branch), (palette.ToolbarText, palette.ToolbarSecondaryText));
-            canvas.Fill(new Rectangle(branch.Right - line, bar.Y, line, bar.Height), palette.ToolbarLine);
+            var isCut = canvas.Fonts.Bold.Measure(state.Branch) > branch.Width - canvas.Scaled(2 * TextLeft);
+            DrawList(canvas, branch, state.IsDetached ? Icons.Commit : Icons.Branch, state.IsDetached ? ("Detached HEAD", $"On {state.Branch}") : ("Current branch", state.Branch), state.Open == ToolbarList.Branches,
+                new HotArea(branch, Pressing(actions.OpenBranches), actions.ShowBranchMenu, Tip: isCut ? state.Branch : null));
+            opened = state.Open == ToolbarList.Branches ? branch : opened;
+            if (state.Sync != null)
+            {
+                opened = DrawSync(canvas, new Rectangle(branch.Right, bar.Y, canvas.Scaled(SyncWidth), bar.Height), state.Sync, state.Open == ToolbarList.Sync, actions.OpenSync) ?? opened;
+            }
         }
 
         canvas.Fill(bar with { Y = bar.Bottom - line, Height = line }, palette.IsDark ? palette.ToolbarLine : palette.Toolbar);
-        if (state.IsListOpen)
+        if (!opened.IsEmpty)
         {
-            canvas.Fill(repository with { Y = bar.Bottom - line, Height = line }, palette.Line);
+            canvas.Fill(opened with { Y = bar.Bottom - line, Height = line }, state.Open == ToolbarList.Repositories ? palette.Line : palette.Background);
         }
+    }
+
+    private static Func<Point, Action<Point>?> Pressing(Action press) => _ =>
+    {
+        press();
+        return null;
+    };
+
+    // A button that opens a list below it.
+    private static void DrawList(Canvas canvas, Rectangle bounds, PointF[][] icon, (string Description, string Title) lines, bool isOpen, HotArea area)
+    {
+        var palette = canvas.Palette;
+        var isOver = canvas.Area(area);
+        if (isOpen || isOver)
+        {
+            canvas.Fill(bounds, isOpen ? palette.Background : Palette.TitleBarHover);
+        }
+
+        var (text, secondary) = isOpen ? (palette.Text, palette.SecondaryText) : (palette.ToolbarText, palette.ToolbarSecondaryText);
+        DrawButton(canvas, bounds, icon, lines, (text, secondary));
+        canvas.Icon(isOpen ? Icons.Up : Icons.Down, Rectangle.FromLTRB(bounds.Right - canvas.Scaled(27), bounds.Top, bounds.Right - canvas.Scaled(11), bounds.Bottom), text);
+        canvas.Fill(new Rectangle(bounds.Right - canvas.Scaled(1), bounds.Y, canvas.Scaled(1), bounds.Height), palette.ToolbarLine);
+    }
+
+    // Returns the arrow when its list is open.
+    private static Rectangle? DrawSync(Canvas canvas, Rectangle bounds, SyncButton sync, bool isOpen, Action openList)
+    {
+        var palette = canvas.Palette;
+        var line = canvas.Scaled(1);
+        var hasArrow = sync.HasMore || sync.Cancel != null;
+        var main = hasArrow ? bounds with { Width = bounds.Width - canvas.Scaled(ArrowWidth) } : bounds;
+        if (sync.Run != null && canvas.Area(new HotArea(main, Pressing(sync.Run))))
+        {
+            canvas.Fill(main, Palette.TitleBarHover);
+        }
+
+        if (sync.Share is { } share)
+        {
+            canvas.Fill(main with { Width = (int)(main.Width * share) }, Palette.TitleBarHover);
+        }
+
+        var isPossible = sync.Run != null || sync.Cancel != null;
+        var color = isPossible ? palette.ToolbarText : palette.ToolbarSecondaryText;
+        canvas.Icon(sync.Icon, new Rectangle(main.X + canvas.Scaled(Padding), main.Y, canvas.Scaled(Icons.Side), main.Height), color);
+        var right = main.Right - canvas.Scaled(11);
+        right -= DrawBadge(canvas, right, bounds, sync.Ahead, sync.Behind);
+        // The other way round than in the buttons beside it.
+        var text = Rectangle.FromLTRB(main.X + canvas.Scaled(TextLeft), main.Y + canvas.Scaled(10), right, main.Y + canvas.Scaled(26));
+        canvas.Fonts.Bold.Draw(canvas.Dc, sync.Title, text, color, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Small.Draw(canvas.Dc, sync.Text, text with { Y = text.Bottom - canvas.Scaled(1), Width = right - text.X }, palette.ToolbarSecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fill(new Rectangle(main.Right - line, bounds.Y, line, bounds.Height), palette.ToolbarLine);
+        if (!hasArrow)
+        {
+            return null;
+        }
+
+        var arrow = Rectangle.FromLTRB(main.Right, bounds.Top, bounds.Right, bounds.Bottom);
+        var isOver = canvas.Area(new HotArea(arrow, Pressing(sync.Cancel ?? openList), Tip: sync.Cancel == null ? null : "Cancel"));
+        if (isOpen || isOver)
+        {
+            canvas.Fill(arrow, isOpen ? palette.Background : Palette.TitleBarHover);
+        }
+
+        var symbol = isOpen ? Icons.Up : Icons.Down;
+        canvas.Icon(sync.Cancel != null ? Icons.Cross : symbol, arrow, isOpen ? palette.Text : palette.ToolbarText);
+        canvas.Fill(new Rectangle(arrow.Right - line, bounds.Y, line, bounds.Height), palette.ToolbarLine);
+        return isOpen ? arrow : null;
+    }
+
+    // Returns how much room it took.
+    private static int DrawBadge(Canvas canvas, int right, Rectangle bar, int ahead, int behind)
+    {
+        var parts = new[] { (Count: ahead, Icon: Icons.ArrowUp), (Count: behind, Icon: Icons.ArrowDown) }.Where(p => p.Count > 0).ToList();
+        if (parts.Count == 0)
+        {
+            return 0;
+        }
+
+        var font = canvas.Fonts.Count;
+        var icon = canvas.Scaled(10);
+        var width = parts.Sum(p => font.Measure($"{p.Count}") + canvas.Scaled(3) + icon) + ((parts.Count - 1) * canvas.Scaled(5)) + canvas.Scaled(12);
+        var badge = new Rectangle(right - width, bar.Y + ((bar.Height - canvas.Scaled(BadgeHeight)) / 2), width, canvas.Scaled(BadgeHeight));
+        canvas.RoundBox(badge, BadgeHeight / 2f, canvas.Palette.ToolbarBadge, canvas.Palette.ToolbarBadge);
+        var x = badge.X + canvas.Scaled(6);
+        foreach (var (count, arrow) in parts)
+        {
+            var number = badge with { X = x, Width = font.Measure($"{count}") + 1 };
+            font.Draw(canvas.Dc, $"{count}", number, canvas.Palette.ToolbarText, DRAW_TEXT_FORMAT.DT_LEFT);
+            canvas.Icon(arrow, badge with { X = number.Right - 1 + canvas.Scaled(3), Width = icon }, canvas.Palette.ToolbarText, 10);
+            x = number.Right - 1 + canvas.Scaled(3 + 5) + icon;
+        }
+
+        return width + canvas.Scaled(5);
     }
 
     private static void DrawButton(Canvas canvas, Rectangle bounds, PointF[][] icon, (string Description, string Title) lines, (uint Text, uint Secondary) colors)

@@ -29,10 +29,11 @@ internal sealed unsafe class InlineEdit : IDisposable
     private bool _isMoved;
     private HBRUSH _brush;
 
-    public InlineEdit(HWND parent, string hint, Func<int, bool> key, bool isMultiLine = false)
+    public InlineEdit(HWND parent, string hint, Func<int, bool> key, bool isMultiLine = false, bool isSecret = false)
     {
         (_key, _hint, _isMultiLine) = (key, hint, isMultiLine);
         var kind = isMultiLine ? PInvoke.ES_MULTILINE | PInvoke.ES_AUTOVSCROLL | PInvoke.ES_WANTRETURN : PInvoke.ES_AUTOHSCROLL;
+        kind |= isSecret ? PInvoke.ES_PASSWORD : 0;
         _self = GCHandle.Alloc(this);
         fixed (char* name = "EDIT")
         {

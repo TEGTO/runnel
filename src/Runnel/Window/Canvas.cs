@@ -136,6 +136,24 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
         }
     }
 
+    // Returns where it is.
+    public Rectangle Radio(Point at, bool isOn, bool hasFocus)
+    {
+        var dot = new Rectangle(at, new Size(Scaled(TickSide), Scaled(TickSide)));
+        if (hasFocus)
+        {
+            RoundBox(Rectangle.Inflate(dot, Scaled(2), Scaled(2)), (TickSide / 2f) + 2, Palette.Background, Palette.Accent);
+        }
+
+        RoundBox(dot, TickSide / 2f, isOn ? Palette.Accent : Palette.Field, isOn ? Palette.Accent : Palette.FieldBorder);
+        if (isOn)
+        {
+            RoundBox(Rectangle.Inflate(dot, -Scaled(4), -Scaled(4)), 2.5f, Palette.White, Palette.White);
+        }
+
+        return dot;
+    }
+
     // BoldEnd follows the text and is what gets shortened.
     public void Button(Rectangle bounds, string text, ButtonColors colors, Action click, PointF[][]? icon = null, bool isEnabled = true, bool isIconFirst = false, string? boldEnd = null, string? tip = null)
     {

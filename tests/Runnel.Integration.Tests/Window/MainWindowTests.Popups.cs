@@ -115,7 +115,7 @@ public sealed partial class MainWindowTests
 
         Press(KeyEnter);
 
-        Assert.That(((Dialog)_window.Popup!).Fields, Has.Count.EqualTo(7));
+        Assert.That(((Dialog)_window.Popup!).Fields, Has.Count.EqualTo(2));
     }
 
     [Test]
@@ -297,7 +297,7 @@ public sealed partial class MainWindowTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(selected, Is.EqualTo([0, 2, 3, 6]));
+            Assert.That(selected, Is.EqualTo([0, 2, 3, 4]));
             Assert.That((last, menu.Open), Is.EqualTo((5, 0)));
         }
     }

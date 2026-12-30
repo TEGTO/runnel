@@ -19,6 +19,9 @@ internal sealed partial class MainWindow
     // Of the repository something is being changed in now. One at a time.
     private string? _writingIn;
     private Task _writing = Task.CompletedTask;
+    // For the toolbar, when it takes longer.
+    private string? _writeTitle;
+    private GitProgress _writeProgress = new("Hang on…", null);
 
     private Editor? ChosenEditor => _editors.FirstOrDefault(e => e.Name == _settings.Editor) ?? (_editors.Count > 0 ? _editors[0] : null);
 
@@ -26,6 +29,7 @@ internal sealed partial class MainWindow
 
     private IReadOnlyList<Suggestion> Suggestions =>
     [
+        .. NextSuggestion is { } next ? [next] : Array.Empty<Suggestion>(),
         .. OpenInEditor is { } open ? [new Suggestion("Open the repository in your external editor", ("Select your editor in ", "Options", ShowOptions), "Repository", "Ctrl+Shift+A", Icons.Code, $"Open in {ChosenEditor!.Name}", open)] : Array.Empty<Suggestion>(),
         new("View the files of your repository in Explorer", null, "Repository", "Ctrl+Shift+F", Icons.Folder, "Show in Explorer", () => Shell.Open(_path!)),
     ];
@@ -41,10 +45,23 @@ internal sealed partial class MainWindow
         });
     });
 
-    private void Commit(bool skipsHooks = false, bool takesHidden = false, bool takesConflicts = false)
+    private void Commit(bool skipsHooks = false, bool takesHidden = false, bool takesConflicts = false, bool takesDetached = false)
     {
         if (_changes is not { Panel: { CanCommit: true } panel, Status: { } status })
         {
+            return;
+        }
+
+        // Git commits a merge or the next commit of a rebase as a whole.
+        if (Stopped is { Kind: not OperationKind.Stash })
+        {
+            ShowConflicts();
+            return;
+        }
+
+        if (status is { Branch: null, Head: not null } && !takesDetached)
+        {
+            AskAboutDetached(() => Commit(skipsHooks, takesHidden, takesConflicts, takesDetached: true));
             return;
         }
 
@@ -55,7 +72,7 @@ internal sealed partial class MainWindow
             Ask("Commit hidden changes too?", [new TextLines($"{(hidden == 1 ? "One file" : $"{hidden} files")} of this commit can't be seen, because the filter hides {(hidden == 1 ? "it" : "them")}.")], "Commit all", _ =>
             {
                 ClosePopup();
-                Commit(skipsHooks, takesHidden: true, takesConflicts);
+                Commit(skipsHooks, takesHidden: true, takesConflicts, takesDetached: true);
             }, isDangerous: true);
             return;
         }
@@ -67,10 +84,16 @@ internal sealed partial class MainWindow
             LogBranch("amend");
         }
 
+        _changes.IsCommitting = true;
         Write("Commit failed", writer => writer.CommitAsync(request), isHere =>
         {
             if (isHere)
             {
+                if (request.IsAmend)
+                {
+                    Rewritten(status.Branch);
+                }
+
                 panel.StopAmend();
                 _changes.Committed();
             }
@@ -86,12 +109,37 @@ internal sealed partial class MainWindow
             }
 
             SaveDraft();
-        }, () => Commit(skipsHooks, takesHidden: true, takesConflicts));
+        }, () => Commit(skipsHooks, takesHidden: true, takesConflicts, takesDetached: true));
+    }
+
+    private void AskAboutDetached(Action commit)
+    {
+        var where = new OptionField("No branch is checked out, so nothing would point to the new commit.",
+        [
+            ("Create a branch first", "The changes come along, and the commit is easy to find again"),
+            ("Commit without a branch", "It gets lost as soon as you switch to a branch"),
+        ]);
+        Ask("Commit without a branch?", [where], "Continue", _ =>
+        {
+            ClosePopup();
+            if (where.Chosen == 0)
+            {
+                AskToCreateBranch(string.Empty);
+            }
+            else
+            {
+                commit();
+            }
+        }, width: 450);
     }
 
     private void Undo()
     {
-        if (_changes.Last is { } last)
+        if (Stopped is { Kind: not OperationKind.Stash })
+        {
+            ShowConflicts();
+        }
+        else if (_changes.Last is { } last)
         {
             var path = _path!;
             LogBranch("undo");
@@ -148,15 +196,19 @@ internal sealed partial class MainWindow
     private void LogBranch(string operation) => _services.Log($"Before {operation}, {BranchName} of {_path} was at {_changes.Status?.Head}");
 
     // Runs it beside the window. Done gets whether its repository is still the open one. Again repeats it after another Git has finished.
-    private void Write(string problem, Func<RepositoryWriter, Task> work, Action<bool> done, Action again)
+    private void Write(string problem, Func<RepositoryWriter, Task> work, Action<bool> done, Action again) =>
+        Change(problem, (git, root) => work(new RepositoryWriter(git, root)), done, again);
+
+    // With a title it is shown in the toolbar.
+    private void Change(string problem, Func<GitRunner, string, Task> work, Action<bool> done, Action again, string? title = null)
     {
         if (_writingIn != null || _path == null || _services.Git == null)
         {
             return;
         }
 
-        var (path, writer) = (_path, new RepositoryWriter(_services.Git, _path));
-        _writingIn = path;
+        var (path, git) = (_path, _services.Git);
+        (_writingIn, _writeTitle, _writeProgress) = (path, title, new GitProgress("Hang on…", null));
         _changes.IsBusy = true;
         Redraw();
         _writing = Task.Run(async () =>
@@ -164,7 +216,7 @@ internal sealed partial class MainWindow
             Exception? error = null;
             try
             {
-                await work(writer);
+                await work(git, path);
             }
             catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
             {
@@ -175,7 +227,7 @@ internal sealed partial class MainWindow
             {
                 var isHere = path == _path;
                 _writingIn = null;
-                _changes.IsBusy = false;
+                (_changes.IsCommitting, _changes.IsBusy) = (false, false);
                 if (error == null)
                 {
                     done(isHere);

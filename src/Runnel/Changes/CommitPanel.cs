@@ -10,7 +10,7 @@ namespace Runnel.Changes;
 internal sealed record CommitActions(Action Commit, Action Undo, Action Redraw);
 
 // What the panel is drawn for. Only is the file when it is the only one. Last is the commit the branch is at.
-internal sealed record CommitState(int Count, ChangedFile? Only, string? Branch, LastCommit? Last, bool IsBusy);
+internal sealed record CommitState(int Count, ChangedFile? Only, string? Branch, LastCommit? Last, bool IsBusy, bool IsCommitting = false);
 
 // The message and the button below the list, and the last commit with Undo. Sizes are for 96 dpi.
 internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitActions actions) : IDisposable
@@ -168,10 +168,10 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
             1 => "1 file ",
             _ => $"{_state.Count} files ",
         };
-        var verb = _state.IsBusy ? "Committing" : "Commit";
+        var verb = _state.IsCommitting ? "Committing" : "Commit";
         var (text, branch) = (IsAmending, _state.Branch) switch
         {
-            (true, _) => (_state.IsBusy ? "Amending last commit" : "Amend last commit", null),
+            (true, _) => (_state.IsCommitting ? "Amending last commit" : "Amend last commit", null),
             (_, null) => ($"{verb} {files}".TrimEnd(), null),
             _ => ($"{verb} {files}to ", _state.Branch),
         };

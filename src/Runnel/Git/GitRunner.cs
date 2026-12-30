@@ -1,4 +1,5 @@
 using Runnel.Native;
+using System.Diagnostics.CodeAnalysis;
 using System.ComponentModel;
 using System.Text;
 
@@ -20,22 +21,33 @@ internal class GitException : Exception
     }
 }
 
-internal sealed class GitRunner(GitExecutable git)
+// Answers Git's questions: a program that gets the question, and the variable that tells it where to ask.
+internal sealed record Questioner(string Program, string Variable, string Address);
+
+internal sealed class GitRunner(GitExecutable git, Questioner? questioner = null)
 {
     private const int BufferBytes = 64 * 1024;
 
     // In English, because some of what Git says decides what Runnel offers. Without the setting Git leaves out paths of more than 260 letters.
-    private readonly string _environment = ChildProcess.Environment(("PATH", git.SearchPath), ("GIT_TERMINAL_PROMPT", "0"), ("LANGUAGE", "en"),
-        ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.longpaths"), ("GIT_CONFIG_VALUE_0", "true"));
+    // ":" is an editor that changes nothing: a merge or rebase would otherwise wait for one that nobody sees.
+    private readonly string _environment = ChildProcess.Environment(
+    [
+        ("PATH", git.SearchPath), ("GIT_TERMINAL_PROMPT", "0"), ("LANGUAGE", "en"), ("GIT_EDITOR", ":"), ("GIT_SEQUENCE_EDITOR", ":"),
+        ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.longpaths"), ("GIT_CONFIG_VALUE_0", "true"),
+        // SSH asks on the console unless told otherwise, and there is none. Before version 8.4 it wanted a DISPLAY too.
+        .. questioner == null ? [] : new[] { ("GIT_ASKPASS", questioner.Program), ("SSH_ASKPASS", questioner.Program), ("SSH_ASKPASS_REQUIRE", "force"), ("DISPLAY", ":0"), (questioner.Variable, questioner.Address) },
+    ]);
 
     // Starting a process blocks for a while, so never call this on the window's thread without Task.Run. The output is read as UTF-8 unless told otherwise.
-    public async Task<GitOutput> RunAsync(string folder, IReadOnlyList<string> arguments, int maxBytes, CancellationToken cancel, byte[]? input = null, Encoding? encoding = null)
+    // With a report, cancelling also stops what Git has started itself.
+    [SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "All but three are optional and named by their callers.")]
+    public async Task<GitOutput> RunAsync(string folder, IReadOnlyList<string> arguments, int maxBytes, CancellationToken cancel, byte[]? input = null, Encoding? encoding = null, Action<GitProgress>? report = null)
     {
         cancel.ThrowIfCancellationRequested();
-        using var process = Start(folder, arguments);
+        using var process = Start(folder, arguments, isGroup: report != null);
         await using var stopping = cancel.Register(process.Stop);
         // Beside the output: Git would wait forever once one of the pipes is full.
-        var error = Task.Run(() => ReadAsync(process.Error, int.MaxValue, Encoding.UTF8), CancellationToken.None);
+        var error = Task.Run(async () => report == null ? (await ReadAsync(process.Error, int.MaxValue, Encoding.UTF8)).Text : await ReadProgressAsync(process.Error, report), CancellationToken.None);
         var writing = Task.Run(() => WriteAsync(process.Input, input ?? []), CancellationToken.None);
         var (text, isCut) = await ReadAsync(process.Output, maxBytes, encoding ?? Encoding.UTF8);
         if (isCut)
@@ -43,18 +55,18 @@ internal sealed class GitRunner(GitExecutable git)
             process.Stop();
         }
 
-        var (errorText, _) = await error;
+        var errorText = await error;
         await writing;
         var exitCode = process.WaitForExit();
         cancel.ThrowIfCancellationRequested();
         return new GitOutput(exitCode, text, errorText, isCut);
     }
 
-    private ChildProcess Start(string folder, IReadOnlyList<string> arguments)
+    private ChildProcess Start(string folder, IReadOnlyList<string> arguments, bool isGroup)
     {
         try
         {
-            return ChildProcess.Start(git.FilePath, arguments, folder, _environment);
+            return ChildProcess.Start(git.FilePath, arguments, folder, _environment, isGroup);
         }
         catch (Win32Exception ex)
         {
@@ -75,6 +87,40 @@ internal sealed class GitRunner(GitExecutable git)
                 // Git ended without reading all of it, and says why itself.
             }
         }
+    }
+
+    // Git writes its progress over itself: such a line ends with a carriage return alone. Returns the other ones.
+    private static async Task<string> ReadProgressAsync(Stream output, Action<GitProgress> report)
+    {
+        using var reader = new StreamReader(output, Encoding.UTF8);
+        var (all, line) = (new StringBuilder(), new StringBuilder());
+        var buffer = new char[1024];
+        int read;
+        while ((read = await reader.ReadAsync(buffer)) > 0)
+        {
+            foreach (var letter in buffer.AsSpan(0, read))
+            {
+                if (letter is not ('\r' or '\n'))
+                {
+                    _ = line.Append(letter);
+                    continue;
+                }
+
+                var progress = GitProgress.Parse(line.ToString());
+                if (progress != null)
+                {
+                    report(progress);
+                }
+                else if (line.Length > 0)
+                {
+                    _ = all.Append(line).Append('\n');
+                }
+
+                _ = line.Clear();
+            }
+        }
+
+        return all.Append(line).ToString();
     }
 
     private static async Task<(string Text, bool IsCut)> ReadAsync(Stream output, int maxBytes, Encoding encoding)

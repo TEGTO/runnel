@@ -1,0 +1,96 @@
+using System.Text;
+
+namespace Runnel.Git;
+
+// What Git notes in files of its own. "Own" is the folder of the worktree, "shared" the one of the repository; they are the same without worktrees.
+internal static class GitFiles
+{
+    // Enough for several hundred entries.
+    private const int MaxLogBytes = 128 * 1024;
+    private const int ShortHash = 7;
+    private static readonly string[] RebaseFolders = ["rebase-merge", "rebase-apply"];
+    // As Desktop Plus names them, so each program finds those of the other.
+    private const string LeftMark = "!!GitHub_Desktop<";
+
+    public static string LeftName(string branch) => $"{LeftMark}{branch}>";
+
+    public static DateTimeOffset? FetchedAt(string own) => new FileInfo(Path.Combine(own, "FETCH_HEAD")) is { Exists: true } file ? file.LastWriteTime : null;
+
+    // The last one first.
+    public static IEnumerable<string> RecentBranches(string own)
+    {
+        const string Moved = "\tcheckout: moving from ";
+        return Lines(Path.Combine(own, "logs", "HEAD"))
+            .Select(l => l.IndexOf(Moved, StringComparison.Ordinal) is >= 0 and var start ? l[(start + Moved.Length)..].Split(" to ") : [])
+            .SelectMany(names => names.Reverse()).Distinct(StringComparer.Ordinal);
+    }
+
+    // The newest one first, which is how Git counts them.
+    public static IReadOnlyList<LeftChanges> LeftChanges(string shared) =>
+        [.. from line in Lines(Path.Combine(shared, "logs", "refs", "stash"))
+            let start = line.IndexOf(LeftMark, StringComparison.Ordinal)
+            where start >= 0 && line.EndsWith('>')
+            select new LeftChanges(line.Split(' ')[1], line[(start + LeftMark.Length)..^1])];
+
+    // Of all stashes.
+    public static int IndexOfStash(string shared, string commit) => Lines(Path.Combine(shared, "logs", "refs", "stash")).ToList().FindIndex(l => l.Split(' ') is [_, var hash, ..] && hash == commit);
+
+    public static Operation? ReadOperation(string own, string? current, BranchList branches)
+    {
+        // First, because picking the single commits of a rebase leaves the marks of a cherry-pick too.
+        foreach (var folder in RebaseFolders.Select(f => Path.Combine(own, f)))
+        {
+            if (Text(Path.Combine(folder, "head-name")) is { } name)
+            {
+                var onto = Text(Path.Combine(folder, "onto")) ?? string.Empty;
+                var target = branches.Local.Concat(branches.OfRemote).FirstOrDefault(b => b.Tip == onto)?.Name;
+                return new Operation(OperationKind.Rebase, target ?? Short(onto), name.StartsWith("refs/heads/", StringComparison.Ordinal) ? name["refs/heads/".Length..] : "your commits");
+            }
+        }
+
+        if (Text(Path.Combine(own, "CHERRY_PICK_HEAD")) is { } picked)
+        {
+            return new Operation(OperationKind.CherryPick, current, Short(picked));
+        }
+
+        if (Text(Path.Combine(own, "REVERT_HEAD")) is { } reverted)
+        {
+            return new Operation(OperationKind.Revert, current, $"the commit before {Short(reverted)}");
+        }
+
+        return Text(Path.Combine(own, "MERGE_HEAD")) is { } merged ? new Operation(OperationKind.Merge, current, NameIn(Text(Path.Combine(own, "MERGE_MSG"))) ?? Short(merged)) : null;
+    }
+
+    // "Merge branch 'name' into other"
+    private static string? NameIn(string? message) => message?.Split('\n')[0].Split('\'') is [_, var name, ..] ? name : null;
+
+    private static string Short(string hash) => hash[..Math.Min(ShortHash, hash.Length)];
+
+    private static string? Text(string file)
+    {
+        try
+        {
+            return File.Exists(file) ? File.ReadAllText(file).Trim() : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // From the end. The first one may be cut in half when the file is long.
+    private static IEnumerable<string> Lines(string file)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            _ = stream.Seek(-Math.Min(stream.Length, MaxLogBytes), SeekOrigin.End);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Reverse();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+}

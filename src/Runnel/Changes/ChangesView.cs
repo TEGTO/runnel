@@ -10,7 +10,11 @@ namespace Runnel.Changes;
 internal sealed record ChangesState(RepositoryStatus Status, ChangedFile? Selected, FileDiff? Diff, FileChoices Choices, LastCommit? Last);
 
 // Something to do while nothing has changed. Keys are those of its menu. Hint is a text that ends in a link.
-internal sealed record Suggestion(string Title, (string Text, string Link, Action Click)? Hint, string Menu, string Keys, PointF[][] Icon, string Button, Action Run);
+internal sealed record Suggestion(string Title, (string Text, string Link, Action Click)? Hint, string Menu, string Keys, PointF[][] Icon, string Button, Action Run)
+{
+    // Why, above the keys. Such a suggestion is one of what to do next.
+    public string? Text { get; init; }
+}
 
 // What the view can't do itself.
 internal sealed record ChangesActions
@@ -83,6 +87,9 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
             UpdatePanel();
         }
     }
+
+    // What it is busy with. Set before it is.
+    public bool IsCommitting { get; set; }
 
     public bool IsTree
     {
@@ -249,7 +256,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     {
         var files = _status?.Files ?? [];
         var count = Choices.Count(files);
-        Panel?.Update(new CommitState(count, count == 1 ? files.First(f => Choices.Of(f) != TickState.Off) : null, _status?.Branch, Last, _isBusy));
+        Panel?.Update(new CommitState(count, count == 1 ? files.First(f => Choices.Of(f) != TickState.Off) : null, _status?.Branch, Last, _isBusy, IsCommitting));
     }
 
     // Set by hand or by another tick. Takes all selected rows along when the row is one of them.

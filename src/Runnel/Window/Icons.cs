@@ -33,6 +33,12 @@ internal static class Icons
     public static readonly PointF[][] Arrow = [[new(2.5f, 8), new(13, 8)], [new(9, 4), new(13, 8), new(9, 12)]];
     public static readonly PointF[][] Commit = [Circle(8, 8, 3), [new(1, 8), new(5, 8)], [new(11, 8), new(15, 8)]];
     public static readonly PointF[][] Trash = [[new(2.5f, 4), new(13.5f, 4)], [new(6, 4), new(6, 2), new(10, 2), new(10, 4)], [new(3.8f, 4), new(4.5f, 14), new(11.5f, 14), new(12.2f, 4)], [new(6.7f, 7), new(6.9f, 11.3f)], [new(9.3f, 7), new(9.1f, 11.3f)]];
+    public static readonly PointF[][] ArrowUp = [[new(8, 13.5f), new(8, 3)], [new(3.8f, 7), new(8, 2.8f), new(12.2f, 7)]];
+    public static readonly PointF[][] ArrowDown = [.. ArrowUp.Select(line => line.Select(p => new PointF(p.X, Side - p.Y)).ToArray())];
+    public static readonly PointF[][] Forced = [[new(8, 14), new(8, 6)], [new(3.8f, 6), new(8, 1.8f), new(12.2f, 6)], [new(3.8f, 9.6f), new(8, 5.4f), new(12.2f, 9.6f)]];
+    public static readonly PointF[][] Publish = [[new(8, 10.5f), new(8, 2)], [new(4.8f, 5), new(8, 1.8f), new(11.2f, 5)], [new(1.8f, 10), new(1.8f, 14), new(14.2f, 14), new(14.2f, 10)]];
+    public static readonly PointF[][] Merge = [Circle(4, 3.5f, 1.8f), Circle(4, 12.7f, 1.8f), Circle(12, 9, 1.8f), [new(4, 5.3f), new(4, 10.9f)], [new(4, 5.3f), new(5.5f, 7.8f), new(7.8f, 9), new(10.2f, 9)]];
+    public static readonly PointF[][] Sync = [Arc(8, 8, 6, 190, 335), Arc(8, 8, 6, 10, 155), [new(13.8f, 2), new(13.6f, 5.6f), new(10, 5.4f)], [new(2.2f, 14), new(2.4f, 10.4f), new(6, 10.6f)]];
     // Runnel's own.
     public static readonly PointF[][] Drop = [[new(8, 1.2f), .. Arc(8, 9.6f, 5, -30, 210), new(8, 1.2f)], Arc(8, 9.6f, 2.4f, 20, 100)];
 

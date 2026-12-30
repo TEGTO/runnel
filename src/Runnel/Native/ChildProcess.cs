@@ -16,10 +16,12 @@ internal sealed unsafe class ChildProcess : IDisposable
     private const uint Forever = uint.MaxValue;
 
     private readonly HANDLE _process;
+    // Of this process and those it starts, when all of them have to be stopped together.
+    private readonly HANDLE _group;
 
-    private ChildProcess(HANDLE process, HANDLE input, HANDLE output, HANDLE error)
+    private ChildProcess(HANDLE process, HANDLE group, HANDLE input, HANDLE output, HANDLE error)
     {
-        _process = process;
+        (_process, _group) = (process, group);
         Input = new FileStream(new SafeFileHandle(input, true), FileAccess.Write, bufferSize: 0);
         Output = new FileStream(new SafeFileHandle(output, true), FileAccess.Read, bufferSize: 0);
         Error = new FileStream(new SafeFileHandle(error, true), FileAccess.Read, bufferSize: 0);
@@ -33,18 +35,19 @@ internal sealed unsafe class ChildProcess : IDisposable
     public Stream Error { get; }
 
     // Throws Win32Exception.
-    public static ChildProcess Start(string file, IEnumerable<string> arguments, string folder, string environment)
+    public static ChildProcess Start(string file, IEnumerable<string> arguments, string folder, string environment, bool isGroup = false)
     {
+        var group = isGroup ? PInvoke.CreateJobObject(null, default(PCWSTR)) : HANDLE.Null;
         var (inputRead, inputWrite) = CreatePipe();
         var (outputRead, outputWrite) = CreatePipe();
         var (errorRead, errorWrite) = CreatePipe();
         try
         {
-            return new ChildProcess(Create(file, CommandLine([file, .. arguments]), folder, environment, [inputRead, outputWrite, errorWrite]), inputWrite, outputRead, errorRead);
+            return new ChildProcess(Create(file, CommandLine([file, .. arguments]), folder, environment, [inputRead, outputWrite, errorWrite], group), group, inputWrite, outputRead, errorRead);
         }
         catch
         {
-            Close(inputWrite, outputRead, errorRead);
+            Close(inputWrite, outputRead, errorRead, group);
             throw;
         }
         finally
@@ -105,21 +108,24 @@ internal sealed unsafe class ChildProcess : IDisposable
     }
 
     // Does nothing once it has ended.
-    public void Stop() => PInvoke.TerminateProcess(_process, 1);
+    public void Stop() => _ = _group.IsNull ? PInvoke.TerminateProcess(_process, 1) : PInvoke.TerminateJobObject(_group, 1);
 
     public void Dispose()
     {
         Input.Dispose();
         Output.Dispose();
         Error.Dispose();
-        Close(_process);
+        Close(_process, _group);
     }
 
     private static void Close(params ReadOnlySpan<HANDLE> handles)
     {
         foreach (var handle in handles)
         {
-            _ = PInvoke.CloseHandle(handle);
+            if (!handle.IsNull)
+            {
+                _ = PInvoke.CloseHandle(handle);
+            }
         }
     }
 
@@ -130,13 +136,14 @@ internal sealed unsafe class ChildProcess : IDisposable
         return PInvoke.CreatePipe(&read, &write, &inherited, 0) ? (read, write) : throw new Win32Exception();
     }
 
-    private static HANDLE Create(string file, string commandLine, string folder, string environment, HANDLE[] standard)
+    private static HANDLE Create(string file, string commandLine, string folder, string environment, HANDLE[] standard, HANDLE group)
     {
         nuint size = 0;
-        _ = PInvoke.InitializeProcThreadAttributeList(default, 1, 0, &size);
+        var count = group.IsNull ? 1u : 2u;
+        _ = PInvoke.InitializeProcThreadAttributeList(default, count, 0, &size);
         var memory = stackalloc byte[(int)size];
         var attributes = new LPPROC_THREAD_ATTRIBUTE_LIST(memory);
-        if (!PInvoke.InitializeProcThreadAttributeList(attributes, 1, 0, &size))
+        if (!PInvoke.InitializeProcThreadAttributeList(attributes, count, 0, &size))
         {
             throw new Win32Exception();
         }
@@ -149,7 +156,8 @@ internal sealed unsafe class ChildProcess : IDisposable
             try
             {
                 // Only these. A command running at the same time would otherwise get this one's pipe too, and its end would never be seen.
-                if (!PInvoke.UpdateProcThreadAttribute(attributes, 0, PInvoke.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, (nuint)(standard.Length * sizeof(HANDLE)), null, (nuint*)null))
+                if (!PInvoke.UpdateProcThreadAttribute(attributes, 0, PInvoke.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, (nuint)(standard.Length * sizeof(HANDLE)), null, (nuint*)null)
+                    || (!group.IsNull && !PInvoke.UpdateProcThreadAttribute(attributes, 0, PInvoke.PROC_THREAD_ATTRIBUTE_JOB_LIST, &group, (nuint)sizeof(HANDLE), null, (nuint*)null)))
                 {
                     throw new Win32Exception();
                 }

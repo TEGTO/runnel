@@ -57,7 +57,7 @@ public sealed class RepositoryReaderTests
 
         var status = await _repository.Reader.ReadStatusAsync(default);
 
-        Assert.That(status.Files, Is.EqualTo([new ChangedFile("a.txt", ChangeKind.Conflicted)]));
+        Assert.That(status.Files, Is.EqualTo([new ChangedFile("a.txt", ChangeKind.Conflicted, Sides: "UU")]));
     }
 
     [Test]

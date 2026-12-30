@@ -68,8 +68,11 @@ function Start-Runnel([string]$Exe, [string]$HomeFolder, [string]$Repository, [i
         $window = [RunnelWindow]::Find($process.Id, 'Runnel.Main')
     } while ($window -eq [IntPtr]::Zero)
     $scale = [RunnelWindow]::GetDpiForWindow($window) / 96
-    [RunnelWindow]::Resize($window, $Width * $scale, $Height * $scale)
-    Start-Sleep -Milliseconds 800
+    # Twice: at first Windows may still count the title bar that Runnel takes away.
+    foreach ($wait in 400, 400) {
+        [RunnelWindow]::Resize($window, $Width * $scale, $Height * $scale)
+        Start-Sleep -Milliseconds $wait
+    }
     [pscustomobject]@{ Process = $process; Window = $window; Scale = $scale }
 }
 

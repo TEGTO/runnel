@@ -1,4 +1,5 @@
 using Runnel.Diff;
+using Runnel.Git;
 using System.Drawing;
 using Windows.Win32.Graphics.Gdi;
 
@@ -96,7 +97,7 @@ internal sealed class TextLines(Func<string> text, bool isPath = false, bool isW
 }
 
 // Browse offers a button that asks for a folder; null from it changes nothing.
-internal sealed class TextField(string label, string value, string hint = "", Func<string?>? browse = null) : DialogField
+internal sealed class TextField(string label, string value, string hint = "", Func<string?>? browse = null, bool isSecret = false) : DialogField
 {
     private const int BrowseWidth = 70;
 
@@ -110,7 +111,7 @@ internal sealed class TextField(string label, string value, string hint = "", Fu
         set => _edit!.Text = value;
     }
 
-    public override void Attach(PopupHost host, Func<int, bool> key) => _edit = new InlineEdit(host.Window, hint, key) { Text = value };
+    public override void Attach(PopupHost host, Func<int, bool> key) => _edit = new InlineEdit(host.Window, hint, key, isSecret: isSecret) { Text = value };
 
     public override int Height(Canvas canvas, int width) => canvas.Scaled(LineHeight + 3 + BoxHeight);
 
@@ -179,19 +180,7 @@ internal sealed class ChoiceField(string label, IReadOnlyList<string> choices, i
                 focus();
                 Chosen = choice;
             });
-            var side = canvas.Scaled(TickSide);
-            var dot = new Rectangle(row.X, row.Y + ((row.Height - side) / 2), side, side);
-            if (hasFocus && i == Chosen)
-            {
-                canvas.RoundBox(Rectangle.Inflate(dot, canvas.Scaled(2), canvas.Scaled(2)), (TickSide / 2f) + 2, canvas.Palette.Background, Palette.Accent);
-            }
-
-            canvas.RoundBox(dot, TickSide / 2f, i == Chosen ? Palette.Accent : canvas.Palette.Field, i == Chosen ? Palette.Accent : canvas.Palette.FieldBorder);
-            if (i == Chosen)
-            {
-                canvas.RoundBox(Rectangle.Inflate(dot, -canvas.Scaled(4), -canvas.Scaled(4)), 2.5f, Palette.White, Palette.White);
-            }
-
+            var dot = canvas.Radio(new Point(row.X, row.Y + ((row.Height - canvas.Scaled(TickSide)) / 2)), i == Chosen, hasFocus && i == Chosen);
             canvas.Fonts.Text.Draw(canvas.Dc, choices[i], row with { X = dot.Right + canvas.Scaled(5) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         }
     }
@@ -331,4 +320,101 @@ internal sealed class OutputField(string text) : DialogField
     // Many programs colour their output for a console: an escape, a bracket, numbers and one letter. A regular expression would make the program a quarter larger.
     private static string WithoutColors(string text) =>
         string.Concat(text.Split("\u001b[").Select((part, i) => i == 0 ? part : part[Math.Min(part.Length, part.AsSpan().IndexOfAnyInRange('@', '~') + 1)..]));
+}
+
+// Sentences with names in bold, see RichText.
+internal sealed class RichLines(Func<string> text, bool isCentered = false, int minLines = 0) : DialogField
+{
+    public RichLines(string text) : this(() => text)
+    {
+    }
+
+    public override bool CanFocus => false;
+
+    public override int Height(Canvas canvas, int width) => Math.Max(canvas.Scaled(minLines * LineHeight), text().Length == 0 ? 0 : RichText.HeightOf(canvas, text(), width));
+
+    public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus) =>
+        RichText.Draw(canvas, text(), bounds, isCentered ? canvas.Palette.SecondaryText : canvas.Palette.Text, canvas.Palette.Text, isCentered);
+}
+
+// One of several that need a sentence each.
+internal sealed class OptionField(string label, IReadOnlyList<(string Title, string Text)> options, int chosen = 0) : DialogField
+{
+    private const int Padding = 11;
+    private const int TextLeft = 39;
+
+    public int Chosen { get; private set; } = chosen;
+
+    public override int Height(Canvas canvas, int width) => (label.Length == 0 ? 0 : canvas.Fonts.Text.HeightOf(label, width) + canvas.Scaled(8)) + options.Sum(o => HeightOf(canvas, o.Text, width));
+
+    public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
+    {
+        var palette = canvas.Palette;
+        var box = bounds;
+        if (label.Length > 0)
+        {
+            var height = canvas.Fonts.Text.HeightOf(label, bounds.Width);
+            canvas.Fonts.Text.DrawLines(canvas.Dc, label, bounds with { Height = height }, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+            box = Rectangle.FromLTRB(bounds.Left, bounds.Top + height + canvas.Scaled(8), bounds.Right, bounds.Bottom);
+        }
+
+        canvas.RoundBox(box, 6, palette.Background, hasFocus ? Palette.Accent : palette.Line);
+        var line = canvas.Scaled(1);
+        var row = box;
+        for (var i = 0; i < options.Count; i++)
+        {
+            var option = i;
+            row.Height = HeightOf(canvas, options[i].Text, box.Width);
+            var isOver = canvas.Area(row, () =>
+            {
+                focus();
+                Chosen = option;
+            });
+            if (i == Chosen || isOver)
+            {
+                canvas.RoundBox(Rectangle.Inflate(row, -line, -line), 5, palette.Header, palette.Header);
+            }
+
+            canvas.Radio(new Point(row.X + canvas.Scaled(16), row.Y + canvas.Scaled(Padding + 4)), i == Chosen, hasFocus && i == Chosen);
+            var text = Rectangle.FromLTRB(row.Left + canvas.Scaled(TextLeft), row.Top + canvas.Scaled(Padding), row.Right - canvas.Scaled(Padding), row.Top + canvas.Scaled(Padding + LineHeight));
+            canvas.Fonts.Bold.Draw(canvas.Dc, options[i].Title, text, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+            canvas.Fonts.Text.DrawLines(canvas.Dc, options[i].Text, Rectangle.FromLTRB(text.Left, text.Bottom, text.Right, row.Bottom), i == Chosen ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+            row.Y = row.Bottom;
+            if (i < options.Count - 1)
+            {
+                canvas.Fill(new Rectangle(row.X + line, row.Y - line, row.Width - (2 * line), line), palette.Line);
+            }
+        }
+    }
+
+    public override bool Key(int key)
+    {
+        Chosen = key switch
+        {
+            Keyboard.Up => Math.Max(0, Chosen - 1),
+            Keyboard.Down => Math.Min(options.Count - 1, Chosen + 1),
+            _ => Chosen,
+        };
+        return key is Keyboard.Up or Keyboard.Down;
+    }
+
+    private static int HeightOf(Canvas canvas, string text, int width) => canvas.Scaled((2 * Padding) + LineHeight) + canvas.Fonts.Text.HeightOf(text, width - canvas.Scaled(TextLeft + Padding));
+}
+
+// How far something is, with what is being done now below it.
+internal sealed class ProgressField(Func<GitProgress> progress) : DialogField
+{
+    private const int BarHeight = 10;
+
+    public override bool CanFocus => false;
+
+    public override int Height(Canvas canvas, int width) => canvas.Scaled(BarHeight + 8 + LineHeight);
+
+    public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
+    {
+        var bar = bounds with { Height = canvas.Scaled(BarHeight) };
+        canvas.Fill(bar, canvas.Palette.Header);
+        canvas.Fill(bar with { Width = (int)(bar.Width * (progress().Share ?? 0)) }, canvas.Palette.Text);
+        canvas.Fonts.Text.Draw(canvas.Dc, progress().Text, bounds with { Y = bar.Bottom + canvas.Scaled(8), Height = canvas.Scaled(LineHeight) }, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+    }
 }

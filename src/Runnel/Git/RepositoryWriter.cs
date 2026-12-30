@@ -197,7 +197,7 @@ internal sealed class RepositoryWriter(GitRunner git, string root)
 
     private static byte[] Joined(IEnumerable<string> paths) => Encoding.UTF8.GetBytes(string.Concat(paths.Select(p => p + '\0')));
 
-    private static GitOutput Checked(GitOutput output) => output.ExitCode != 0 && output.Error.Contains(".lock': File exists", StringComparison.Ordinal)
+    public static GitOutput Checked(GitOutput output) => output.ExitCode != 0 && output.Error.Contains(".lock': File exists", StringComparison.Ordinal)
         ? throw new LockedException(output.Error.Trim())
         : RepositoryReader.Checked(output);
 }

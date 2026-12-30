@@ -51,14 +51,23 @@ internal sealed partial class MainWindow
             if (_known.Count >= MaxKnownStates)
             {
                 _known.Clear();
+                _knownBranches.Clear();
             }
 
             _known[_path] = state;
+            if (_branches != null)
+            {
+                _knownBranches[_path] = _branches;
+            }
         }
 
         _worker?.Dispose();
         (_worker, _path, _isMissing, _problem) = (worker, path, worker == null, null);
         _focusedStop = -1;
+        // Only its branches: an operation that has stopped may be finished by now.
+        _branches = worker == null ? null : _knownBranches.GetValueOrDefault(path);
+        (_conflicts, _carried, _news) = ([], null, null);
+        _resolved.Clear();
         _changes.Restore(worker == null ? null : _known.GetValueOrDefault(path));
         var draft = _services.Book.Find(path);
         _changes.Panel!.Load(draft?.Summary ?? string.Empty, draft?.Description ?? string.Empty);
@@ -104,7 +113,7 @@ internal sealed partial class MainWindow
     // Starts reading, before the window has to be there.
     public static RepositoryWorker Read(GitRunner git, string root)
     {
-        var worker = new RepositoryWorker(new RepositoryReader(git, root));
+        var worker = new RepositoryWorker(git, root);
         worker.Refresh();
         return worker;
     }
@@ -143,6 +152,9 @@ internal sealed partial class MainWindow
                 case LastCommitRead read:
                     _changes.Last = read.Commit;
                     Redraw();
+                    break;
+                case BranchesRead read:
+                    BranchesWereRead(read);
                     break;
                 case DiffRead read when _changes.Show(read.File, read.Diff):
                     RedrawDiff();
@@ -221,6 +233,7 @@ internal sealed partial class MainWindow
     {
         _services.Book.Remove(path);
         _ = _known.Remove(path);
+        _ = _knownBranches.Remove(path);
         if (!string.Equals(path, _path, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -235,7 +248,7 @@ internal sealed partial class MainWindow
         }
 
         _worker?.Dispose();
-        (_worker, _isMissing, _problem, _focusedStop) = (null, false, null, 0);
+        (_worker, _isMissing, _problem, _focusedStop, _branches, _conflicts) = (null, false, null, 0, null, []);
         _changes.Restore(null);
         _ = PInvoke.SetWindowText(Handle, Title);
         SaveSettings(_settings with { Repository = null });

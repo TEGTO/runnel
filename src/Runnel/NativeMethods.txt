@@ -14,6 +14,7 @@ CoTaskMemFree
 CreateCompatibleDC
 CreateDIBSection
 CreateFont
+CreateJobObject
 CreatePipe
 CreatePopupMenu
 CreateProcess
@@ -48,6 +49,7 @@ EndPaint
 ES_AUTOHSCROLL
 ES_AUTOVSCROLL
 ES_MULTILINE
+ES_PASSWORD
 ES_WANTRETURN
 ExtTextOut
 FileOpenDialog
@@ -105,6 +107,7 @@ OpenClipboard
 PostMessage
 PostQuitMessage
 PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+PROC_THREAD_ATTRIBUTE_JOB_LIST
 RegisterClassEx
 ReleaseCapture
 ReleaseDC
@@ -140,6 +143,7 @@ SHFileOperation
 ShowCaret
 ShowWindow
 STARTUPINFOEXW
+TerminateJobObject
 TerminateProcess
 TRACK_POPUP_MENU_FLAGS
 TrackMouseEvent

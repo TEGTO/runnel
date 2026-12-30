@@ -14,7 +14,7 @@ public sealed class RepositoryWorkerTests
     {
         _repository = new TestRepository();
         _repository.Write("a.txt", "a");
-        _worker = new RepositoryWorker(_repository.Reader);
+        _worker = new RepositoryWorker(new GitRunner(GitExecutable.Find()!), _repository.Root);
     }
 
     [TearDown]
@@ -45,7 +45,7 @@ public sealed class RepositoryWorkerTests
             _worker.Refresh();
         }
 
-        Assert.That(Answers(count: 2), Is.All.TypeOf<StatusRead>());
+        Assert.That(Answers(count: 4).Select(a => a.GetType()), Is.EqualTo([typeof(StatusRead), typeof(BranchesRead), typeof(StatusRead), typeof(BranchesRead)]));
         Assert.That(_worker.Collect(), Is.Null);
     }
 

@@ -30,7 +30,7 @@ internal static class StatusParser
                     Add(Renamed(PathAfter(entry, FieldsOfRenamed), Next(ref rest).ToString(), entry[2], entry[3]));
                     break;
                 case 'u':
-                    Add(new ChangedFile(PathAfter(entry, FieldsOfConflicted), ChangeKind.Conflicted));
+                    Add(new ChangedFile(PathAfter(entry, FieldsOfConflicted), ChangeKind.Conflicted, Sides: entry[2..4].ToString()));
                     break;
                 case '?':
                     Add(new ChangedFile(entry[2..].ToString(), ChangeKind.New, IsTracked: false));

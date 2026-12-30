@@ -142,7 +142,7 @@ public sealed partial class MainWindowTests
 
     private static RepositoryWorker Started(TestRepository repository)
     {
-        var worker = new RepositoryWorker(repository.Reader);
+        var worker = new RepositoryWorker(new GitRunner(GitExecutable.Find()!), repository.Root);
         worker.Refresh();
         return worker;
     }

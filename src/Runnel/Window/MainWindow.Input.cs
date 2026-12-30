@@ -75,6 +75,7 @@ internal sealed unsafe partial class MainWindow
         switch (what)
         {
             case PInvoke.EN_CHANGE:
+                HideTip();
                 field.TextChanged();
                 if (!isOwn)
                 {
@@ -103,6 +104,8 @@ internal sealed unsafe partial class MainWindow
         _popup = null;
         if (popup != null)
         {
+            // Of something in it.
+            HideTip();
             // Shown again first, because what isn't there can't have the keyboard.
             var field = _fieldBefore;
             _fieldBefore = null;
@@ -113,7 +116,16 @@ internal sealed unsafe partial class MainWindow
             }
 
             popup.Dispose();
+            if (_below != null)
+            {
+                (_popup, _below) = (_below, null);
+            }
+
             Redraw();
+            if (_questions.Count > 0)
+            {
+                Post(ShowQuestion);
+            }
         }
     }
 

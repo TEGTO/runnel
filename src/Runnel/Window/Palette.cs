@@ -88,6 +88,12 @@ internal sealed record Palette
 
     public uint Renamed { get; init; }
 
+    // Branches that were never pushed.
+    public uint OnlyHere { get; init; }
+
+    // Behind the numbers in the toolbar.
+    public uint ToolbarBadge { get; init; }
+
     public uint Conflicted { get; init; }
 
     public LineColors Unchanged { get; init; }
@@ -101,6 +107,9 @@ internal sealed record Palette
     public (uint Track, uint Chosen) Switch { get; init; }
 
     public (uint Background, uint Line, uint Icon) Notice { get; init; }
+
+    // Behind what to do next.
+    public (uint Background, uint Line) Tip { get; init; }
 
     public LineColors Added { get; init; }
 
@@ -149,6 +158,8 @@ internal sealed record Palette
         Removed = 0xFFD73A49,
         Renamed = 0xFF0366D6,
         Conflicted = 0xFFF66A0A,
+        OnlyHere = 0xFFF9C513,
+        ToolbarBadge = 0xFF444D56,
         Unchanged = new(0xFF24292E, 0xFF1D2125, 0xFF2F363D),
         Added = new(0xFF113A1B, 0xFF0B2611, 0xFF123E1C, 0xFF144620),
         Deleted = new(0xFF450C0F, 0xFF2F090A, 0xFF5B1014, 0xFF9E1C23),
@@ -157,6 +168,7 @@ internal sealed record Palette
         EmptyHandle = 0xFF444D56,
         Switch = (0xFF1D2125, 0xFF444D56),
         Notice = (0xFF443D22, 0xFF5C4F1C, 0xFFDBAB09),
+        Tip = (0xFF05264C, 0xFF044289),
         BlockText = 0xFF959DA5,
         Secondary = new(0xFF2F363D, 0xFF2F363D, 0xFF717B85, 0xFFD1D5DA, 0xFFF6F8FA),
         Destructive = new(0xFF43262B, 0xFFB31D28, 0xFF86181D, 0xFF86181D, 0xFFF6F8FA),
@@ -194,6 +206,8 @@ internal sealed record Palette
         Removed = 0xFFCB2431,
         Renamed = 0xFF0366D6,
         Conflicted = 0xFFC24E00,
+        OnlyHere = 0xFF735C0F,
+        ToolbarBadge = 0xFF586069,
         Unchanged = new(White, White, 0xFFE1E4E8),
         Added = new(0xFFE6FFED, 0xFFCDFFD8, 0xFF85E89D, 0xFF85E89D),
         Deleted = new(0xFFFFEEF0, 0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7),
@@ -202,6 +216,7 @@ internal sealed record Palette
         EmptyHandle = 0xFFD1D5DA,
         Switch = (0xFFEBEEF1, White),
         Notice = (0xFFFFFBDD, 0xFFF1DD9D, 0xFFAA8507),
+        Tip = (0xFFF1F8FF, 0xFFC8E1FF),
         BlockText = 0xFF586069,
         Secondary = new(0xFFF6F8FA, White, 0xFF879099, 0xFF879099, 0xFF24292E),
         Destructive = new(0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7, 0xFFF97583, 0xFF9E1C23),

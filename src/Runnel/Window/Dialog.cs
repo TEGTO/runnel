@@ -46,6 +46,9 @@ internal sealed class Dialog : Popup
 
     public override bool IsDialog => true;
 
+    // For tests, like the fields.
+    public string Title => _title;
+
     public override InlineEdit? Edit => Focused?.Edit;
 
     public override InlineEdit? EditOf(HWND window) => _fields.FirstOrDefault(f => f.Edit?.Handle == window)?.Edit;
@@ -66,6 +69,20 @@ internal sealed class Dialog : Popup
 
     public PointF[][]? AnswerIcon { get; set; }
 
+    public string CancelText { get; set; } = "Cancel";
+
+    // For a second button that does more than closing it. Escape and the cross only close.
+    public Action? Cancel { get; set; }
+
+    // Escape and the cross go back too, instead of closing everything.
+    public bool IsCancelOnly { get; set; }
+
+    // However it was closed, also after the answer.
+    public Action Closed { get; set; } = () => { };
+
+    // Nobody types into it, so a question of Git may lie over it.
+    public bool IsWaiting { get; set; }
+
     // At 96 dpi, for a long answer.
     public int AnswerWidth { get; set; } = ButtonWidth;
 
@@ -82,7 +99,7 @@ internal sealed class Dialog : Popup
 
     private int CancelStop => AnswerStop + 1;
 
-    private bool IsAnswerFocused => _focus == AnswerStop;
+    public bool IsAnswerFocused => _focus == AnswerStop;
 
     private bool IsCancelFocused => _focus == CancelStop;
 
@@ -156,7 +173,7 @@ internal sealed class Dialog : Popup
         switch (key)
         {
             case Keyboard.Escape:
-                _host.Close();
+                Dismiss();
                 return true;
             case Keyboard.Tab:
                 var count = AnswerStop + (HasCancel ? 2 : 1);
@@ -166,8 +183,10 @@ internal sealed class Dialog : Popup
                 _wayOut!.Value.Click();
                 return true;
             case Keyboard.Enter or Keyboard.Space when IsCancelFocused:
+                (Cancel ?? _host.Close)();
+                return true;
             case Keyboard.Enter when _isDangerous && !IsAnswerFocused:
-                _host.Close();
+                Dismiss();
                 return true;
             case Keyboard.Enter:
             case Keyboard.Space when IsAnswerFocused:
@@ -204,6 +223,8 @@ internal sealed class Dialog : Popup
             field.Dispose();
         }
 
+        Closed();
+
         base.Dispose(disposing);
     }
 
@@ -214,7 +235,7 @@ internal sealed class Dialog : Popup
         var line = canvas.Scaled(1);
         canvas.Fill(new Rectangle(header.X + line, header.Bottom - line, header.Width - (2 * line), line), canvas.Palette.Line);
         var cross = new Rectangle(header.Right - canvas.Scaled(27), header.Top + ((header.Height - canvas.Scaled(16)) / 2), canvas.Scaled(16), canvas.Scaled(16));
-        canvas.Icon(Icons.Cross, cross, canvas.Area(cross, _host.Close) ? canvas.Palette.Text : canvas.Palette.SecondaryText);
+        canvas.Icon(Icons.Cross, cross, canvas.Area(cross, Dismiss) ? canvas.Palette.Text : canvas.Palette.SecondaryText);
     }
 
     private void DrawFooter(Canvas canvas, Rectangle footer)
@@ -222,7 +243,7 @@ internal sealed class Dialog : Popup
         var (width, height) = (canvas.Scaled(ButtonWidth), canvas.Scaled(ButtonHeight));
         var cancel = new Rectangle(footer.Right - width, footer.Bottom - canvas.Scaled(Padding) - height, width, height);
         var answerWidth = canvas.Scaled(AnswerWidth);
-        var answer = HasCancel ? cancel with { X = cancel.X - canvas.Scaled(5) - answerWidth, Width = answerWidth } : cancel;
+        var answer = cancel with { X = (HasCancel ? cancel.X - canvas.Scaled(5) : cancel.Right) - answerWidth, Width = answerWidth };
         if (IsAnswerFocused || IsCancelFocused)
         {
             canvas.FocusRing(IsAnswerFocused ? answer : cancel);
@@ -232,9 +253,11 @@ internal sealed class Dialog : Popup
         canvas.Button(answer, IsBusy ? "Working…" : _answer, _isDangerous ? palette.Destructive : palette.Primary, Submit, AnswerIcon, IsReady() && !IsBusy, isIconFirst: true);
         if (HasCancel)
         {
-            canvas.Button(cancel, "Cancel", _isDangerous ? palette.Primary : palette.Secondary, _host.Close);
+            canvas.Button(cancel, CancelText, _isDangerous ? palette.Primary : palette.Secondary, Cancel ?? _host.Close);
         }
     }
+
+    private void Dismiss() => (IsCancelOnly && Cancel != null ? Cancel : _host.Close)();
 
     private void Submit()
     {

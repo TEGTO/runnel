@@ -40,16 +40,41 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Menu of a file | Ignoring is disabled for files Git knows already | It would have no effect |
 | Menu of a file | "Open with default program" shows programs and scripts in Explorer | They would run |
 | Discarding | Files that can't go to the Recycle Bin are asked about once more | FR-Y1 |
-| Discarding | Files with conflicts and folders with a repository of their own are left out | Conflicts come with M4 |
+| Discarding | Files with conflicts and folders with a repository of their own are left out | They have a window of their own |
 | Discarding lines | Always asks | They can't go to the Recycle Bin |
 | Editors | Visual Studio is in the list | Many have no other |
+| Branch list | Branches of other remotes are left out | PRD FR-B1 |
+| Branch list | The filter looks for names with only the letters in order when no name has the text itself | As in the repository list |
+| Menu of a branch | Merge and rebase are in it; no duplicating, pulling or setting the default branch | One step less; not in the PRD |
+| Update from the default branch | Uses the branch on the remote, not the one here, and the menu names it | The one here is usually behind |
+| Button to pull or push | Shows its progress and has a cross that cancels | PRD FR-N2 |
+| Button to pull or push | A forced push is offered while both sides have commits; no "Reset and pull" | Reset comes with M6 |
+| Button to pull or push | "Publish repository" asks for the address of an empty repository | No accounts |
+| Rename branch | Can rename it on the remote too | PRD FR-B4 |
+| Delete branch | Says how many commits would be lost | PRD FR-B4 |
+| Rebase | Says beforehand that it will need a forced push | PRD FR-E4 |
+| Merge | No "Squash and merge", and no arrow to change to rebase | PRD §13 |
+| Conflicts | "Use the file as it is now" for files Git can't mark | They may be resolved already |
+| Conflicts | Aborting always asks | Files may have been edited without Runnel knowing |
+| Rebase | No second dialog about the forced push | It is said in the first one |
+| Rename branch | The default branch can be renamed too | Git allows it |
+| While a merge is unfinished | Branches can't be created, merged or rebased | Git would refuse or mix the two |
+| Force push | No "Do not show this message again" | PRD FR-N4 |
+| Create a branch | The corrected name stands below the field | What was typed stays as it is |
+| Conflicts | Committing opens the window with the conflicts | Half of a merge can't be committed by accident |
+| Switching with changes | When they don't fit, Abort goes back to the branch they came from | PRD FR-X3 |
+| Changes left on a branch | A line below the toolbar brings them back | The list of stashes comes with M6 |
+| Clone | Its progress is in the dialog; no list of the repositories of an account | No accounts |
+| Create or view a request | Asks the remote for its number, without an account | PRD FR-N7 |
+| Questions of Git | One dialog for each, as Git asks | Works for every host and for SSH |
 
 ## Comes later
 
 | Where | Milestone |
 |---|---|
-| Branch list, fetch/pull/push button, clone | M4 |
-| Suggesting a branch when committing with a detached HEAD | M4 |
+| "Reset and pull" | M6 |
+| Opening the worktree of a branch that is checked out there | M6 |
+| Fetching in the background | M8 |
 | "No newline at end of file" on the line itself instead of on its own | M7 |
 | History, with "Amend commit…" in the menu of the last commit | M5 |
 | Diff options, expanding unchanged lines | M7 |
@@ -69,6 +94,13 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | A hook fails | The title does not name the hook; its output is only as high as its text |
 | Discard dialog | File names are in a coloured box |
 | A repository is locked | No icon |
+| Branch list | Dates are dates after 7 days, not "last month" |
+| Branch list, nothing found | No drawing and no tip about Ctrl+Shift+N |
+| Merge, rebase | No icon above the result; matched letters are not bold; the chosen row is grey and as wide as the text |
+| Merge, rebase, conflicts | The titles are not light |
+| Conflicts | Two buttons instead of one for files without marks; no link to the command line; no green bar at the end |
+| Newer commits on remote | No warning triangle |
+| Dialogs, cards | Names of branches are bold instead of in a coloured box |
 
 ## Fixed
 
@@ -79,3 +111,4 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M2 | Third review: a last repository that is gone from inside another one opened the other; text fields without the focus turned white in the dark theme |
 | M3 | First review: no question before committing files with conflict marks, or files the filter hides; Enter in the dialog of a failed hook committed without it; Left and Right in the folder tree; a tooltip below a text field; long names lost their end; colours of the ticks; buttons that Tab did not reach |
 | M3 | Second review: after committing with the keyboard, Undo had the focus; the menu of a folder could not open or close what is in it |
+| M4 | First review: a rebase with changes only showed the error of Git; the time of the last fetch ran under the numbers; tooltips stayed after their list was gone; Escape in the question about aborting closed the conflicts too; cloning into a folder in use threw away what was typed |

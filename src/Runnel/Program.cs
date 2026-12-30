@@ -21,6 +21,12 @@ internal static class Program
             return 0;
         }
 
+        // Started by Git, which only wants an answer.
+        if (Environment.GetEnvironmentVariable(Questions.Variable) is { Length: > 0 } asker && args is [var question])
+        {
+            return Questions.Pass(asker, question);
+        }
+
 #if DEBUG
         var log = FileLog.Create(AppPaths.LogDirectory, LogLevel.Information, DateTime.Now);
 #else
@@ -41,7 +47,8 @@ internal static class Program
 
         var found = GitExecutable.Find();
         var problem = ProblemWith(found);
-        var git = found == null || problem != null ? null : new GitRunner(found);
+        var questions = $"runnel-{Environment.ProcessId}-{Guid.NewGuid():N}";
+        var git = found == null || problem != null ? null : new GitRunner(found, new Questioner(Environment.ProcessPath!.Replace('\\', '/'), Questions.Variable, questions));
         // Before the window is created: Git reads the repository in the meantime.
         var last = settings.Repository != null && RepositoryFiles.IsRoot(settings.Repository) ? settings.Repository : null;
         var root = folders.Length > 0 ? RepositoryFiles.FindRoot(folders[0]) : last;
@@ -54,7 +61,7 @@ internal static class Program
 
         var book = new RepositoryBook(repositories, all => Try(() => JsonFile.Save(AppPaths.RepositoriesFile, RepositoryBook.Serialize(all)), log));
         // As warnings, because those are written in every build.
-        var services = new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git) { Log = log.Warning };
+        var services = new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git) { Log = log.Warning, QuestionAddress = questions };
         using var window = new MainWindow(settings, services);
         if (problem != null)
         {

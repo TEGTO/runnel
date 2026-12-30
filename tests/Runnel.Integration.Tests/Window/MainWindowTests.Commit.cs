@@ -168,10 +168,18 @@ public sealed partial class MainWindowTests
     [Test]
     public void Commit_FilesWithConflictMarks_AsksUntilTheyAreGone()
     {
-        using var repository = WithConflict();
+        using var repository = WithIdentity(0);
+        repository.Write("a.txt", "base\n");
+        repository.Commit();
+        repository.Write("a.txt", "mine\n");
+        _ = repository.Git("stash");
+        repository.Write("a.txt", "other\n");
+        repository.Commit();
+        _ = Assert.Throws<InvalidOperationException>(() => repository.Git("stash", "pop"));
         Open(repository, untilDiff: false);
-        PumpUntil(() => Changes.Last != null);
-        Panel.Summary.Text = "merged";
+        PumpUntil(() => _window.Popup is Dialog);
+        Press(KeyEscape);
+        Panel.Summary.Text = "both";
 
         Press(KeyEnter, KeyControl);
         PumpUntil(() => _window.Popup is Dialog);
@@ -180,7 +188,7 @@ public sealed partial class MainWindowTests
         Press(KeyEnter, KeyControl);
         PumpUntil(() => Changes.Status!.Files.Count == 0);
 
-        Assert.That((repository.Git("show", "HEAD:a.txt"), repository.Git("log", "-1", "--format=%P").Split(' ').Length), Is.EqualTo(("both\n", 2)));
+        Assert.That(repository.Git("show", "HEAD:a.txt"), Is.EqualTo("both\n"));
     }
 
     [Test]
