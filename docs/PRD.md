@@ -291,9 +291,9 @@ As in Desktop Plus.
 | M1 | Running Git, changed files and unified diff, read only; comparison | Budgets measured against Git, SourceGit and Desktop Plus |
 | M2 | Look of Desktop Plus, repository list, themes, menus, parity agent | §4.1 except FR-R4, R7, R8; owner agrees with the look |
 | M3 | Commit, amend, single lines, discard, folder tree | §4.3, §4.4 |
-| M4 | Fetch, pull, push, clone, signing in, branches, merge, conflicts, merge request link | §4.8, §4.11, §4.12; Runnel usable every day |
+| M4 | Fetch, pull, push, clone, signing in, branches, merge, rebase onto a branch, force push, conflicts, merge request link | §4.8, §4.11, §4.12; Runnel usable every day |
 | M5 | History, graph, search, tags | §4.6, §4.10; G6 passes |
-| M6 | Rewriting, rebase, force push, stashes, worktrees | §4.2, §4.7, §4.9; every operation tested with abort |
+| M6 | Rewriting (undo, revert, reset, cherry-pick, squash, reorder), stashes, worktrees | §4.2, §4.7, §4.9; every operation tested with abort |
 | M7 | Side by side, syntax colours, image diff | §4.5 |
 | M8 | Status in the repository list, Pull all, background fetch, options | §4.1, §4.14; G8 passes |
 | M9 | Installer, comparison, full parity run, README | All goals pass in `publish.sh`; no open parity defects |
@@ -308,6 +308,7 @@ None.
 
 - Git CLI is the performance reference; SourceGit and Desktop Plus are the apps to beat.
 - One window, one repository at a time, no tabs.
+- Rebase is used often, so it comes with M4 and not with the rest of rewriting in M6.
 - Other repositories are never fetched in the background. Desktop Plus refreshes all of them every 15 minutes.
 - No import of the repository list from Desktop Plus (FR-R3 instead).
 - Staging in a terminal is overruled by the ticks (FR-M2).
