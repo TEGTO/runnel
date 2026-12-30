@@ -1,7 +1,10 @@
 namespace Runnel.Git;
 
 // Expected is for a forced push: what the remote is thought to have. It is refused when somebody else has pushed since.
-internal sealed record PushRequest(string Remote, string Branch, string RemoteName, bool IsNew = false, string? Expected = null);
+internal sealed record PushRequest(string Remote, string Branch, string RemoteName, bool IsNew = false, string? Expected = null)
+{
+    public IReadOnlyList<string> Tags { get; init; } = [];
+}
 
 // The remote has commits that are not here.
 internal sealed class RejectedException(string message) : GitException(message);
@@ -22,11 +25,13 @@ internal sealed class RemoteClient(GitRunner git, string root, Action<GitProgres
             "push", "--progress",
             .. request.IsNew ? ["--set-upstream"] : Array.Empty<string>(),
             .. request.Expected == null ? Array.Empty<string>() : [$"--force-with-lease={target}:{request.Expected}"],
-            "--", request.Remote, $"refs/heads/{request.Branch}:{target}",
+            "--", request.Remote, $"refs/heads/{request.Branch}:{target}", .. request.Tags.Select(t => $"refs/tags/{t}"),
         ]);
     }
 
     public Task DeleteAsync(string remote, string name) => RunAsync(["push", "--progress", "--", remote, $":refs/heads/{name}"]);
+
+    public Task DeleteTagAsync(string remote, string name) => RunAsync(["push", "--progress", "--", remote, $":refs/tags/{name}"]);
 
     // Gives it the new name on the remote as it is there now, without what was not pushed yet. In two steps: the old one goes only when the new one is there.
     public async Task RenameAsync(Branch upstream, string branch, string name)

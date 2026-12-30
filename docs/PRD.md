@@ -112,7 +112,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 
 - FR-H1: Commits of the current branch with title, author, time, tags, and a mark on those not pushed. Loaded while scrolling.
 - FR-H2: **Graph**: lines of branches and merges beside the commits, for the current or all branches.
-- FR-H3: **Search** by title, message, tag, hash or author.
+- FR-H3: **Search** by title, message, tag, hash or author, in all of the history and not only in what is loaded.
 - FR-H4: A selected commit shows its message, author, hash, files and their diffs. Several selected commits show their combined diff.
 - FR-H5: Context menu: the operations of §4.7, create branch, create or delete tag, copy hash, open on the host.
 
@@ -143,7 +143,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 ### 4.10 Tags
 
 - FR-T1: Create a tag on a commit, with an optional message. Delete it, also on the remote if asked to.
-- FR-T2: Tags not on the remote yet are marked and go with the next push.
+- FR-T2: Tags that were made in Runnel go with the next push, and are counted in its button until then. Which other tags the remote has is not known without asking it.
 
 ### 4.11 Remote
 
@@ -384,6 +384,25 @@ With remotes, branches and conflicts. From the release build, on another PC than
 | G9 | 2.7 MB | 3.4 MB |
 
 - All branches come from one Git process, which starts after the changed files are on screen. Recent branches, the last fetch, unfinished operations and what was left on a branch are read from Git's files.
+
+### M5
+
+With the history, its graph, search and tags. The same PC as for M4, from the release build:
+
+| Goal | Measured |
+|---|---|
+| G1 | 37 ms |
+| G2 | 75 ms; `git status` alone 48 ms |
+| G3 | First commits on screen 45 ms after the click; `git log` alone 28 ms. Runnel's own part is mostly the frame |
+| G4 | 10 ms for 95% of the switches |
+| G5 | 5 ms for 95% of frames while selecting files |
+| G6 | 6 ms for the history, 3 ms for the diff |
+| G7 | 20 MB |
+| G8 | 0 ms in 10 s |
+| G9 | 3.5 MB |
+
+- The first 60 commits are shown while Git is still writing the others.
+- Commits are read in batches that double in size, because Git has to pass over those it has told already.
 
 ## 13. Open questions
 

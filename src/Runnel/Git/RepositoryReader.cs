@@ -20,7 +20,7 @@ internal sealed partial class RepositoryReader(GitRunner git, string root)
     // As much as Git itself looks at to tell binary files from text.
     private const int BinaryProbe = 8000;
     // What Git compares with before the first commit.
-    private const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    public const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
     public async Task<RepositoryStatus> ReadStatusAsync(CancellationToken cancel)
     {
@@ -29,22 +29,23 @@ internal sealed partial class RepositoryReader(GitRunner git, string root)
     }
 
     // Head is what the folder is compared with.
-    public async Task<FileDiff> ReadDiffAsync(ChangedFile file, string? head, CancellationToken cancel)
+    // To is the commit that has the changes, or null for the folder.
+    public async Task<FileDiff> ReadDiffAsync(ChangedFile file, string? head, CancellationToken cancel, string? to = null)
     {
         if (!file.IsTracked)
         {
             return await ReadNewFileAsync(file.Path, cancel);
         }
 
-        var output = await git.RunAsync(root, DiffArguments(file, head), MaxDiffBytes, cancel);
+        var output = await git.RunAsync(root, DiffArguments(file, head, to), MaxDiffBytes, cancel);
         return output.IsCut ? TooLarge : DiffParser.Parse(Checked(output).Text) with { LineEnds = LineEndsIn(output.Error) };
     }
 
-    public static string[] DiffArguments(ChangedFile file, string? head)
+    public static string[] DiffArguments(ChangedFile file, string? head, string? to = null)
     {
         string[] paths = file.OldPath == null ? [file.Path] : [file.OldPath, file.Path];
         // Literal, because a path such as "a[1].txt" would be a pattern otherwise. The rest is what the settings of the user could change.
-        return ["--no-optional-locks", "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--submodule=short", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", head ?? EmptyTree, "--", .. paths];
+        return ["--no-optional-locks", "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--submodule=short", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", head ?? EmptyTree, .. to == null ? [] : new[] { to }, "--", .. paths];
     }
 
     // Only for a repository that has commits.

@@ -13,6 +13,11 @@ internal sealed record BranchList(IReadOnlyList<Branch> Local, IReadOnlyList<Bra
 
     public string? RemoteUrl { get; init; }
 
+    public IReadOnlySet<string> Tags { get; init; } = new HashSet<string>();
+
+    // Another one whenever any branch or tag has moved, came or went.
+    public int Fingerprint { get; init; }
+
     public DateTimeOffset? FetchedAt { get; init; }
 
     public Operation? Operation { get; init; }

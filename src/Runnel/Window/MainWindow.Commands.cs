@@ -37,20 +37,28 @@ internal sealed partial class MainWindow
         new("&Paste", "Ctrl+V", ForField(f => f.Send(PInvoke.WM_PASTE))),
         new("Select &all", "Ctrl+A", ForField(f => f.SelectAll())),
         null,
-        new("&Find", "Ctrl+F", null),
+        new("&Find", "Ctrl+F", IsShowingHistory ? _history.Search!.Focus : null),
     ]);
 
     private Menu ViewMenu => new("View",
     [
-        new("&Changes", "Ctrl+1", ForChanges(FocusList)),
-        new("&History", "Ctrl+2", null),
+        new("&Changes", "Ctrl+1", ForChanges(() => ShowTab(isHistory: false))),
+        new("&History", "Ctrl+2", ForChanges(() => ShowTab(isHistory: true))),
         new("Repository &list", "Ctrl+T", OpenRepositoryList),
         new("&Branches list", "Ctrl+B", _branches == null || _problem != null ? null : OpenBranchList),
         new("&Worktrees list", "Ctrl+Alt+W", null),
         null,
-        new("Go to &Summary", "Ctrl+G", ForChanges(() => _changes.Panel!.Summary.Focus())),
+        new("Go to &Summary", "Ctrl+G", ForChanges(() =>
+        {
+            ShowTab(isHistory: false);
+            _changes.Panel!.Summary.Focus();
+        })),
         new("Show stashed changes", "Ctrl+H", null),
-        new("Filter changes", "Ctrl+L", ForChanges(() => _changes.Filter!.Focus())),
+        new("Filter changes", "Ctrl+L", ForChanges(() =>
+        {
+            ShowTab(isHistory: false);
+            _changes.Filter!.Focus();
+        })),
         new("Toggle &full screen", "F11", null),
     ]);
 

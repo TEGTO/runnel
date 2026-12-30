@@ -25,6 +25,10 @@ public sealed class SyncStepTests
     }
 
     [Test]
+    public void For_OnlyNewTags_OffersAPush() =>
+        Assert.That(SyncStep.For(new RepositoryStatus("here", "main", "origin/main", 0, 0, []), Published, null, Now, newTags: 1).Action, Is.EqualTo(SyncAction.Push));
+
+    [Test]
     public void For_BranchThatWasNeverPushed_PublishesIt()
     {
         var step = For("topic", Published with { Local = [Main, new Branch("topic", "here", Now)] });

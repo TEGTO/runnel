@@ -11,7 +11,7 @@ internal static class Ago
         { TotalHours: < 1 } past => Count((int)past.TotalMinutes, "minute"),
         { TotalDays: < 1 } past => Count((int)past.TotalHours, "hour"),
         { TotalDays: < 2 } => "yesterday",
-        { TotalDays: < 7 } past => Count((int)past.TotalDays, "day"),
+        { TotalDays: < 31 } past => Count((int)past.TotalDays, "day"),
         _ => at.LocalDateTime.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
     };
 

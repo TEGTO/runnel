@@ -44,7 +44,7 @@ internal sealed partial class MainWindow
 
     // For tests too: what the last button of the toolbar offers.
     public SyncStep? NextStep => _path != null && _branches is { } branches && _changes.Status is { } status
-        ? SyncStep.For(status, branches, _rewritten.GetValueOrDefault((_path, status.Branch ?? string.Empty)), DateTimeOffset.Now)
+        ? SyncStep.For(status, branches, _rewritten.GetValueOrDefault((_path, status.Branch ?? string.Empty)), DateTimeOffset.Now, NewTags.Count)
         : null;
 
     private SyncButton? SyncButton
@@ -67,7 +67,7 @@ internal sealed partial class MainWindow
             }
 
             Action? run = step.Action is { } action ? () => Run(action) : null;
-            return new SyncButton(IconOf(step.Action), step.Title, step.Description, _changes.Status!.Ahead, _changes.Status.Behind, run, step.Others.Count > 0);
+            return new SyncButton(IconOf(step.Action), step.Title, step.Description, _changes.Status!.Ahead + NewTags.Count, _changes.Status.Behind, run, step.Others.Count > 0);
         }
     }
 
@@ -82,10 +82,17 @@ internal sealed partial class MainWindow
             }
 
             var (ahead, behind) = (_changes.Status!.Ahead, _changes.Status.Behind);
+            var tags = NewTags.Count;
+            var (what, waiting) = (ahead, tags) switch
+            {
+                (_, 0) => ("commits", Count(ahead, "local commit")),
+                (0, _) => ("tags", Count(tags, "local tag")),
+                _ => ("commits and tags", $"{Count(ahead, "local commit")} and {Count(tags, "tag")}"),
+            };
             return action switch
             {
                 SyncAction.PublishBranch => Next("Publish your branch", $"The current branch (*{branch.Name}*) hasn't been published to the remote yet. By publishing it you can share it, and collaborate with others.", "Ctrl+P", "Publish branch"),
-                SyncAction.Push => Next($"Push commits to the {branch.Remote} remote", $"You have {Count(ahead, "local commit")} waiting to be pushed to the remote.", "Ctrl+P", step.Title),
+                SyncAction.Push => Next($"Push {what} to the {branch.Remote} remote", $"You have {waiting} waiting to be pushed to the remote.", "Ctrl+P", step.Title),
                 SyncAction.Pull => Next($"Pull {Count(behind, "commit")} from the {branch.Remote} remote", $"The current branch (*{branch.Name}*) has {(behind == 1 ? "a commit on the remote that does" : "commits on the remote that do")} not exist on your machine.", "Ctrl+Shift+P", step.Title),
                 SyncAction.Fetch when OpenRequest is { } open => new Suggestion($"Create a {Pages!.RequestName} from your current branch", null, "Branch", "Ctrl+R", Icons.Merge, $"Create {Pages.RequestName}", open)
                 {
@@ -204,8 +211,14 @@ internal sealed partial class MainWindow
         }
 
         var isThere = branches.UpstreamOf(branch) != null;
-        var request = new PushRequest(branch.Remote ?? remote, branch.Name, branch.RemoteName ?? branch.Name, IsNew: !isThere);
-        StartSync(isThere ? $"Pushing to {request.Remote}" : "Publishing branch", "Push failed", client => client.PushAsync(request), then, isPush: true);
+        var (path, tags) = (_path!, NewTags);
+        var request = new PushRequest(branch.Remote ?? remote, branch.Name, branch.RemoteName ?? branch.Name, IsNew: !isThere) { Tags = tags };
+        StartSync(isThere ? $"Pushing to {request.Remote}" : "Publishing branch", "Push failed", async client =>
+        {
+            await client.PushAsync(request);
+            // Also when another repository is open by then.
+            Post(() => SaveTags(path, all => all.Except(tags)));
+        }, then, isPush: true);
     }
 
     private void AskToForcePush()

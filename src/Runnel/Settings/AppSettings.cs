@@ -23,6 +23,11 @@ internal sealed record AppSettings
     // Changed files as folders instead of a list.
     public bool IsTree { get; init; }
 
+    // The history as a graph instead of a list, and in it all branches instead of the current one.
+    public bool IsGraph { get; init; }
+
+    public bool ShowsAllBranches { get; init; }
+
     // By name. Null for the first one that is found.
     public string? Editor { get; init; }
 

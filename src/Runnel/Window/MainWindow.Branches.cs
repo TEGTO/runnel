@@ -40,7 +40,7 @@ internal sealed partial class MainWindow
         {
             ClosePopup();
             Switch(branch);
-        }, AskToCreateBranch, ForCurrentBranch(_ => AskForBranch(isRebase: false)), (branch, at) => ChooseForBranch(at, branch));
+        }, typed => AskToCreateBranch(typed), ForCurrentBranch(_ => AskForBranch(isRebase: false)), (branch, at) => ChooseForBranch(at, branch));
         OpenPopup(() => new BranchPopup(_host, branches, _changes.Status?.Branch, _settings.SortsBranchesByName, actions, Shortcut, SidebarWidth(ClientSize.Width)));
     }
 
@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
     }
 
     // Typed is what is in the filter already.
-    private void AskToCreateBranch(string typed)
+    private void AskToCreateBranch(string typed, Commit? commit = null)
     {
         if (_path == null || _problem != null || _branches is not { } branches || _changes.Status is not { } status || _writingIn != null || Stopped != null)
         {
@@ -153,7 +153,7 @@ internal sealed partial class MainWindow
         var correction = new TextLines(() => RefName.For(name.Value) is { Length: > 0 } allowed && allowed != name.Value.Trim() ? $"Will be created as {allowed}" : string.Empty, isWarning: true);
         var isTaken = new TextLines(() => Taken(), isWarning: true);
         var current = status.Branch ?? $"{status.Head?[..7]}";
-        var from = branches.Default is { } main && status.Head != null && main.Name != status.Branch
+        var from = commit == null && branches.Default is { } main && status.Head != null && main.Name != status.Branch
             ? new OptionField("Create branch based on…",
             [
                 (main.Name, "The default branch in your repository. Pick this to start on something new that's not dependent on your current branch."),
@@ -163,12 +163,14 @@ internal sealed partial class MainWindow
         var about = status.Head == null
             ? "Your current branch is unborn (does not contain any commits). Creating a new branch will rename the current branch."
             : $"Your new branch will be based on your currently checked out branch (*{current}*).";
+        about = commit == null ? about : $"Your new branch will be based on the commit '{commit.Summary.Replace("*", string.Empty, StringComparison.Ordinal)}' (*{commit.ShortHash}*).";
         DialogField basis = from == null ? new RichLines(about) : from;
         Ask("Create a branch", [name, correction, isTaken, basis], "Create branch", _ =>
         {
             var chosen = RefName.For(name.Value);
             ClosePopup();
             var start = from is { Chosen: 0 } ? branches.Default : null;
+            start = commit == null ? start : new Branch(commit.Hash, commit.Hash, commit.At);
             ChangeBranches("Creating branch", "The branch was not created", async writer =>
             {
                 await (start == null ? writer.CreateHereAsync(chosen) : writer.CreateAsync(chosen, start.Name));

@@ -1,6 +1,7 @@
 using Runnel.Branches;
 using Runnel.Changes;
 using Runnel.Git;
+using Runnel.History;
 using Runnel.Native;
 using Runnel.Remotes;
 using Runnel.Repositories;
@@ -63,12 +64,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
             ShowFileMenu = ShowFileMenu,
             ShowHeaderMenu = ShowHeaderMenu,
             ShowLinesMenu = ShowLinesMenu,
+            ChooseTab = ShowTab,
             SaveIsTree = isTree => SaveSettings(_settings with { IsTree = isTree }),
             ShowInExplorer = file => Shell.ShowInExplorer(FullPath(file)),
             Suggestions = () => Suggestions,
         })
         { IsTree = settings.IsTree };
         _changes.Attach(Handle, Key);
+        _history = CreateHistory();
+        _history.Attach(Handle, Key, settings.IsGraph, settings.ShowsAllBranches);
         _ = PInvoke.SetWindowText(Handle, Title);
         PInvoke.DragAcceptFiles(Handle, true);
         // Windows asked for the frame while the window was being created, before it could answer.
@@ -117,6 +121,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
         _worker?.Dispose();
         _changes.Dispose();
+        _history.Dispose();
         _window.Dispose();
         _frame?.Dispose();
         _fonts.Dispose();
@@ -221,7 +226,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private void RedrawDiff()
     {
         _isDiffMoved = true;
-        var area = _changes.DiffArea;
+        var area = _isHistory ? _history.DiffArea : _changes.DiffArea;
         var box = new RECT(area.Left, area.Top, area.Right, area.Bottom);
         _ = PInvoke.InvalidateRect(Handle, &box, false);
     }
@@ -261,7 +266,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private void Compose(DibSurface frame, bool isDiffOnly)
     {
         var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _popup == null ? _mouse : null) { FocusedStop = _popup == null ? _focusedStop : -1 };
-        if (isDiffOnly)
+        if (isDiffOnly && _isHistory)
+        {
+            _history.DrawDiff(canvas);
+        }
+        else if (isDiffOnly)
         {
             _changes.DrawDiff(canvas);
         }
@@ -315,6 +324,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         if (_problem != null || _path == null)
         {
             _changes.HideFields();
+            _history.Search!.Hide();
         }
 
         if (_problem != null)
@@ -328,7 +338,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
         else
         {
             var width = SidebarWidth(window.Width);
-            _changes.Draw(canvas, area, width, isCovered: _popup != null);
+            if (_isHistory)
+            {
+                _history.Draw(canvas, area, width, _changes.Status?.Files.Count ?? 0, isCovered: _popup != null);
+            }
+            else
+            {
+                _changes.Draw(canvas, area, width, isCovered: _popup != null);
+            }
+
             _ = canvas.Area(new HotArea(new Rectangle(canvas.Scaled(width) - canvas.Scaled(3), area.Top, canvas.Scaled(6), area.Height), DragSidebar, IsDivider: true));
         }
 

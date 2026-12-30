@@ -10,6 +10,7 @@ internal sealed class BranchReader(GitRunner git, string root)
     private const int MaxRecent = 5;
     private const string LocalPrefix = "refs/heads/";
     private const string RemotePrefix = "refs/remotes/";
+    private const string TagPrefix = "refs/tags/";
     private const string HeadOfRemote = "HEAD";
 
     private static readonly string[] UsualDefaults = ["main", "master"];
@@ -17,7 +18,7 @@ internal sealed class BranchReader(GitRunner git, string root)
     public async Task<BranchList> ReadAsync(string? current, CancellationToken cancel)
     {
         // A line feed can't be part of a name.
-        var output = await git.RunAsync(root, ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(symref)", "refs/heads", "refs/remotes"], MaxOutput, cancel);
+        var output = await git.RunAsync(root, ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(symref)", "refs/heads", "refs/remotes", "refs/tags"], MaxOutput, cancel);
         var list = Parse(RepositoryReader.Checked(output).Text, RepositoryFiles.ReadRemotes(root), current);
         return RepositoryFiles.GitFolders(root) is not var (own, shared) ? list : list with
         {
@@ -39,7 +40,12 @@ internal sealed class BranchReader(GitRunner git, string root)
         var named = entries.Find(e => e[0] == prefix + HeadOfRemote)?[6];
         string?[] candidates = [named?.StartsWith(prefix, StringComparison.Ordinal) == true ? named[prefix.Length..] : null, .. UsualDefaults];
         var fallback = candidates.OfType<string>().Select(n => local.Find(b => b.Name == n) ?? ofRemote.Find(b => b.RemoteName == n)).FirstOrDefault(b => b != null);
-        return new BranchList(local, ofRemote, remote, fallback, []) { RemoteUrl = remote == null ? null : remotes[remote] };
+        return new BranchList(local, ofRemote, remote, fallback, []) 
+        {
+            RemoteUrl = remote == null ? null : remotes[remote],
+            Tags = entries.Where(e => e[0].StartsWith(TagPrefix, StringComparison.Ordinal)).Select(e => e[0][TagPrefix.Length..]).ToHashSet(StringComparer.Ordinal),
+            Fingerprint = entries.Aggregate(0, (hash, e) => HashCode.Combine(hash, e[0], e[1])),
+        };
     }
 
     private static Branch LocalBranch(string[] entry)

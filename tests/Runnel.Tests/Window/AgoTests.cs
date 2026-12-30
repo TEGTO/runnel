@@ -24,6 +24,6 @@ public sealed class AgoTests
     {
         var at = new DateTimeOffset(new DateTime(2026, 3, 9, 12, 0, 0, DateTimeKind.Local));
 
-        Assert.That(Ago.Text(at, at.AddDays(30)), Is.EqualTo("Mar 9, 2026"));
+        Assert.That(Ago.Text(at, at.AddDays(31)), Is.EqualTo("Mar 9, 2026"));
     }
 }

@@ -4,5 +4,8 @@ namespace Runnel.Repositories;
 // Summary and Description are what was typed for the next commit.
 internal sealed record Repository(string Path, string? Owner = null, string? Group = null, bool IsPinned = false, long OpenedAt = 0, string Summary = "", string Description = "")
 {
+    // Made here and not pushed yet.
+    public IReadOnlyList<string> NewTags { get; init; } = [];
+
     public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } name ? name : Path;
 }

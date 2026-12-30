@@ -26,7 +26,13 @@ internal sealed record Palette
     public const uint Accent = 0xFF0366D6;
     public const uint AccentHover = 0xFF0372EF;
 
+    // Of the lines in the graph, one after another. Readable on both backgrounds.
+    public static IReadOnlyList<uint> Lanes { get; } = [0xFFAE3EC9, 0xFF2F9E44, 0xFF1C7ED6, 0xFFE8590C, 0xFF0C8599, 0xFFC2255C, 0xFF997404, 0xFF5F6FDB];
+
     public bool IsDark { get; init; }
+
+    // Behind tags and marks in the history.
+    public uint CommitBadge { get; init; }
 
     public uint Background { get; init; }
 
@@ -128,6 +134,7 @@ internal sealed record Palette
     public static Palette Dark { get; } = new()
     {
         IsDark = true,
+        CommitBadge = 0xFF586069,
         Background = 0xFF24292E,
         Text = 0xFFF6F8FA,
         SecondaryText = 0xFF959DA5,
@@ -176,6 +183,7 @@ internal sealed record Palette
 
     public static Palette Light { get; } = new()
     {
+        CommitBadge = 0xFFE1E4E8,
         Background = White,
         Text = 0xFF24292E,
         SecondaryText = 0xFF6A737D,

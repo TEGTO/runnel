@@ -40,6 +40,9 @@ internal sealed class DiffView
         }
     }
 
+    // Room for ticks beside the numbers, also while there are none.
+    public bool HasTicks { get; init; } = true;
+
     // What will be committed. Null when the lines can't be chosen.
     public LineChoice? Choice { get; set; }
 
@@ -105,7 +108,7 @@ internal sealed class DiffView
 
         var number = canvas.Scaled((_digits * DigitWidth) + NumberPadding);
         _handle = Choice == null ? 0 : canvas.Scaled(HandleWidth);
-        _gutter = (2 * number) + canvas.Scaled(TickWidth);
+        _gutter = (2 * number) + (HasTicks ? canvas.Scaled(TickWidth) : 0);
         var (first, last) = Rows.Visible;
         // Before the first line of text, so the text isn't written out once per row.
         var hovered = canvas.Mouse is { } mouse ? PlaceAt(mouse) : null;

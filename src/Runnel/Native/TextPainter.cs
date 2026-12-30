@@ -22,12 +22,12 @@ internal sealed unsafe class TextPainter : IDisposable
     // Has nothing but the font in it, to measure with.
     private readonly HDC _measure = PInvoke.CreateCompatibleDC(HDC.Null);
 
-    public TextPainter(float scale, string face, float size)
+    public TextPainter(float scale, string face, float size, bool isItalic = false)
     {
         fixed (char* name = face)
         {
             // Halves are rounded down: up, the headings are wider than those of Desktop Plus at 125%.
-            Font = PInvoke.CreateFont(-(int)MathF.Ceiling((scale * size) - 0.5f), 0, 0, 0, Normal, 0, 0, 0, FONT_CHARSET.DEFAULT_CHARSET,
+            Font = PInvoke.CreateFont(-(int)MathF.Ceiling((scale * size) - 0.5f), 0, 0, 0, Normal, isItalic ? 1u : 0, 0, 0, FONT_CHARSET.DEFAULT_CHARSET,
                 FONT_OUTPUT_PRECISION.OUT_DEFAULT_PRECIS, FONT_CLIP_PRECISION.CLIP_DEFAULT_PRECIS, FONT_QUALITY.CLEARTYPE_QUALITY, 0, name);
         }
 

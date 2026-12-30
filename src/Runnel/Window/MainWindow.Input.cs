@@ -63,7 +63,7 @@ internal sealed unsafe partial class MainWindow
         _ => null,
     };
 
-    private IEnumerable<InlineEdit> Fields => new[] { _changes.Filter, _changes.Panel?.Summary, _changes.Panel?.Description }.OfType<InlineEdit>();
+    private IEnumerable<InlineEdit> Fields => (_isHistory ? new[] { _history.Search } : [_changes.Filter, _changes.Panel?.Summary, _changes.Panel?.Description]).OfType<InlineEdit>();
 
     private InlineEdit? FocusedField => Fields.FirstOrDefault(f => f.HasFocus);
 
@@ -85,12 +85,17 @@ internal sealed unsafe partial class MainWindow
                 {
                     _changes.FilterChanged();
                 }
+                else if (field == _history.Search)
+                {
+                    _history.SearchChanged();
+                }
 
                 Redraw();
                 break;
             case PInvoke.EN_SETFOCUS or PInvoke.EN_KILLFOCUS when isOwn:
                 _focusedStop = what == PInvoke.EN_SETFOCUS ? -1 : _focusedStop;
                 _changes.LoseFocus();
+                _history.LoseFocus();
                 Redraw();
                 break;
             default:
@@ -236,7 +241,7 @@ internal sealed unsafe partial class MainWindow
         {
             _popup.Scroll(-rows);
         }
-        else if (_changes.Scroll(at, -rows))
+        else if (_isHistory ? _history.Scroll(at, -rows) : _changes.Scroll(at, -rows))
         {
             RedrawDiff();
         }
@@ -261,7 +266,7 @@ internal sealed unsafe partial class MainWindow
             return true;
         }
 
-        if (Shortcut(key) || MoveFocus(key) || (IsShowingChanges && MoveInChanges(key)))
+        if (Shortcut(key) || MoveFocus(key) || (IsShowingChanges && MoveInChanges(key)) || (IsShowingHistory && HistoryKey(key)))
         {
             return true;
         }
@@ -271,14 +276,14 @@ internal sealed unsafe partial class MainWindow
             return false;
         }
 
-        var rows = _changes.Diff.Rows;
+        var rows = (_isHistory ? _history.Diff : _changes.Diff).Rows;
         switch (key)
         {
             case Keyboard.F10:
                 OpenMenu(0, isByKeyboard: true);
                 return true;
             case Keyboard.PageUp or Keyboard.PageDown or Keyboard.Home or Keyboard.End:
-                _changes.ScrollDiff(key switch
+                rows.ScrollTo(key switch
                 {
                     Keyboard.PageUp => rows.Y - rows.View,
                     Keyboard.PageDown => rows.Y + rows.View,
@@ -292,7 +297,9 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
-    private bool IsShowingChanges => _path != null && _problem == null;
+    private bool IsShowingRepository => _path != null && _problem == null;
+
+    private bool IsShowingChanges => IsShowingRepository && !_isHistory;
 
     // First the list, then the text fields, then the buttons below them.
     private void MoveOn(bool isBack)
@@ -374,14 +381,22 @@ internal sealed unsafe partial class MainWindow
     {
         _focusedStop = -1;
         _ = PInvoke.SetFocus(Handle);
-        _changes.FocusList();
+        if (_isHistory)
+        {
+            _history.FocusList();
+        }
+        else
+        {
+            _changes.FocusList();
+        }
+
         Redraw();
     }
 
     // On the start and the missing-repository screen.
     private bool MoveFocus(int key)
     {
-        if (_stops.Count == 0 || IsShowingChanges)
+        if (_stops.Count == 0 || IsShowingRepository)
         {
             return false;
         }

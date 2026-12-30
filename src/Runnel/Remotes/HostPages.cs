@@ -27,6 +27,8 @@ internal sealed record HostPages(RemoteAddress Address)
 
     public string Branch(string name) => $"{Address.WebPage}{(IsGitHub ? string.Empty : "/-")}/tree/{Escaped(name)}";
 
+    public string Commit(string hash) => $"{Address.WebPage}{(IsGitHub ? string.Empty : "/-")}/commit/{hash}";
+
     public string Request(string number) => $"{Address.WebPage}{(IsGitHub ? "/pull/" : "/-/merge_requests/")}{number}";
 
     public string NewRequest(string branch) => IsGitHub

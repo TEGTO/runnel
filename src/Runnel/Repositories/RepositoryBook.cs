@@ -47,6 +47,13 @@ internal sealed class RepositoryBook(IEnumerable<Repository> repositories, Actio
             json.WriteNumber(nameof(Repository.OpenedAt), repository.OpenedAt);
             json.WriteString(nameof(Repository.Summary), repository.Summary);
             json.WriteString(nameof(Repository.Description), repository.Description);
+            json.WriteStartArray(nameof(Repository.NewTags));
+            foreach (var tag in repository.NewTags)
+            {
+                json.WriteStringValue(tag);
+            }
+
+            json.WriteEndArray();
             json.WriteEndObject();
         }
 
@@ -65,9 +72,16 @@ internal sealed class RepositoryBook(IEnumerable<Repository> repositories, Actio
                where !string.IsNullOrEmpty(path)
                select new Repository(path, JsonFile.Text(json, nameof(Repository.Owner)), JsonFile.Text(json, nameof(Repository.Group)),
                    JsonFile.Flag(json, nameof(Repository.IsPinned)) ?? false, (long)(JsonFile.Number(json, nameof(Repository.OpenedAt)) ?? 0),
-                   JsonFile.Text(json, nameof(Repository.Summary)) ?? string.Empty, JsonFile.Text(json, nameof(Repository.Description)) ?? string.Empty),
+                   JsonFile.Text(json, nameof(Repository.Summary)) ?? string.Empty, JsonFile.Text(json, nameof(Repository.Description)) ?? string.Empty)
+               {
+                   NewTags = TagsIn(json),
+               },
         ];
     }
+
+    private static IReadOnlyList<string> TagsIn(JsonElement json) => json.TryGetProperty(nameof(Repository.NewTags), out var tags) && tags.ValueKind == JsonValueKind.Array
+        ? [.. tags.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!)]
+        : [];
 
     private static bool IsAt(Repository repository, string path) => string.Equals(repository.Path, path, StringComparison.OrdinalIgnoreCase);
 }

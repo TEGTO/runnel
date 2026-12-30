@@ -38,6 +38,7 @@ internal static class Icons
     public static readonly PointF[][] Forced = [[new(8, 14), new(8, 6)], [new(3.8f, 6), new(8, 1.8f), new(12.2f, 6)], [new(3.8f, 9.6f), new(8, 5.4f), new(12.2f, 9.6f)]];
     public static readonly PointF[][] Publish = [[new(8, 10.5f), new(8, 2)], [new(4.8f, 5), new(8, 1.8f), new(11.2f, 5)], [new(1.8f, 10), new(1.8f, 14), new(14.2f, 14), new(14.2f, 10)]];
     public static readonly PointF[][] Merge = [Circle(4, 3.5f, 1.8f), Circle(4, 12.7f, 1.8f), Circle(12, 9, 1.8f), [new(4, 5.3f), new(4, 10.9f)], [new(4, 5.3f), new(5.5f, 7.8f), new(7.8f, 9), new(10.2f, 9)]];
+    public static readonly PointF[][] Tag = [[new(2, 2), new(8, 2), new(14, 8), new(8, 14), new(2, 8), new(2, 2)], [new(5, 5), new(5.2f, 5)]];
     public static readonly PointF[][] Sync = [Arc(8, 8, 6, 190, 335), Arc(8, 8, 6, 10, 155), [new(13.8f, 2), new(13.6f, 5.6f), new(10, 5.4f)], [new(2.2f, 14), new(2.4f, 10.4f), new(6, 10.6f)]];
     // Runnel's own.
     public static readonly PointF[][] Drop = [[new(8, 1.2f), .. Arc(8, 9.6f, 5, -30, 210), new(8, 1.2f)], Arc(8, 9.6f, 2.4f, 20, 100)];

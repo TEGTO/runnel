@@ -17,7 +17,7 @@ internal enum SyncAction
 internal sealed record SyncStep(SyncAction? Action, string Title, string Description, IReadOnlyList<SyncAction> Others)
 {
     // RewrittenFrom is where the remote was when the branch was rewritten here.
-    public static SyncStep For(RepositoryStatus status, BranchList branches, string? rewrittenFrom, DateTimeOffset now)
+    public static SyncStep For(RepositoryStatus status, BranchList branches, string? rewrittenFrom, DateTimeOffset now, int newTags = 0)
     {
         var fetched = branches.FetchedAt is { } at ? $"Last fetched {Ago.Text(at, now)}" : "Never fetched";
         if (branches.Remote is not { } remote)
@@ -43,7 +43,7 @@ internal sealed record SyncStep(SyncAction? Action, string Title, string Descrip
 
         return (status.Ahead, status.Behind) switch
         {
-            (0, 0) => new SyncStep(SyncAction.Fetch, $"Fetch {remote}", fetched, []),
+            (0, 0) when newTags == 0 => new SyncStep(SyncAction.Fetch, $"Fetch {remote}", fetched, []),
             ( > 0, > 0) when rewrittenFrom == upstream.Tip => new SyncStep(SyncAction.ForcePush, $"Force push {remote}", fetched, [SyncAction.Fetch, SyncAction.Pull]),
             ( > 0, > 0) => new SyncStep(SyncAction.Pull, $"Pull {remote}", fetched, [SyncAction.Fetch, SyncAction.ForcePush]),
             (_, > 0) => new SyncStep(SyncAction.Pull, $"Pull {remote}", fetched, [SyncAction.Fetch]),

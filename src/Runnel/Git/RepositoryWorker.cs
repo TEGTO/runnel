@@ -13,25 +13,45 @@ internal sealed record LastCommitRead(LastCommit Commit) : RepositoryEvent;
 // Follows every StatusRead. Conflicts are those of the files in it.
 internal sealed record BranchesRead(BranchList Branches, IReadOnlyList<Conflict> Conflicts) : RepositoryEvent;
 
-internal sealed record DiffRead(ChangedFile File, FileDiff Diff) : RepositoryEvent;
+// A part of what was asked for, in order. Unpushed comes with the last part, and whether there is more after it.
+internal sealed record HistoryRead(HistoryRequest Request, IReadOnlyList<Commit> Commits, bool IsLast = false, bool HasMore = false, HashSet<string>? Unpushed = null) : RepositoryEvent;
+
+internal sealed record CommitRead(Commit Oldest, Commit Newest, CommitChanges Changes) : RepositoryEvent;
+
+// To is null for the changes in the folder.
+internal sealed record DiffRead(ChangedFile File, FileDiff Diff, string? To = null) : RepositoryEvent;
 
 internal sealed record ReadFailed(string Reason) : RepositoryEvent;
 
 // One open repository. The window asks and collects the answers later; it never waits.
-internal sealed class RepositoryWorker(GitRunner git, string root) : IDisposable
+internal sealed class RepositoryWorker : IDisposable
 {
-    private readonly RepositoryReader _reader = new(git, root);
+    private sealed record DiffRequest(ChangedFile File, string? From, string? To);
+
+    private sealed record ChangesRequest(Commit Oldest, Commit Newest);
+
+    private readonly GitRunner _git;
+    private readonly string _root;
+    private readonly RepositoryReader _reader;
+    private readonly HistoryReader _history;
     private readonly Lock _gate = new();
     private readonly ConcurrentQueue<RepositoryEvent> _finished = [];
     private readonly CancellationTokenSource _closing = new();
-    private CancellationTokenSource? _diff;
-    private (ChangedFile File, string? Head)? _wanted;
-    private bool _isReadingDiff;
+    private readonly Latest<DiffRequest> _diffs;
+    private readonly Latest<HistoryRequest> _histories;
+    private readonly Latest<ChangesRequest> _changes;
     private Task _statusWork = Task.CompletedTask;
-    private Task _diffWork = Task.CompletedTask;
+
+    public RepositoryWorker(GitRunner git, string root)
+    {
+        (_git, _root, _reader, _history) = (git, root, new RepositoryReader(git, root), new HistoryReader(git, root));
+        _diffs = new Latest<DiffRequest>(Reporting<DiffRequest>(async (r, cancel) => Finish(new DiffRead(r.File, await _reader.ReadDiffAsync(r.File, r.From, cancel, r.To), r.To))), _closing.Token);
+        _histories = new Latest<HistoryRequest>(Reporting<HistoryRequest>(ReadHistoryAsync), _closing.Token);
+        _changes = new Latest<ChangesRequest>(Reporting<ChangesRequest>(async (r, cancel) => Finish(new CommitRead(r.Oldest, r.Newest, await _history.ReadChangesAsync(r.Oldest, r.Newest, cancel)))), _closing.Token);
+    }
 
     // After Dispose: ends once no Git of this repository is running any more.
-    public Task Stopped => Task.WhenAll(_statusWork, _diffWork);
+    public Task Stopped => Task.WhenAll(_statusWork, _diffs.Running, _histories.Running, _changes.Running);
     private Action? _notify;
     // What the last commit was read for. Pushing it changes the second part.
     private (string? Head, string? Upstream, int Ahead) _commitOf;
@@ -72,25 +92,12 @@ internal sealed class RepositoryWorker(GitRunner git, string root) : IDisposable
         _statusWork = Start(() => ReadStatusAsync(cancel));
     }
 
-    // Answers with DiffRead. Only the last one asked for is read to the end. One at a time: going through the files quickly would otherwise
-    // start a Git for each of them, and that load slows down the window.
-    public void ReadDiff(ChangedFile file, string? head)
-    {
-        lock (_gate)
-        {
-            _wanted = (file, head);
-            _diff?.Cancel();
-            if (_isReadingDiff)
-            {
-                return;
-            }
+    // Each answers with its own event, and only the last one asked for is read to the end.
+    public void ReadDiff(ChangedFile file, string? from, string? to = null) => _diffs.Ask(new DiffRequest(file, from, to));
 
-            _isReadingDiff = true;
-        }
+    public void ReadHistory(HistoryRequest request) => _histories.Ask(request);
 
-        var closing = _closing.Token;
-        _diffWork = Start(() => ReadDiffsAsync(closing));
-    }
+    public void ReadChanges(Commit oldest, Commit newest) => _changes.Ask(new ChangesRequest(oldest, newest));
 
     public void Dispose()
     {
@@ -103,45 +110,23 @@ internal sealed class RepositoryWorker(GitRunner git, string root) : IDisposable
         _closing.Dispose();
     }
 
-    private async Task ReadDiffsAsync(CancellationToken closing)
+    private Func<T, CancellationToken, Task> Reporting<T>(Func<T, CancellationToken, Task> read) => async (request, cancel) =>
     {
-        while (true)
+        try
         {
-            using var current = CancellationTokenSource.CreateLinkedTokenSource(closing);
-            ChangedFile file;
-            string? head;
-            lock (_gate)
-            {
-                if (_wanted == null)
-                {
-                    (_diff, _isReadingDiff) = (null, false);
-                    return;
-                }
-
-                (file, head) = _wanted.Value;
-                (_wanted, _diff) = (null, current);
-            }
-
-            try
-            {
-                Finish(new DiffRead(file, await _reader.ReadDiffAsync(file, head, current.Token)));
-            }
-            catch (GitException ex)
-            {
-                Finish(new ReadFailed(ex.Message));
-            }
-            catch (OperationCanceledException) when (!closing.IsCancellationRequested)
-            {
-                // Another one is wanted by now.
-            }
-            finally
-            {
-                lock (_gate)
-                {
-                    _diff = null;
-                }
-            }
+            await read(request, cancel);
         }
+        catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
+        {
+            Finish(new ReadFailed(ex.Message));
+        }
+    };
+
+    private async Task ReadHistoryAsync(HistoryRequest request, CancellationToken cancel)
+    {
+        var unpushed = _history.ReadUnpushedAsync(request.IsAllBranches, cancel);
+        var isEnd = await _history.ReadAsync(request, part => Finish(new HistoryRead(request, part)), cancel);
+        Finish(new HistoryRead(request, [], IsLast: true, HasMore: !isEnd, await unpushed));
     }
 
     private async Task ReadStatusAsync(CancellationToken cancel)
@@ -187,8 +172,8 @@ internal sealed class RepositoryWorker(GitRunner git, string root) : IDisposable
     {
         if (status != null)
         {
-            var conflicts = Conflict.ReadAllAsync(git, root, status.Files, cancel);
-            Finish(new BranchesRead(await new BranchReader(git, root).ReadAsync(status.Branch, cancel), await conflicts));
+            var conflicts = Conflict.ReadAllAsync(_git, _root, status.Files, cancel);
+            Finish(new BranchesRead(await new BranchReader(_git, _root).ReadAsync(status.Branch, cancel), await conflicts));
         }
     }
 

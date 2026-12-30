@@ -74,6 +74,11 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
 
     public Task DeleteAsync(string name) => RunAsync(["branch", "--delete", "--force", "--", name]);
 
+    // With a message it is a tag of its own that says who made it.
+    public Task CreateTagAsync(string name, string commit, string message) => RunAsync(message.Length == 0 ? ["tag", "--no-sign", "--", name, commit] : ["tag", "--annotate", "--message", message, "--", name, commit]);
+
+    public Task DeleteTagAsync(string name) => RunAsync(["tag", "--delete", "--", name]);
+
     public async Task<Outcome> MergeAsync(string branch) => await MayStopAsync(["merge", "--no-edit", "--progress", branch]);
 
     // Git puts the changes aside by itself, and brings them back when the rebase has ended or was aborted.

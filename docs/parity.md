@@ -65,6 +65,19 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Switching with changes | When they don't fit, Abort goes back to the branch they came from | PRD FR-X3 |
 | Changes left on a branch | A line below the toolbar brings them back | The list of stashes comes with M6 |
 | Clone | Its progress is in the dialog; no list of the repositories of an account | No accounts |
+| History | No pictures of authors, no Compare | Not in v1 |
+| History, search | Looks through the whole history, also for names of authors | Desktop Plus only searches in what it has loaded |
+| Graph | One tick for all branches, instead of a tick for each branch and tag | PRD FR-H2 |
+| Graph | A branch goes straight to the commit it began at | The main line stays on the left |
+| Commit | Long messages open with an arrow, and scroll | No second layout |
+| Commit | Several can only be selected below each other | Others have no combined diff |
+| Commit | The files are always a list | The tree is for ticking folders |
+| Menu of a commit | No "Checkout commit" | Not in the PRD |
+| Create a tag | A message makes it an annotated one | PRD FR-T1 |
+| Delete a tag | Can delete it on the remote too, and also when it was pushed | PRD FR-T1 |
+| Amend | A line below the toolbar says so and stops it, instead of a note above the button | The place for all news |
+| Amending a pushed commit | Cancel is the first button | As in every question that rewrites something |
+| Commit | Its first file is highlighted | It is the one whose diff is shown |
 | Create or view a request | Asks the remote for its number, without an account | PRD FR-N7 |
 | Questions of Git | One dialog for each, as Git asks | Works for every host and for SSH |
 
@@ -73,10 +86,10 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Where | Milestone |
 |---|---|
 | "Reset and pull" | M6 |
+| Reset, revert, cherry-pick, squash and reorder in the menu of a commit | M6 |
 | Opening the worktree of a branch that is checked out there | M6 |
 | Fetching in the background | M8 |
 | "No newline at end of file" on the line itself instead of on its own | M7 |
-| History, with "Amend commit…" in the menu of the last commit | M5 |
 | Diff options, expanding unchanged lines | M7 |
 | Changes and ahead/behind in the repository list, Pull all | M8 |
 
@@ -100,6 +113,9 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Merge, rebase, conflicts | The titles are not light |
 | Conflicts | Two buttons instead of one for files without marks; no link to the command line; no green bar at the end |
 | Newer commits on remote | No warning triangle |
+| Commit | The lines of its message are 3 px closer; who committed for somebody else is not named |
+| Empty repository | No drawing beside the empty history |
+| Menu of a file in a commit | Another order, and no item for its page on the host |
 | Dialogs, cards | Names of branches are bold instead of in a coloured box |
 
 ## Fixed
@@ -112,3 +128,4 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M3 | First review: no question before committing files with conflict marks, or files the filter hides; Enter in the dialog of a failed hook committed without it; Left and Right in the folder tree; a tooltip below a text field; long names lost their end; colours of the ticks; buttons that Tab did not reach |
 | M3 | Second review: after committing with the keyboard, Undo had the focus; the menu of a folder could not open or close what is in it |
 | M4 | First review: a rebase with changes only showed the error of Git; the time of the last fetch ran under the numbers; tooltips stayed after their list was gone; Escape in the question about aborting closed the conflicts too; cloning into a folder in use threw away what was typed |
+| M5 | First review: a range of commits was lost when more were loaded, and showed the files of rewritten ones; long titles were cut; commits were marked as not pushed without a remote, but those with new tags were not; the empty history said nothing; branches of the remote had no names in the graph |

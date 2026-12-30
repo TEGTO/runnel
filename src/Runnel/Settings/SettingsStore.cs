@@ -15,6 +15,8 @@ internal static class SettingsStore
         json.WriteString(nameof(AppSettings.Repository), settings.Repository);
         json.WriteNumber(nameof(AppSettings.SidebarWidth), settings.SidebarWidth);
         json.WriteBoolean(nameof(AppSettings.IsTree), settings.IsTree);
+        json.WriteBoolean(nameof(AppSettings.IsGraph), settings.IsGraph);
+        json.WriteBoolean(nameof(AppSettings.ShowsAllBranches), settings.ShowsAllBranches);
         json.WriteString(nameof(AppSettings.Editor), settings.Editor);
         json.WriteBoolean(nameof(AppSettings.SortsBranchesByName), settings.SortsBranchesByName);
         if (settings.Window is { } window)
@@ -45,6 +47,8 @@ internal static class SettingsStore
                 Repository = JsonFile.Text(json, nameof(AppSettings.Repository)),
                 SidebarWidth = (int)Math.Clamp(JsonFile.Number(json, nameof(AppSettings.SidebarWidth)) ?? defaults.SidebarWidth, 100, 10_000),
                 IsTree = JsonFile.Flag(json, nameof(AppSettings.IsTree)) ?? defaults.IsTree,
+                IsGraph = JsonFile.Flag(json, nameof(AppSettings.IsGraph)) ?? defaults.IsGraph,
+                ShowsAllBranches = JsonFile.Flag(json, nameof(AppSettings.ShowsAllBranches)) ?? defaults.ShowsAllBranches,
                 Editor = JsonFile.Text(json, nameof(AppSettings.Editor)),
                 SortsBranchesByName = JsonFile.Flag(json, nameof(AppSettings.SortsBranchesByName)) ?? defaults.SortsBranchesByName,
                 Window = ReadWindow(json),

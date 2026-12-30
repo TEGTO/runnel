@@ -157,7 +157,7 @@ internal sealed partial class MainWindow
         }
     }
 
-    // For the menu of the last commit in the history, which comes with M5.
+    // From the menu of the last commit in the history.
     public void ToggleAmend()
     {
         var panel = _changes.Panel!;
@@ -185,6 +185,7 @@ internal sealed partial class MainWindow
         {
             if (_changes.Last is { } last)
             {
+                ShowTab(isHistory: false);
                 panel.StartAmend(last);
                 _changes.UpdatePanel();
                 panel.Summary.Focus();

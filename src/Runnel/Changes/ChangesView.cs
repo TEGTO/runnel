@@ -38,6 +38,9 @@ internal sealed record ChangesActions
 
     public Action<Point, LineChoice> ShowLinesMenu { get; init; } = (_, _) => { };
 
+    // The history instead.
+    public Action<bool> ChooseTab { get; init; } = _ => { };
+
     public Action<bool> SaveIsTree { get; init; } = _ => { };
 
     public Action<ChangedFile> ShowInExplorer { get; init; } = _ => { };

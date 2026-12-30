@@ -1,0 +1,166 @@
+using System.Globalization;
+
+namespace Runnel.Git;
+
+// Tags and Branches are the names of those at this commit.
+internal sealed record Commit(string Hash, IReadOnlyList<string> Parents, string Author, string Address, DateTimeOffset At, string Summary)
+{
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    public IReadOnlyList<string> Branches { get; init; } = [];
+
+    public bool IsMerge => Parents.Count > 1;
+
+    public string ShortHash => Hash[..Math.Min(7, Hash.Length)];
+}
+
+// Which part of the history. IsGraph wants children always above their parents, for which Git has to look at all of it first.
+internal sealed record HistoryRequest(bool IsAllBranches, bool IsGraph, string Search, int Skip, int Count);
+
+// One commit, or everything a row of commits has changed together. From is what it is compared with, null for nothing at all.
+internal sealed record CommitChanges(string? From, string To, string Message, IReadOnlyList<ChangedFile> Files, int Added, int Deleted);
+
+internal sealed class HistoryReader(GitRunner git, string root)
+{
+    private const int MaxOutput = 64 << 20;
+    // Shown as soon as they are there; the others follow.
+    private const int FirstRows = 60;
+    private const int Fields = 7;
+    private const string TagPrefix = "tag: refs/tags/";
+    private const string BranchPrefix = "refs/heads/";
+    private const string RemotePrefix = "refs/remotes/";
+    private const string HeadPrefix = "HEAD -> ";
+
+    // Calls back with the rows in parts. Returns whether that was the end of the history.
+    public async Task<bool> ReadAsync(HistoryRequest request, Action<IReadOnlyList<Commit>> found, CancellationToken cancel)
+    {
+        var isSearch = request.Search.Length > 0;
+        // A search looks at the whole message, and reads until there is enough.
+        string[] arguments =
+        [
+            "log", "-z", "--no-show-signature", "--decorate=full", "--encoding=UTF-8", $"--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%D%x00{(isSearch ? "%s%n%b" : "%s")}",
+            .. isSearch ? Array.Empty<string>() : [$"--skip={request.Skip}", $"--max-count={request.Count}"],
+            .. request.IsGraph ? ["--topo-order"] : Array.Empty<string>(),
+            .. request.IsAllBranches ? ["--branches", "--remotes", "HEAD"] : new[] { "HEAD" },
+            "--",
+        ];
+        var (fields, part) = (new List<string>(Fields), new List<Commit>());
+        var (count, skipped, isFirst) = (0, 0, true);
+        var output = await git.StreamAsync(root, arguments, field =>
+        {
+            fields.Add(field);
+            if (fields.Count < Fields)
+            {
+                return true;
+            }
+
+            var isWanted = !isSearch || IsMatch(fields, request.Search);
+            if (isWanted && isSearch && skipped < request.Skip)
+            {
+                skipped++;
+                isWanted = false;
+            }
+
+            if (isWanted)
+            {
+                part.Add(Parse(fields));
+                count++;
+            }
+
+            fields.Clear();
+            if (isFirst && part.Count == FirstRows)
+            {
+                isFirst = false;
+                Pass();
+            }
+
+            return count < request.Count;
+        }, cancel);
+        Pass();
+        // Stopped by the count, Git ends with an error of its own.
+        _ = count < request.Count ? RepositoryReader.Checked(output) : output;
+        return count < request.Count;
+
+        void Pass()
+        {
+            found(part);
+            part = [];
+        }
+    }
+
+    // Those no remote has.
+    public async Task<HashSet<string>> ReadUnpushedAsync(bool isAllBranches, CancellationToken cancel)
+    {
+        var output = await git.RunAsync(root, ["rev-list", isAllBranches ? "--branches" : "HEAD", "--not", "--remotes"], MaxOutput, cancel);
+        return RepositoryReader.Checked(output).Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+    }
+
+    // Oldest and newest are the same for a single commit. A merge is compared with the branch it was made on.
+    public async Task<CommitChanges> ReadChangesAsync(Commit oldest, Commit newest, CancellationToken cancel)
+    {
+        var from = oldest.Parents.Count > 0 ? oldest.Parents[0] : null;
+        var message = oldest == newest ? git.RunAsync(root, ["log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%b", newest.Hash], MaxOutput, cancel) : null;
+        var output = await git.RunAsync(root, ["diff", "--raw", "--numstat", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--find-renames", from ?? RepositoryReader.EmptyTree, newest.Hash, "--"], MaxOutput, cancel);
+        var (files, added, deleted) = ParseChanges(RepositoryReader.Checked(output).Text);
+        return new CommitChanges(from, newest.Hash, message == null ? string.Empty : RepositoryReader.Checked(await message).Text.Trim(), files, added, deleted);
+    }
+
+    // First ":old-mode new-mode old new letter NUL path NUL [new path NUL]" for every file, then "added TAB deleted TAB path NUL".
+    public static (IReadOnlyList<ChangedFile> Files, int Added, int Deleted) ParseChanges(string output)
+    {
+        var parts = output.Split('\0');
+        var files = new List<ChangedFile>();
+        var i = 0;
+        while (i < parts.Length && parts[i].StartsWith(':'))
+        {
+            var kind = parts[i][(parts[i].LastIndexOf(' ') + 1)..][0];
+            var path = parts[i + 1];
+            if (kind is 'R' or 'C')
+            {
+                files.Add(new ChangedFile(parts[i + 2], kind == 'R' ? ChangeKind.Renamed : ChangeKind.New, OldPath: kind == 'R' ? path : null));
+                i += 3;
+                continue;
+            }
+
+            files.Add(new ChangedFile(path, kind switch
+            {
+                'A' => ChangeKind.New,
+                'D' => ChangeKind.Deleted,
+                _ => ChangeKind.Modified,
+            }));
+            i += 2;
+        }
+
+        // A binary file has "-" for both. The two paths of a renamed file stand alone, without tabs in front.
+        var counts = parts.Skip(i).Select(p => p.Split('\t', 3)).Where(p => p.Length == 3).ToList();
+        return ([.. files.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)], counts.Sum(c => Number(c[0])), counts.Sum(c => Number(c[1])));
+    }
+
+    public static Commit Parse(IReadOnlyList<string> fields)
+    {
+        var refs = fields[5].Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(r => r.StartsWith(HeadPrefix, StringComparison.Ordinal) ? r[HeadPrefix.Length..] : r).ToList();
+        var message = fields[6].TrimStart();
+        return new Commit(fields[0], fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries), fields[2], fields[3], DateTimeOffset.FromUnixTimeSeconds(long.TryParse(fields[4], CultureInfo.InvariantCulture, out var at) ? at : 0), message.Split('\n')[0])
+        {
+            Tags = [.. refs.Where(r => r.StartsWith(TagPrefix, StringComparison.Ordinal)).Select(r => r[TagPrefix.Length..])],
+            Branches = BranchesIn(refs),
+        };
+    }
+
+    // Those of a remote only where the one here is somewhere else.
+    private static IReadOnlyList<string> BranchesIn(List<string> refs)
+    {
+        var here = refs.Where(r => r.StartsWith(BranchPrefix, StringComparison.Ordinal)).Select(r => r[BranchPrefix.Length..]).ToList();
+        var remote = refs.Where(r => r.StartsWith(RemotePrefix, StringComparison.Ordinal) && !r.EndsWith("/HEAD", StringComparison.Ordinal)).Select(r => r[RemotePrefix.Length..]);
+        return [.. here, .. remote.Where(r => !here.Contains(r[(r.IndexOf('/') + 1)..]))];
+    }
+
+    private static bool IsMatch(List<string> fields, string search) =>
+        fields[0].StartsWith(search, StringComparison.OrdinalIgnoreCase)
+        || fields[2].Contains(search, StringComparison.OrdinalIgnoreCase)
+        || fields[3].Contains(search, StringComparison.OrdinalIgnoreCase)
+        || fields[6].Contains(search, StringComparison.OrdinalIgnoreCase)
+        || (fields[5].Contains(TagPrefix, StringComparison.Ordinal) && Parse(fields).Tags.Any(t => t.Contains(search, StringComparison.OrdinalIgnoreCase)));
+
+    private static int Number(string text) => int.TryParse(text, CultureInfo.InvariantCulture, out var number) ? number : 0;
+}

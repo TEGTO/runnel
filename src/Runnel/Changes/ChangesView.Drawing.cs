@@ -19,8 +19,8 @@ internal sealed partial class ChangesView
     private const int TickColumn = 20;
     private const int Indent = 17;
     private const int ChevronColumn = 17;
-    private const int SwitchWidth = 52;
-    private const int SwitchHeight = 23;
+    public const int SwitchWidth = 52;
+    public const int SwitchHeight = 23;
     private const int SuggestionsWidth = 600;
 
     private Rectangle _list;
@@ -45,7 +45,7 @@ internal sealed partial class ChangesView
         panel.Height = side.Bottom - panel.Y;
         _list = Rectangle.FromLTRB(side.Left, header.Bottom, side.Right, panel.Top);
         var right = Rectangle.FromLTRB(side.Right + line, area.Top, area.Right, area.Bottom);
-        DrawTabs(canvas, tabs);
+        ViewTabs.Draw(canvas, tabs, _status?.Files.Count ?? 0, isHistory: false, actions.ChooseTab);
         DrawListHeader(canvas, header, isCovered);
         Panel?.Draw(canvas, panel, isCovered);
         canvas.Fill(new Rectangle(side.Right, area.Top, line, area.Height), palette.Line);
@@ -107,33 +107,6 @@ internal sealed partial class ChangesView
         canvas.Fonts.Text.Draw(canvas.Dc, text, Rectangle.FromLTRB(bounds.Left + canvas.Scaled(46), bounds.Top, bounds.Right - canvas.Scaled(Padding), bounds.Bottom), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 
-    private void DrawTabs(Canvas canvas, Rectangle tabs)
-    {
-        var palette = canvas.Palette;
-        var text = canvas.Fonts.Text;
-        var line = canvas.Scaled(1);
-        var changes = tabs with { Width = tabs.Width / 2 };
-        var history = Rectangle.FromLTRB(changes.Right, tabs.Top, tabs.Right, tabs.Bottom);
-        const string Changes = "Changes";
-        var count = _status is { Files.Count: > 0 } status ? $"{status.Files.Count}" : null;
-        var countWidth = count == null ? 0 : canvas.Fonts.Count.Measure(count) + canvas.Scaled(Padding);
-        var gap = count == null ? 0 : canvas.Scaled(5);
-        var left = changes.X + ((changes.Width - text.Measure(Changes) - gap - countWidth) / 2);
-        text.Draw(canvas.Dc, Changes, changes with { X = left }, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
-        if (count != null)
-        {
-            var badge = new Rectangle(left + text.Measure(Changes) + gap, changes.Y + ((changes.Height - canvas.Scaled(13)) / 2), countWidth, canvas.Scaled(13));
-            canvas.RoundBox(badge, 6.5f, palette.CountBadge, palette.CountBadge);
-            canvas.Fonts.Count.Draw(canvas.Dc, count, badge, palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
-        }
-
-        // Comes with M5.
-        text.Draw(canvas.Dc, "History", history, palette.SecondaryText, DRAW_TEXT_FORMAT.DT_CENTER);
-        canvas.Fill(new Rectangle(changes.Right - line, tabs.Y, line, tabs.Height), palette.Line);
-        canvas.Fill(new Rectangle(tabs.X, tabs.Bottom - line, tabs.Width, line), palette.Line);
-        canvas.Fill(Rectangle.FromLTRB(changes.Left, changes.Bottom - canvas.Scaled(3), changes.Right - line, changes.Bottom), Palette.Accent);
-    }
-
     private void DrawListHeader(Canvas canvas, Rectangle header, bool isCovered)
     {
         var line = canvas.Scaled(1);
@@ -146,7 +119,11 @@ internal sealed partial class ChangesView
             DrawFilter(canvas, Rectangle.FromLTRB(header.Left + canvas.Scaled(6), header.Top + canvas.Scaled(6), kinds.Left - canvas.Scaled(5), header.Top + canvas.Scaled(33)), Filter, isCovered);
         }
 
-        DrawSwitch(canvas, kinds);
+        DrawSwitch(canvas, kinds, (Icons.List, "Show as a list"), (Icons.Folder, "Show as folders"), _isTree, isTree =>
+        {
+            IsTree = isTree;
+            actions.SaveIsTree(isTree);
+        });
         if (_status != null)
         {
             var (shown, all) = (_rows.Files.Count, _status.Files.Count);
@@ -162,7 +139,7 @@ internal sealed partial class ChangesView
         }
     }
 
-    private static void DrawFilter(Canvas canvas, Rectangle box, InlineEdit filter, bool isCovered)
+    public static void DrawFilter(Canvas canvas, Rectangle box, InlineEdit filter, bool isCovered)
     {
         canvas.Field(box, filter.HasFocus && !isCovered);
         _ = canvas.Area(box, filter.Focus);
@@ -183,29 +160,28 @@ internal sealed partial class ChangesView
         filter.Show(canvas, isCovered);
     }
 
-    // Between the list and the folders.
-    private void DrawSwitch(Canvas canvas, Rectangle bounds)
+    // Between two ways to show the same.
+    public static void DrawSwitch(Canvas canvas, Rectangle bounds, (PointF[][] Icon, string Tip) first, (PointF[][] Icon, string Tip) second, bool isSecond, Action<bool> choose)
     {
         var palette = canvas.Palette;
         canvas.RoundBox(bounds, 6, palette.Switch.Track, palette.Line);
         var half = bounds with { Width = bounds.Width / 2 };
-        Draw(half, Icons.List, isTree: false, "Show as a list");
-        Draw(half with { X = half.Right }, Icons.Folder, isTree: true, "Show as folders");
+        Draw(half, first, isIt: false);
+        Draw(half with { X = half.Right }, second, isIt: true);
 
-        void Draw(Rectangle part, PointF[][] icon, bool isTree, string tip)
+        void Draw(Rectangle part, (PointF[][] Icon, string Tip) kind, bool isIt)
         {
             var isOver = canvas.Area(new HotArea(part, _ =>
             {
-                IsTree = isTree;
-                actions.SaveIsTree(isTree);
+                choose(isIt);
                 return null;
-            }, Tip: tip));
-            if (isTree == _isTree)
+            }, Tip: kind.Tip));
+            if (isIt == isSecond)
             {
                 canvas.RoundBox(part, 6, palette.Switch.Chosen, palette.FieldBorder);
             }
 
-            canvas.Icon(icon, part, isTree == _isTree || isOver ? palette.Text : palette.SecondaryText, 14);
+            canvas.Icon(kind.Icon, part, isIt == isSecond || isOver ? palette.Text : palette.SecondaryText, 14);
         }
     }
 
@@ -352,7 +328,7 @@ internal sealed partial class ChangesView
 
     private Rectangle RowBounds(int row) => new(_list.X, _list.Y + Files.Top(row), _list.Width, Files.RowHeight);
 
-    private static void DrawFileHeader(Canvas canvas, ChangedFile file, Rectangle header)
+    public static void DrawFileHeader(Canvas canvas, ChangedFile file, Rectangle header)
     {
         var line = canvas.Scaled(1);
         var side = canvas.Scaled(Icons.Side);
@@ -363,7 +339,7 @@ internal sealed partial class ChangesView
         DrawPath(canvas, file, Rectangle.FromLTRB(header.Left + canvas.Scaled(Padding), header.Top, header.Right - canvas.Scaled(Padding + Icons.Side + Padding), header.Bottom), (canvas.Palette.Text, canvas.Palette.SecondaryText));
     }
 
-    private static void DrawPath(Canvas canvas, ChangedFile file, Rectangle bounds, (uint Name, uint Folder) colors)
+    public static void DrawPath(Canvas canvas, ChangedFile file, Rectangle bounds, (uint Name, uint Folder) colors)
     {
         if (file.OldPath == null)
         {
@@ -506,7 +482,7 @@ internal sealed partial class ChangesView
         }
     }
 
-    private static (PointF[][] Icon, uint Color) MarkOf(Palette palette, ChangeKind kind) => kind switch
+    public static (PointF[][] Icon, uint Color) MarkOf(Palette palette, ChangeKind kind) => kind switch
     {
         ChangeKind.New => (Icons.New, palette.New),
         ChangeKind.Deleted => (Icons.Deleted, palette.Removed),

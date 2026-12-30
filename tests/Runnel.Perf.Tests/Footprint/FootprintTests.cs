@@ -31,6 +31,11 @@ public sealed partial class FootprintTests
     // Of the selected file in the dark and in the light theme, as Windows orders the bytes.
     private static readonly uint[] Selected = [0x564D44, 0xF1EEEB];
 
+    private static readonly uint[] Accent = [0xD66603];
+    // Where the first row of either list is.
+    private const int FirstFile = 173;
+    private const int HistoryRow = 150;
+
     private static readonly string[] StatusCommand = ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"];
 
     private TempFolder _home = null!;
@@ -212,13 +217,71 @@ public sealed partial class FootprintTests
         }
     }
 
-    private async Task MeasureFramesAsync(string name, Action<nint, int> input)
+    [Test]
+    public Task ScrollHistory_EveryFrame_StaysWithinBudget() =>
+        MeasureFramesAsync("history", (window, _) => SendMessageW(window, WmMouseWheel, -120 << 16, ScreenPointIn(window, 100, 400)), OpenHistory);
+
+    // Until the first commits are on screen, beside what Git alone takes for them. The list has a line below every row.
+    [Test]
+    public async Task OpenHistory_FirstRows_AddLittleToGit()
+    {
+        const int Rounds = 9;
+        List<double> git = [], runnel = [];
+        for (var i = 0; i <= Rounds; i++)
+        {
+            git.Add(Plain(["log", "-z", "--max-count=60", "--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%D%x00%s", "HEAD"]));
+            using var app = RunnelProcess.Start(_exe, _home, _repository);
+            try
+            {
+                WaitUntil(() => ShowsFiles(app));
+                await Task.Delay(300);
+                var clock = Stopwatch.StartNew();
+                OpenHistory(app.MainWindowHandle);
+                WaitUntil(() => HasFiles(app.MainWindowHandle, HistoryRow, Accent));
+                runnel.Add(clock.Elapsed.TotalMilliseconds);
+            }
+            finally
+            {
+                app.Kill();
+                await app.WaitForExitAsync();
+            }
+        }
+
+        var (alone, shown) = (Median(git.Skip(1)), Median(runnel.Skip(1)));
+        await TestContext.Out.WriteLineAsync($"history: first rows after {shown:F0} ms, git log alone {alone:F0} ms");
+
+        Assert.That(shown - alone, Is.LessThan(2 * MaxFrame.TotalMilliseconds));
+    }
+
+    private static void OpenHistory(nint window)
+    {
+        var scale = GetDpiForWindow(window) / 96f;
+        _ = SendMessageW(window, WmLeftDown, 1, ((int)(93 * scale) << 16) | (int)(186 * scale));
+    }
+
+    private static nint ScreenPointIn(nint window, int x, int y)
+    {
+        var scale = GetDpiForWindow(window) / 96f;
+        var at = new Place((int)(x * scale), (int)(y * scale));
+        _ = ClientToScreen(window, ref at);
+        return (at.Y << 16) | (at.X & 0xFFFF);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Place(int X, int Y);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ClientToScreen(nint window, ref Place point);
+
+    private async Task MeasureFramesAsync(string name, Action<nint, int> input, Action<nint>? prepare = null)
     {
         using var app = RunnelProcess.Start(_exe, _home, _repository);
         try
         {
             WaitUntil(() => ShowsFiles(app));
             BringToFront(app.MainWindowHandle);
+            prepare?.Invoke(app.MainWindowHandle);
             await Task.Delay(SettleTime);
             var frames = Enumerable.Range(0, 400).Select(i => FrameTime(app.MainWindowHandle, i, input)).Order().ToArray();
             var slow = frames[frames.Length * 95 / 100];
@@ -314,7 +377,9 @@ public sealed partial class FootprintTests
     private static bool ShowsFiles(Process app) => IsDrawn(app) && HasFiles(app.MainWindowHandle);
 
     // The first file is selected, so the row below the toolbar, the tabs and the header is highlighted.
-    private static bool HasFiles(nint window)
+    private static bool HasFiles(nint window) => HasFiles(window, FirstFile, Selected);
+
+    private static bool HasFiles(nint window, int row, uint[] colors)
     {
         var scale = GetDpiForWindow(window) / 96f;
         var screen = GetDC(0);
@@ -324,7 +389,7 @@ public sealed partial class FootprintTests
         var previous = SelectObject(memory, bitmap);
         try
         {
-            return PrintWindow(window, memory, ClientOnlyFullContent) && Selected.Contains(GetPixel(memory, (int)(5 * scale), (int)(173 * scale)));
+            return PrintWindow(window, memory, ClientOnlyFullContent) && colors.Contains(GetPixel(memory, (int)(5 * scale), (int)(row * scale)));
         }
         finally
         {

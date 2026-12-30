@@ -36,6 +36,11 @@ internal sealed partial class MainWindow
                 return new Notice(TextFor(operation), IsWarning: true, (_conflicts.Count > 0 ? "View conflicts" : "Continue or abort", ShowConflicts));
             }
 
+            if (_changes.Panel!.IsAmending && _news == null)
+            {
+                return new Notice("Your changes will modify the *last commit*.", IsWarning: true, ("Stop amending", ToggleAmend));
+            }
+
             var left = _changes.Status?.Branch is { } branch ? _branches?.Left.FirstOrDefault(l => l.Branch == branch && !_dismissed.Contains(l.Commit)) : null;
             return _news ?? (left == null || _writingIn == _path ? null : new Notice($"You left changes on *{left.Branch}*.", Link: ("Restore", () => Restore(left)), Close: () =>
             {
@@ -103,6 +108,7 @@ internal sealed partial class MainWindow
         }
 
         (_popup as Branches.BranchPopup)?.Picker.Refresh(read.Branches);
+        ReadHistory();
         if (Stopped == null)
         {
             _ = _shownConflicts.Remove(_path!);

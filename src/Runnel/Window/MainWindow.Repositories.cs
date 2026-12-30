@@ -68,6 +68,7 @@ internal sealed partial class MainWindow
         _branches = worker == null ? null : _knownBranches.GetValueOrDefault(path);
         (_conflicts, _carried, _news) = ([], null, null);
         _resolved.Clear();
+        _history.Clear();
         _changes.Restore(worker == null ? null : _known.GetValueOrDefault(path));
         var draft = _services.Book.Find(path);
         _changes.Panel!.Load(draft?.Summary ?? string.Empty, draft?.Description ?? string.Empty);
@@ -147,6 +148,7 @@ internal sealed partial class MainWindow
                 case StatusRead read:
                     _problem = null;
                     _changes.Status = read.Status;
+                    ReadHistory();
                     Redraw();
                     break;
                 case LastCommitRead read:
@@ -155,6 +157,21 @@ internal sealed partial class MainWindow
                     break;
                 case BranchesRead read:
                     BranchesWereRead(read);
+                    break;
+                case HistoryRead read:
+                    _history.Add(read);
+                    Redraw();
+                    break;
+                case CommitRead read:
+                    _history.Show(read);
+                    Redraw();
+                    break;
+                case DiffRead { To: not null } read:
+                    if (_history.Show(read))
+                    {
+                        RedrawDiff();
+                    }
+
                     break;
                 case DiffRead read when _changes.Show(read.File, read.Diff):
                     RedrawDiff();

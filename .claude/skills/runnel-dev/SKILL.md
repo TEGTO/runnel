@@ -36,6 +36,8 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 - Branches: `BranchReader` (one process, the rest from `GitFiles`), `BranchWriter` through `MainWindow.ChangeBranches`. Conflicts are an `Outcome`, not an exception.
 - Everything that talks to a remote is in `RemoteClient` and runs through `MainWindow.StartSync`: beside commits, one per repository, can be cancelled. It must not touch files or the index; pull is a fetch followed by `git pull .`.
 - Git and SSH ask through Runnel itself (`App/Questions`): they start the exe with the question, which goes through a pipe to the window. Nothing is stored or logged.
+- The history: `HistoryReader` streams `git log` in parts; `CommitGraph` works out the lanes one commit after another; `HistoryView` is the counterpart of `ChangesView`. It is read again only when `BranchList.Fingerprint` or HEAD is another one.
+- Reads of which only the last one counts go through `Latest`: diffs, histories, the files of a commit.
 - What has stopped halfway is `MainWindow.Stopped`. While it is set, branches can't be changed, and committing opens the window with the conflicts.
 - The line below the toolbar is `MainWindow.Notice`; `Tell` shows news for 5 seconds.
 - Texts with names in bold: `RichText`, with `*` around the name.
@@ -62,7 +64,7 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 dotnet build Runnel.slnx                             # must be zero warnings
 dotnet run --project src/Runnel
 dotnet test tests/Runnel.Tests
-dotnet test tests/Runnel.Integration.Tests          # window tests want the foreground: one run at a time
+dotnet test tests/Runnel.Integration.Tests          # window tests one run at a time: activating another window resets the keys they hold down
 ./coverage.sh                                        # fails below 80%
 
 ./publish.sh --version 0.1.0                         # tests, AOT publish, footprint budgets, installer in artifacts/releases

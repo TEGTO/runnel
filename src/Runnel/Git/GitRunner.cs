@@ -62,6 +62,48 @@ internal sealed class GitRunner(GitExecutable git, Questioner? questioner = null
         return new GitOutput(exitCode, text, errorText, isCut);
     }
 
+    // Passes on what stands between NULs as soon as it arrives. Git is stopped when that returns false.
+    public async Task<GitOutput> StreamAsync(string folder, IReadOnlyList<string> arguments, Func<string, bool> next, CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
+        using var process = Start(folder, arguments, isGroup: false);
+        await using var stopping = cancel.Register(process.Stop);
+        process.Input.Close();
+        var error = Task.Run(() => ReadAsync(process.Error, int.MaxValue, Encoding.UTF8), CancellationToken.None);
+        using var reader = new StreamReader(process.Output, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, BufferBytes);
+        var (buffer, rest) = (new char[BufferBytes], new StringBuilder());
+        var isWanted = true;
+        int read;
+        while (isWanted && (read = await reader.ReadAsync(buffer, CancellationToken.None)) > 0)
+        {
+            var start = 0;
+            int end;
+            while (isWanted && (end = Array.IndexOf(buffer, '\0', start, read - start)) >= 0)
+            {
+                isWanted = next(rest.Append(buffer, start, end - start).ToString());
+                _ = rest.Clear();
+                start = end + 1;
+            }
+
+            _ = rest.Append(buffer, start, read - start);
+        }
+
+        if (!isWanted)
+        {
+            process.Stop();
+        }
+        else if (rest.Length > 0)
+        {
+            // The last one has no NUL behind it.
+            _ = next(rest.ToString());
+        }
+
+        var (errorText, _) = await error;
+        var exitCode = process.WaitForExit();
+        cancel.ThrowIfCancellationRequested();
+        return new GitOutput(exitCode, string.Empty, errorText, !isWanted);
+    }
+
     private ChildProcess Start(string folder, IReadOnlyList<string> arguments, bool isGroup)
     {
         try

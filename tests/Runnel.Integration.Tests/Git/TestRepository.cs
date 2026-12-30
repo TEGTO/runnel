@@ -22,6 +22,9 @@ internal sealed class TestRepository : IDisposable
 
     public string Git(params string[] arguments) => GitCommand.Run(Root, null, arguments);
 
+    // What `git fast-import` reads: many commits at once.
+    public void Import(string commits) => _ = GitCommand.Run(Root, input => input.Write(Encoding.UTF8.GetBytes(commits)), "fast-import", "--quiet");
+
     public void Write(string path, string content) => Write(path, Encoding.UTF8.GetBytes(content));
 
     public void Write(string path, byte[] content)
