@@ -118,6 +118,8 @@ internal sealed class BranchPopup : ListPopup
         return Picker.Key(key);
     }
 
+    public override RowList? Scrolled => Picker.List;
+
     public override void Scroll(int pixels)
     {
         Picker.Scroll(pixels);

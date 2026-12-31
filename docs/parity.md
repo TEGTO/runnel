@@ -36,6 +36,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Dragging commits | Starts after 5 px, not after a tenth of a second; the tooltip of a branch does not get in the way | A quick drag works too |
 | Pull all | Leaves repositories with local changes or commits of their own alone, and tells afterwards what it did; can be stopped | PRD FR-R8 |
 | Full screen | The title bar stays | It has the menus |
+| Middle button | Scrolls lists and diffs, not the message of a commit or lists in dialogs | Those are short; the wheel works |
 | Above the list of changes | Only a filter by name, no button with more filters | PRD FR-C3 |
 | Commit message | Co-authors are chosen from the authors in the history, or typed. A name is taken as it is, without looking for an account | PRD FR-A4, no accounts |
 | Commit message | Co-authors can be added in every repository, not only in those on GitHub | They are plain text in the message |

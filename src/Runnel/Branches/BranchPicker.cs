@@ -95,6 +95,8 @@ internal sealed class BranchPicker : IDisposable
         }
     }
 
+    public RowList List => _list;
+
     public void Scroll(int pixels) => _list.ScrollTo(_list.Y + pixels);
 
     public void DrawFilter(Canvas canvas, Rectangle field, bool hasFocus)

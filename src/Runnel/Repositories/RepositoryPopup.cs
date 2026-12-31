@@ -196,6 +196,8 @@ internal sealed class RepositoryPopup : ListPopup
         }
     }
 
+    public override RowList? Scrolled => _list;
+
     public override void Scroll(int pixels)
     {
         _list.ScrollTo(_list.Y + pixels);

@@ -15,6 +15,8 @@ internal sealed class RowList
 
     public (int First, int Last) Visible => ((int)Y / RowHeight, Math.Min(Count - 1, (int)(Y + View - 1) / RowHeight));
 
+    public bool CanScroll => Content > View;
+
     private double Content => (double)Count * RowHeight;
 
     public void Layout(int count, int rowHeight, int view)

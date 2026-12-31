@@ -611,6 +611,8 @@ internal sealed partial class DiffView
         { Scrolled = _sideways });
     }
 
+    public bool CanScrollSideways => !_options.WrapsLines && _sideways.CanScroll;
+
     public void ScrollSideways(double by)
     {
         _sideways.ScrollTo(_sideways.Y + by);

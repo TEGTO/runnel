@@ -87,6 +87,11 @@ internal sealed unsafe partial class MainWindow
 
     private nint? OnInputMessage(uint msg, WPARAM wParam, LPARAM lParam) => msg switch
     {
+        PInvoke.WM_LBUTTONDOWN or PInvoke.WM_RBUTTONDOWN or PInvoke.WM_MBUTTONDOWN when IsPanning => Done(StopGliding),
+        PInvoke.WM_MOUSEMOVE when IsPanning => Done(() => PanTo(PointIn(lParam))),
+        PInvoke.WM_MOUSELEAVE when IsPanning => 0,
+        PInvoke.WM_MBUTTONDOWN => Done(() => MiddleDown(PointIn(lParam))),
+        PInvoke.WM_MBUTTONUP => Done(MiddleUp),
         PInvoke.WM_MOUSEMOVE => Done(() => MouseMoved(PointIn(lParam))),
         PInvoke.WM_MOUSELEAVE => Done(() => MouseMoved(null)),
         PInvoke.WM_LBUTTONDOWN => Done(() => Press(PointIn(lParam))),
@@ -161,6 +166,7 @@ internal sealed unsafe partial class MainWindow
         Redraw();
         if (!isActive)
         {
+            StopGliding();
             _focusBefore = PInvoke.GetFocus();
         }
         else if (!PInvoke.IsIconic(Handle))
@@ -433,6 +439,7 @@ internal sealed unsafe partial class MainWindow
     // Also when another window took the mouse away, and then nothing is let go here.
     private void StopDragging()
     {
+        StopGliding();
         _drag = null;
         if (_isResizing)
         {
@@ -481,6 +488,11 @@ internal sealed unsafe partial class MainWindow
     private void Wheel(int delta, Point at)
     {
         HideTip();
+        if (IsPanning)
+        {
+            StopGliding();
+        }
+
         if (Keyboard.IsDown(Keyboard.Shift) && DiffArea.Contains(at))
         {
             WheelSideways(-delta);
@@ -505,8 +517,13 @@ internal sealed unsafe partial class MainWindow
             return;
         }
 
-        (_isGliding, _glidedAt) = (true, Stopwatch.GetTimestamp());
+        StartFollowing();
         GlideBy(FirstGlide);
+    }
+
+    private void StartFollowing()
+    {
+        (_isGliding, _glidedAt) = (true, Stopwatch.GetTimestamp());
         _ = Task.Run(FollowScreen);
     }
 
@@ -551,6 +568,12 @@ internal sealed unsafe partial class MainWindow
 
     private void GlideBy(double seconds)
     {
+        if (IsPanning)
+        {
+            PanBy(seconds);
+            return;
+        }
+
         (_glide, var step) = _glide.After(seconds);
         if (step != 0)
         {
@@ -566,7 +589,11 @@ internal sealed unsafe partial class MainWindow
 
     public bool IsGliding => _isGliding;
 
-    private void StopGliding() => (_glide, _isGliding) = (default, false);
+    private void StopGliding()
+    {
+        (_glide, _isGliding) = (default, false);
+        EndPanning();
+    }
 
     // Of an open list, only that is drawn again: what lies behind it takes longer.
     private void ChangeList(Action change)
@@ -599,7 +626,13 @@ internal sealed unsafe partial class MainWindow
     private bool Key(int key)
     {
         HideTip();
+        var wasPanning = IsPanning;
         StopGliding();
+        if (wasPanning && key == Keyboard.Escape)
+        {
+            return true;
+        }
+
         if (_drop != null && key == Keyboard.Escape)
         {
             _ = PInvoke.ReleaseCapture();

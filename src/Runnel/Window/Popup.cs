@@ -41,6 +41,9 @@ internal abstract class Popup : IDisposable
     {
     }
 
+    // What the middle button moves.
+    public virtual RowList? Scrolled => null;
+
     public virtual void Scroll(int pixels)
     {
     }

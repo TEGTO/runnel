@@ -305,11 +305,13 @@ internal sealed partial class HistoryView : IDisposable
             return false;
         }
 
-        var list = _listArea.Contains(at) ? Rows : _files.ListAt(at);
+        var list = ListAt(at);
         list?.ScrollTo(list.Y + pixels);
         ReadMore();
         return list == null || list == Diff.Rows;
     }
+
+    public RowList? ListAt(Point at) => _listArea.Contains(at) ? Rows : _files.ListAt(at);
 
     public void ScrollDiff(double y) => Diff.Rows.ScrollTo(y);
 

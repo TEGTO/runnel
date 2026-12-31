@@ -309,12 +309,17 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
             return panel.ScrollDescription(pixels);
         }
 
+        var list = ListAt(at);
+        list?.ScrollTo(list.Y + pixels);
+        return list == null || list == DiffRows;
+    }
+
+    public RowList? ListAt(Point at)
+    {
         var inDiff = _diffArea.Contains(at) ? Diff.Rows : null;
         var list = OpenedStash == null ? inDiff : _stashed.ListAt(at);
         list = _stashArea.Contains(at) ? _stashRows : list;
-        list = _list.Contains(at) ? Files : list;
-        list?.ScrollTo(list.Y + pixels);
-        return list == null || list == DiffRows;
+        return _list.Contains(at) ? Files : list;
     }
 
     public void ScrollDiff(double y) => DiffRows.ScrollTo(y);
