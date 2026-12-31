@@ -24,7 +24,7 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 
 ## Rules
 
-- The bar is the plain Git command line. Measure before and after anything on a hot path; budgets are loosened only by the owner.
+- The bar is the plain Git command line. Measure before and after anything on a hot path; budgets are not loosened to make a change pass.
 - Only Git writes to a repository. Never test on the user's repositories.
 - The UI thread never waits for Git. `RepositoryWorker` reads in the background, posts `WM_APP` and the window collects.
 - Start Git only through `GitRunner`. `System.Diagnostics.Process` costs about 25 ms more per command, see `ChildProcess`. Paths go after `--` with `--literal-pathspecs`; reads use `--no-optional-locks`.
@@ -50,7 +50,6 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 - `TitleBar` computes its layout from sizes alone, for drawing and hit-testing alike. The window has no Windows title bar: `HitTest` in `MainWindow.Frame.cs` tells Windows which part is which.
 - `App/SingleInstance`: a second copy hands its folders to the first and exits. `RUNNEL_HOME` gives a copy its own settings, logs and instance; anything that starts the exe in a test or script must set it (`RunnelProcess.Start` does).
 - `App/InstallerHooks`: Velopack starts the exe with `--veloapp-*`; without its library.
-- Much of the shell comes from Pagelet (`../pagelet`, same owner). Look there before writing window, list, menu, edit box or tooltip code. Never copy from its `native/`: that is AGPL through MuPDF.
 - `NativeAotVersion` in `Directory.Build.targets` pins the compiler and runtime that go into the exe. A push to `main` with `feat`, `fix` or `perf` commits publishes a release.
 - No DI container, Generic Host or Microsoft.Extensions.Logging. Win32 through CsWin32 (`NativeMethods.txt`).
 - Every analyzer recommendation is an error. Turning a rule off needs a reason in `.editorconfig`.

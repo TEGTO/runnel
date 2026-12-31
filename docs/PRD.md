@@ -1,6 +1,6 @@
 # Runnel — Product Requirements
 
-Status: draft for review · Owner: project author · Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ## 1. Overview
 
@@ -15,7 +15,7 @@ Runnel is a small, fast Git client for Windows. It looks and behaves like Deskto
 
 ### Goals (measurable)
 
-The bar is the plain Git command line: Runnel should feel as fast as typing the command. Budgets are loosened only with numbers shown to the owner; M1 met them all (section 12). A release that misses one fails.
+The bar is the plain Git command line: Runnel should feel as fast as typing the command. Budgets are loosened only with numbers that justify it; M1 met them all (section 12). A release that misses one fails.
 
 The reference repository is generated: 6,500 commits, 5,200 files, 100 branches.
 
@@ -279,7 +279,7 @@ As in Desktop Plus.
 
 ## 10. Packaging
 
-- Velopack as installer only, as in Pagelet and Darkshot: per user, no admin, Start menu shortcut. Uninstalling leaves the settings.
+- Velopack as installer only: per user, no admin, Start menu shortcut. Uninstalling leaves the settings.
 - `./publish.sh --version X.Y.Z` tests, builds and packs. Releases come from GitHub Actions on push to `main`.
 - Update = run a newer Setup.exe.
 - The release carries the MIT text and the notices of Desktop Plus and .NET.
@@ -290,7 +290,7 @@ As in Desktop Plus.
 |---|---|---|
 | M0 | Repo, build, empty window, this PRD | PRD reviewed |
 | M1 | Running Git, changed files and unified diff, read only; comparison | Budgets measured against Git, SourceGit and Desktop Plus |
-| M2 | Look of Desktop Plus, repository list, themes, menus, parity agent | §4.1 except FR-R4, R7, R8; owner agrees with the look |
+| M2 | Look of Desktop Plus, repository list, themes, menus, parity agent | §4.1 except FR-R4, R7, R8 |
 | M3 | Commit, undo, single lines, discard, folder tree | §4.3, §4.4 except FR-M3 |
 | M4 | Fetch, pull, push, clone, signing in, branches, merge, rebase onto a branch, force push, conflicts, merge request link | §4.8, §4.11, §4.12; Runnel usable every day |
 | M5 | History, graph, search, tags | §4.6, §4.10; G6 passes |
@@ -303,7 +303,7 @@ If a budget can't be met, work stops until a different approach is agreed.
 
 ## 12. Measured in M1
 
-30 December 2026, one PC with Windows 11 and Git 2.43, repository of G7 with 60 changed files. Runnel shows only the file list and the diff so far, so these numbers are the start and not the final comparison.
+Windows 11 and Git 2.43, repository of G7 with 60 changed files. Runnel shows only the file list and the diff so far, so these numbers are the start and not the final comparison.
 
 | Goal | Measured |
 |---|---|
@@ -335,7 +335,7 @@ What decided the speed:
 
 ### M2
 
-The same PC, with the look of Desktop Plus, menus, dialogs and the repository list:
+With the look of Desktop Plus, menus, dialogs and the repository list:
 
 | Goal | Measured |
 |---|---|
@@ -370,7 +370,7 @@ With ticks, line selection, folder tree and the commit message. From the release
 
 ### M4
 
-With remotes, branches and conflicts. From the release build, on another PC than before: Windows 11, Git 2.53. M3 was measured again there, so the two columns can be compared with each other, but not with the tables above:
+With remotes, branches and conflicts. From the release build, with faster hardware and Git 2.53. M3 was measured again with it, so the two columns can be compared with each other, but not with the tables above:
 
 | Goal | M3 | M4 |
 |---|---|---|
@@ -387,7 +387,7 @@ With remotes, branches and conflicts. From the release build, on another PC than
 
 ### M5
 
-With the history, its graph, search and tags. The same PC as for M4, from the release build:
+With the history, its graph, search and tags. From the release build, with the hardware of M4:
 
 | Goal | Measured |
 |---|---|

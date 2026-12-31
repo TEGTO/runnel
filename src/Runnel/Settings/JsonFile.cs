@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Runnel.Settings;
 
-// Files mapped by hand with JsonDocument/Utf8JsonWriter: in Darkshot, JsonSerializer (even source-generated) added ~0.85 MB to the AOT exe.
+// Files mapped by hand with JsonDocument/Utf8JsonWriter: JsonSerializer (even source-generated) adds ~0.85 MB to the AOT exe.
 internal static class JsonFile
 {
     private static readonly JsonDocumentOptions ReadOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };

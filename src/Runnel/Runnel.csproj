@@ -16,7 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- .NET otherwise lets garbage pile up according to the processor cache, 3 MB in Pagelet. In hex, so 1 MB. -->
+    <!-- .NET otherwise lets garbage pile up according to the processor cache, several MB in a program like this one. In hex, so 1 MB. -->
     <IlcArg Include="--runtimeopt:GCgen0size=100000" />
   </ItemGroup>
 
