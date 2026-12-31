@@ -102,11 +102,21 @@ internal sealed class HistoryReader(GitRunner git, string root)
         }
     }
 
-    // Those no remote has.
+    // What a push of the current branch sends, also what came from another branch that is on the remote. Of other branches, and of one that was never pushed, what no remote has.
     public async Task<HashSet<string>> ReadUnpushedAsync(bool isAllBranches, CancellationToken cancel)
     {
-        var output = await git.RunAsync(root, ["rev-list", isAllBranches ? "--branches" : "HEAD", "--not", "--remotes"], MaxOutput, cancel);
-        return RepositoryReader.Checked(output).Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+        var upstream = await git.RunAsync(root, ["rev-parse", "--verify", "--quiet", "@{upstream}"], MaxOutput, cancel);
+        var isPublished = upstream.ExitCode == 0;
+        var unpushed = isPublished ? await ReadAsync("HEAD", "--not", upstream.Text.Trim()) : [];
+        if (isAllBranches || !isPublished)
+        {
+            unpushed.UnionWith(await ReadAsync(isAllBranches ? "--branches" : "HEAD", "--not", "--remotes"));
+        }
+
+        return unpushed;
+
+        async Task<HashSet<string>> ReadAsync(params string[] which) =>
+            RepositoryReader.Checked(await git.RunAsync(root, ["rev-list", .. which], MaxOutput, cancel)).Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
     }
 
     // Oldest and newest are the same for a single commit. A merge is compared with the branch it was made on.

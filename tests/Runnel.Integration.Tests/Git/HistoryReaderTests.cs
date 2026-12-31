@@ -170,6 +170,37 @@ public sealed class HistoryReaderTests
         Assert.That(await _reader.ReadUnpushedAsync(isAllBranches: true, default), Is.EqualTo([_repository.Git("rev-parse", "HEAD").Trim()]));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ReadUnpushed_MainMergedIntoAPushedBranch_HasTheCommitsOfMainToo(bool isAllBranches)
+    {
+        _ = _repository.AddRemote();
+        Commit("first", "a.txt");
+        _ = _repository.Git("push", "-q", "-u", "origin", "main");
+        _ = _repository.Git("switch", "-q", "-c", "feature");
+        Commit("of the branch", "b.txt");
+        _ = _repository.Git("push", "-q", "-u", "origin", "feature");
+        _ = _repository.Git("switch", "-q", "main");
+        Commit("of main", "c.txt");
+        _ = _repository.Git("push", "-q");
+        _ = _repository.Git("switch", "-q", "feature");
+        _ = _repository.Git("merge", "-q", "--no-edit", "main");
+
+        Assert.That(await _reader.ReadUnpushedAsync(isAllBranches, default), Is.EquivalentTo([_repository.Git("rev-parse", "HEAD").Trim(), _repository.Git("rev-parse", "main").Trim()]));
+    }
+
+    [Test]
+    public async Task ReadUnpushed_BranchWithoutItsOwnOnTheRemote_LeavesOutWhatIsThere()
+    {
+        _ = _repository.AddRemote();
+        Commit("pushed", "a.txt");
+        _ = _repository.Git("push", "-q", "-u", "origin", "main");
+        _ = _repository.Git("switch", "-q", "-c", "feature");
+        Commit("not pushed", "b.txt");
+
+        Assert.That(await _reader.ReadUnpushedAsync(isAllBranches: false, default), Is.EqualTo([_repository.Git("rev-parse", "HEAD").Trim()]));
+    }
+
     private static string Names(CommitChanges changes) => string.Join(", ", changes.Files.Select(f => $"{f.Path} {f.Kind}"));
 
     private void Commit(string message, string file)
