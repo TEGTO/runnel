@@ -32,6 +32,9 @@ internal static class GitFiles
              let at = DateTimeOffset.FromUnixTimeSeconds(long.TryParse(parts[^2], CultureInfo.InvariantCulture, out var time) ? time : 0)
              select Stash.Parse(parts[1], line[(tab + 1)..], at)).OrderByDescending(s => s.At)];
 
+    // The commit of the one that was added last.
+    public static string? LastStash(string shared) => Lines(Path.Combine(shared, "logs", "refs", "stash")).FirstOrDefault()?.Split(' ')[1];
+
     // Of all stashes.
     public static int IndexOfStash(string shared, string commit) => Lines(Path.Combine(shared, "logs", "refs", "stash")).ToList().FindIndex(l => l.Split(' ') is [_, var hash, ..] && hash == commit);
 

@@ -271,10 +271,14 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
     // Conflicts are an answer and not a failure. Everything else that ends with an error is one.
     public async Task<Outcome> MayStopAsync(string[] arguments)
     {
+        var before = LastStash;
         var output = await git.RunAsync(root, arguments, MaxOutput, CancellationToken.None, report: report);
-        HasKeptChanges |= output.Error.Contains("safe in the stash", StringComparison.Ordinal);
+        // Git says it too, but in other words with every few versions.
+        HasKeptChanges |= LastStash is { } last && last != before;
         return ResultOf(output);
     }
+
+    private string? LastStash => RepositoryFiles.GitFolders(root) is var (_, shared) ? GitFiles.LastStash(shared) : null;
 
     private static bool HasConflicts(GitOutput output) => output.ExitCode != 0 && output.Text.Contains("CONFLICT (", StringComparison.Ordinal);
 
