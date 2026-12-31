@@ -115,7 +115,12 @@ internal sealed partial class MainWindow
     {
         var current = CurrentBranch!.Name;
         AskAboutForcePush("Reset", CommitsAfter(commit), "Reset", () => Run("Resetting", new Rewriting("reset", default, null!, $"Reset *{current}* to *{commit.ShortHash}*. The changes since then are not committed any more.", "Reset undone.", IsRewritten: true),
-            history => history.ResetAsync(commit.Hash, current), () => ShowTab(isHistory: false)));
+            history => history.ResetAsync(commit.Hash, current), () =>
+            {
+                ShowTab(isHistory: false);
+                // The changes that came back are of interest now.
+                _changes.OpenStash(null);
+            }));
     }
 
     private void AskToResetAndPull()

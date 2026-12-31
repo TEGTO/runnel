@@ -91,9 +91,9 @@ internal sealed partial class MainWindow
             return
             [
                 new($"Cherry-pick {commits.Count} commits…", string.Empty, CanRewrite ? () => AskToCherryPick(commits) : null),
-                new($"Revert changes in {commits.Count} commits", string.Empty, CanRewrite && IsOnBranch(commits[^1]) ? () => Revert(commits) : null),
                 new($"Squash {commits.Count} commits…", string.Empty, CanMoveCommits ? () => AskToSquash(commits, commits[^1]) : null),
                 new($"Reorder {commits.Count} commits…", string.Empty, CanMoveCommits ? () => _history.StartMoving(commits) : null),
+                new($"Revert changes in {commits.Count} commits", string.Empty, CanRewrite && IsOnBranch(commits[^1]) ? () => Revert(commits) : null),
                 null,
                 new("Copy SHAs", string.Empty, () => Shell.CopyText(Handle, string.Join("\r\n", commits.Select(c => c.Hash)))),
             ];
@@ -204,6 +204,11 @@ internal sealed partial class MainWindow
 
     private bool HistoryKey(int key)
     {
+        if (MoveBetweenStops(key))
+        {
+            return true;
+        }
+
         if (FocusedField is { } field)
         {
             switch (key)
@@ -212,7 +217,7 @@ internal sealed partial class MainWindow
                     field.Clear();
                     FocusList();
                     return true;
-                case Keyboard.Down or Keyboard.Enter or Keyboard.Tab:
+                case Keyboard.Down or Keyboard.Enter:
                     FocusList();
                     return true;
                 default:
@@ -220,12 +225,7 @@ internal sealed partial class MainWindow
             }
         }
 
-        if (key == Keyboard.Tab)
-        {
-            _history.Search!.Focus();
-            return true;
-        }
-
+        _focusedStop = -1;
         var isUsed = _history.Key(key);
         if (isUsed)
         {

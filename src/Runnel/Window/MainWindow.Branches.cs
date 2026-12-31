@@ -428,7 +428,7 @@ internal sealed partial class MainWindow
     // Done is only called when its repository is still the open one.
     private void ChangeBranches(string title, string problem, Func<BranchWriter, Task<Outcome>> work, Action<Outcome> done)
     {
-        var (outcome, hasKeptChanges) = (Outcome.Done, false);
+        var (outcome, hasKeptChanges, leftOut) = (Outcome.Done, false, (IReadOnlyList<string>)[]);
         Change(problem, async (git, root) =>
         {
             var writer = new BranchWriter(git, root, progress => Post(() =>
@@ -437,13 +437,17 @@ internal sealed partial class MainWindow
                 Redraw();
             }));
             outcome = await work(writer);
-            hasKeptChanges = writer.HasKeptChanges;
+            (hasKeptChanges, leftOut) = (writer.HasKeptChanges, writer.LeftOut);
         }, isHere =>
         {
             if (isHere)
             {
                 done(outcome);
-                if (hasKeptChanges)
+                if (leftOut.Count > 0)
+                {
+                    TellLeftOut(leftOut);
+                }
+                else if (hasKeptChanges)
                 {
                     Tell("Your changes didn't fit everywhere. A copy of them is still in the stash.", isWarning: true);
                 }

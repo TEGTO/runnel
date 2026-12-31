@@ -21,11 +21,19 @@ internal static class RichText
         foreach (var words in Lines(canvas, text, isOneLine ? int.MaxValue : bounds.Width))
         {
             var x = bounds.X + (isCentered ? Math.Max(0, (bounds.Width - WidthOf(words, space)) / 2) : 0);
+            var isCut = isOneLine && WidthOf(words, space) > bounds.Width;
             foreach (var word in words)
             {
                 x += word.HasSpace && word != words[0] ? space : 0;
+                var font = word.IsBold ? canvas.Fonts.Bold : canvas.Fonts.Text;
+                if (isCut && x + word.Width + font.Measure("…") > bounds.Right)
+                {
+                    font.Draw(canvas.Dc, $"{word.Text}…", line with { X = x, Width = Math.Max(0, bounds.Right - x) }, word.IsBold ? boldColor : color, DRAW_TEXT_FORMAT.DT_LEFT);
+                    return;
+                }
+
                 // One that is longer than the whole line ends in dots.
-                (word.IsBold ? canvas.Fonts.Bold : canvas.Fonts.Text).Draw(canvas.Dc, word.Text, line with { X = x, Width = Math.Clamp(bounds.Right - x, 0, word.Width + 1) }, word.IsBold ? boldColor : color, DRAW_TEXT_FORMAT.DT_LEFT);
+                font.Draw(canvas.Dc, word.Text, line with { X = x, Width = Math.Clamp(bounds.Right - x, 0, word.Width + 1) }, word.IsBold ? boldColor : color, DRAW_TEXT_FORMAT.DT_LEFT);
                 x += word.Width;
             }
 

@@ -134,7 +134,7 @@ public sealed class BranchWriterTests
     {
         _repository.Write("a.txt", "precious\n");
 
-        await Assert.ThatAsync(async () => await _writer.AbortAsync(new Operation(OperationKind.Stash, "main", null), new Carried(new string('a', 40), "main")), Throws.TypeOf<GitException>());
+        await Assert.ThatAsync(async () => await _writer.AbortAsync(new Operation(OperationKind.Stash, "main", null), new Carried(new string('a', 40), "main", [])), Throws.TypeOf<GitException>());
         Assert.That(Text("a.txt"), Is.EqualTo("precious\n"));
     }
 

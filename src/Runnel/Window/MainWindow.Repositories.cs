@@ -11,6 +11,9 @@ internal sealed partial class MainWindow
 {
     private const int MaxKnownStates = 50;
 
+    // By path. Operations that have stopped there, to go on with them after another repository was open.
+    private readonly Dictionary<string, (Carried? Carried, Rewriting? Pending)> _halfway = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly ChangesView _changes;
     // By path. What a repository looked like when it was last open.
     private readonly Dictionary<string, ChangesState> _known = new(StringComparer.OrdinalIgnoreCase);
@@ -46,6 +49,16 @@ internal sealed partial class MainWindow
 
         RunAfterFrame();
         SaveDraft();
+        if (!string.Equals(path, _path, StringComparison.OrdinalIgnoreCase))
+        {
+            CloseWhatBelongsHere();
+        }
+
+        if (_path != null)
+        {
+            _halfway[_path] = (_carried, _pending);
+        }
+
         if (_path != null && _changes.State is { } state)
         {
             if (_known.Count >= MaxKnownStates)
@@ -66,7 +79,9 @@ internal sealed partial class MainWindow
         _focusedStop = -1;
         // Only its branches: an operation that has stopped may be finished by now.
         _branches = worker == null ? null : _knownBranches.GetValueOrDefault(path);
-        (_conflicts, _carried, _pending, _news) = ([], null, null, null);
+        (_conflicts, _news) = ([], null);
+        (_carried, _pending) = _halfway.GetValueOrDefault(path);
+        _isCarriedSeen = _carried != null;
         _resolved.Clear();
         _history.Clear();
         _changes.Restore(worker == null ? null : _known.GetValueOrDefault(path));
@@ -84,6 +99,22 @@ internal sealed partial class MainWindow
 
         _afterFrame = () => Remember(path);
         Redraw();
+    }
+
+    // What is answered there would be done in the other repository.
+    private void CloseWhatBelongsHere()
+    {
+        _ = PInvoke.EndMenu();
+        if (_drop != null)
+        {
+            _ = PInvoke.ReleaseCapture();
+        }
+
+        // Cloning goes on, and Git may still wait for an answer.
+        if (_popup != null && _popup != _question && _popup is not Dialog { IsWaiting: true })
+        {
+            ClosePopup();
+        }
     }
 
     private void RunAfterFrame()
@@ -177,7 +208,9 @@ internal sealed partial class MainWindow
                     Redraw();
                     break;
                 case DiffRead { To: not null } read:
-                    if (_isHistory ? _history.Show(read) : _changes.Stashed.Show(read))
+                    // Also for the one that is not on screen now, because it doesn't ask again.
+                    var (isCommit, isStash) = (_history.Show(read), _changes.Stashed.Show(read));
+                    if (isCommit || isStash)
                     {
                         RedrawDiff();
                     }

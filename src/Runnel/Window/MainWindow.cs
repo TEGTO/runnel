@@ -370,7 +370,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 SyncPopup => ToolbarList.Sync,
                 _ => ToolbarList.None,
             };
-            var state = new ToolbarState(MainPath, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, open, SyncButton) { Worktree = HasWorktrees && !_isMissing ? Path.GetFileName(_path) : null };
+            var state = new ToolbarState(MainPath, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, open, SyncButton) { Worktree = HasWorktrees && !_isMissing ? Path.GetFileName(_path) : null, Rebased = Stopped is { Kind: OperationKind.Rebase } rebase ? rebase.Theirs : null };
             _branchButton = Toolbar.Draw(canvas, state, SidebarWidth(window.Width), ToolbarPlaces.Width,
                 new ToolbarActions(OpenRepositoryList, at => Choose(at, ItemsFor(_services.Book.Find(ListedPath!) ?? new Repository(ListedPath!))), OpenBranchList, at =>
                 {

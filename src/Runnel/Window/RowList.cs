@@ -1,3 +1,5 @@
+using System.Drawing;
+
 namespace Runnel.Window;
 
 // A scrolled column of rows of the same height, in pixels.
@@ -27,6 +29,9 @@ internal sealed class RowList
     public int Top(int row) => (int)(((double)row * RowHeight) - Y);
 
     public int? RowAt(int y) => y >= 0 && y < View && (int)(Y + y) / RowHeight is var row && row < Count ? row : null;
+
+    // The middle of a row in the area of the list, or null when it is not on screen.
+    public Point? PlaceOf(int row, Rectangle area) => new Point(area.X + (area.Width / 2), area.Y + Top(row) + (RowHeight / 2)) is var place && row >= 0 && area.Contains(place) ? place : null;
 
     // Scrolls no further than needed.
     public void Reveal(int row) => ScrollTo(Math.Clamp(Y, ((row + 1.0) * RowHeight) - View, Math.Max(((row + 1.0) * RowHeight) - View, (double)row * RowHeight)));

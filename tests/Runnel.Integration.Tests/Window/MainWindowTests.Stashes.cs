@@ -119,6 +119,51 @@ public sealed partial class MainWindowTests
         Assert.That((Changes.OwnStashes.Count, Changes.OpenedStash?.Branch), Is.EqualTo((0, "main")));
     }
 
+    [Test]
+    public void Switch_BranchHasAFileWithTheNameOfANewOne_KeepsTheStashAndSaysSo([Values] bool hasConflict)
+    {
+        using var repository = WithBranches();
+        _ = repository.Git("switch", "-q", "topic");
+        repository.Write("new.txt", "theirs\n");
+        repository.Commit();
+        _ = repository.Git("switch", "-q", "main");
+        repository.Write(hasConflict ? "a.txt" : "other.txt", "in progress\n");
+        repository.Write("new.txt", "mine\n");
+        OpenBranches(repository);
+
+        Shortcut('B', KeyControl);
+        ((Runnel.Branches.BranchPopup)_window.Popup!).Edit.Text = "topic";
+        SendToField(((Runnel.Branches.BranchPopup)_window.Popup).Edit, KeyEnter);
+        PumpUntil(() => _window.Popup is Dialog);
+        Press(KeyDown);
+        Press(KeyEnter);
+        if (hasConflict)
+        {
+            PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts with your changes" });
+            _window.Resolve(new Runnel.Git.Conflict("a.txt", 1, IsManual: false, 'U', 'U'), Runnel.Git.Resolution.Theirs);
+            Press(KeyEnter);
+        }
+
+        PumpUntil(() => _window.Notice is { IsWarning: true } && Changes.Status!.Branch == "topic" && _window.Popup == null);
+
+        Assert.That((_window.Notice!.Text, repository.Git("show", "stash@{0}^3:new.txt")), Is.EqualTo(("This branch has *new.txt* already. Your version of it is still in the stash.", "mine\n")));
+    }
+
+    [Test]
+    public void Open_AnotherRepositoryWithADialogOpen_ClosesIt()
+    {
+        using var repository = WithBranches();
+        using var other = WithBranches();
+        repository.Write("a.txt", "in progress\n");
+        OpenBranches(repository);
+        Shortcut('S', KeyControl, KeyShift);
+        var isOpen = _window.Popup is Dialog;
+
+        _window.OpenFolder(other.Root);
+
+        Assert.That((isOpen, _window.Popup), Is.EqualTo((true, (Popup?)null)));
+    }
+
     // The last one.
     private float StashRowAt() => (Changes.StashArea.Bottom / Scale) - 14;
 }

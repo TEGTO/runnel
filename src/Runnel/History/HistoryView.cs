@@ -95,6 +95,9 @@ internal sealed partial class HistoryView : IDisposable
 
     public bool ShowsAllBranches => IsGraph && IsAllBranches;
 
+    // On screen, for a menu that is opened with the keyboard.
+    public Point? SelectedPlace => _isInFiles ? _files.SelectedPlace : Rows.PlaceOf(_cursor, _listArea);
+
     public bool IsSearching => _request is { Search.Length: > 0 };
 
     // Without one nothing can be pushed, so nothing is marked as not pushed.

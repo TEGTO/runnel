@@ -83,6 +83,13 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Reset to a commit | Doesn't ask when there are other changes | The files are not touched, so nothing can be lost |
 | Worktrees | Can't be renamed | Not in the PRD |
 | Worktrees | One opened from the list is not added to the list of repositories | Its repository is there already |
+| Bringing changes to another branch | A new file whose name the branch has already stays in the stash, and a line says so | Nothing is mixed into a file that has no conflict marks |
+| Restore with conflicts | The stash is kept until it is discarded | Nothing can be lost |
+| Opening another repository | Closes a dialog of the one before | It could only be answered for the wrong one |
+| Changes in the way of a rewrite | Asks before Git refuses, without a list of the files | One question less in the middle |
+| Cherry-pick | One target branch at a time | One result to look at, and one Undo |
+| Squash by menu | Onto the oldest of the selected commits | Its place in the history stays |
+| Worktrees | No "Open worktree in new window" | One window |
 | Questions of Git | One dialog for each, as Git asks | Works for every host and for SSH |
 
 ## Comes later
@@ -118,6 +125,15 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Empty repository | No drawing beside the empty history |
 | Menu of a file in a commit | Another order, and no item for its page on the host |
 | Dialogs, cards | Names of branches are bold instead of in a coloured box |
+| Stashes without a name | All are called "Stashed changes", not after their files |
+| A stash with a renamed file | Shows it as a deleted and a new one |
+| Header of a stash | Smaller, with its buttons at the right |
+| Stashes made in Runnel | Desktop Plus does not list the new files in them |
+| Dragging commits | No card of the commit and no hints beside it |
+| Moving commits with the keyboard | The hint covers the title of a row |
+| Cherry-pick, squash | Dialogs are laid out differently, and there is none with the progress |
+| Squash | A commit in between that becomes empty is folded in, and its title is not in the message |
+| Conflicts | No "Open with default program" |
 
 ## Fixed
 
@@ -130,3 +146,4 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M3 | Second review: after committing with the keyboard, Undo had the focus; the menu of a folder could not open or close what is in it |
 | M4 | First review: a rebase with changes only showed the error of Git; the time of the last fetch ran under the numbers; tooltips stayed after their list was gone; Escape in the question about aborting closed the conflicts too; cloning into a folder in use threw away what was typed |
 | M5 | First review: a range of commits was lost when more were loaded, and showed the files of rewritten ones; long titles were cut; commits were marked as not pushed without a remote, but those with new tags were not; the empty history said nothing; branches of the remote had no names in the graph |
+| M6 | First review: a new file was lost after bringing changes to a branch that has one with its name; a dialog stayed open for another repository and acted on that; Abort forgot where to go back to after another repository was open; the sides of a conflict in a reorder had each other's names; a switch that had worked was called a failure; diffs in the history stayed empty; the toolbar said "Detached HEAD" while commits were reordered; menus and the line below the toolbar could not be reached with the keyboard |

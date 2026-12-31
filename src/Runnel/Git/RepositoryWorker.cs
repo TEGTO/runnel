@@ -40,6 +40,8 @@ internal sealed class RepositoryWorker : IDisposable
     private readonly ConcurrentQueue<RepositoryEvent> _finished = [];
     private readonly CancellationTokenSource _closing = new();
     private readonly Latest<DiffRequest> _diffs;
+    // Of commits. Both kinds are asked for at the same time when something has changed.
+    private readonly Latest<DiffRequest> _oldDiffs;
     private readonly Latest<HistoryRequest> _histories;
     private readonly Latest<ChangesRequest> _changes;
     private readonly Latest<string> _stashes;
@@ -48,14 +50,16 @@ internal sealed class RepositoryWorker : IDisposable
     public RepositoryWorker(GitRunner git, string root)
     {
         (_git, _root, _reader, _history) = (git, root, new RepositoryReader(git, root), new HistoryReader(git, root));
-        _diffs = new Latest<DiffRequest>(Reporting<DiffRequest>(async (r, cancel) => Finish(new DiffRead(r.File, await _reader.ReadDiffAsync(r.File, r.From, cancel, r.To), r.To))), _closing.Token);
+        var readDiff = Reporting<DiffRequest>(async (r, cancel) => Finish(new DiffRead(r.File, await _reader.ReadDiffAsync(r.File, r.From, cancel, r.To), r.To)));
+        _diffs = new Latest<DiffRequest>(readDiff, _closing.Token);
+        _oldDiffs = new Latest<DiffRequest>(readDiff, _closing.Token);
         _histories = new Latest<HistoryRequest>(Reporting<HistoryRequest>(ReadHistoryAsync), _closing.Token);
         _changes = new Latest<ChangesRequest>(Reporting<ChangesRequest>(async (r, cancel) => Finish(new CommitRead(r.Oldest, r.Newest, await _history.ReadChangesAsync(r.Oldest, r.Newest, cancel)))), _closing.Token);
         _stashes = new Latest<string>(Reporting<string>(async (commit, cancel) => Finish(new StashRead(commit, await _history.ReadStashAsync(commit, cancel)))), _closing.Token);
     }
 
     // After Dispose: ends once no Git of this repository is running any more.
-    public Task Stopped => Task.WhenAll(_statusWork, _diffs.Running, _histories.Running, _changes.Running, _stashes.Running);
+    public Task Stopped => Task.WhenAll(_statusWork, _diffs.Running, _oldDiffs.Running, _histories.Running, _changes.Running, _stashes.Running);
     private Action? _notify;
     // What the last commit was read for. Pushing it changes the second part.
     private (string? Head, string? Upstream, int Ahead) _commitOf;
@@ -97,7 +101,7 @@ internal sealed class RepositoryWorker : IDisposable
     }
 
     // Each answers with its own event, and only the last one asked for is read to the end.
-    public void ReadDiff(ChangedFile file, string? from, string? to = null) => _diffs.Ask(new DiffRequest(file, from, to));
+    public void ReadDiff(ChangedFile file, string? from, string? to = null) => (to == null ? _diffs : _oldDiffs).Ask(new DiffRequest(file, from, to));
 
     public void ReadHistory(HistoryRequest request) => _histories.Ask(request);
 

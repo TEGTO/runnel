@@ -74,6 +74,9 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     // Where the last frame had the diff.
     public Rectangle DiffArea => OpenedStash == null ? _diffArea : _stashed.DiffArea;
 
+    // On screen, for a menu that is opened with the keyboard.
+    public Point? SelectedPlace => OpenedStash == null ? Files.PlaceOf(_rows.IndexOf(_cursor), _list) : _stashed.SelectedPlace;
+
     // Of the diff on screen.
     public RowList DiffRows => (OpenedStash == null ? Diff : _stashed.Diff).Rows;
 

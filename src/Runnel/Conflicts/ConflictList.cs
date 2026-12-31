@@ -67,6 +67,9 @@ internal sealed class ConflictList(Func<ConflictState> state, ConflictActions ac
     private const int ButtonHeight = 21;
     private const int CircleSide = 22;
 
+    // For tests: what is shown.
+    public ConflictState State => state();
+
     private readonly RowList _rows = new();
     private Rectangle _menuAt;
     private int _selected;

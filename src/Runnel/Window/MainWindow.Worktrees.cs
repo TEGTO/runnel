@@ -100,12 +100,13 @@ internal sealed partial class MainWindow
         var branches = _branches!;
         var start = branch is { IsRemote: true } ? branch.RemoteName! : branch?.Name ?? string.Empty;
         var name = new TextField("Worktree name", (typed.Length > 0 ? typed : start).Trim().Replace('/', '-'));
-        var folder = new TextField("Create it in", Path.GetDirectoryName(main) ?? main, browse: () => Shell.AskForFolder(Handle, "Where should the worktree be?"));
+        var folder = new TextField("Local path", Path.GetDirectoryName(main) ?? main, browse: () => Shell.AskForFolder(Handle, "Where should the worktree be?"));
         var branchName = new TextField("Branch name", start, "The same as the worktree");
         var place = new TextLines(() => name.Value.Trim().Length == 0 ? string.Empty : $"Worktree will be created at {Target()}.");
         var about = new RichLines(() => (Wanted(), Existing()) switch
         {
             ({ Length: 0 }, _) => string.Empty,
+            _ when Problem().Length > 0 => string.Empty,
             (var wanted, null) => $"Will create the branch *{wanted}* from the current commit.",
             (_, { IsRemote: true } found) => $"Will check out remote branch *{found.Name}*.",
             (_, var found) => $"Will check out existing branch *{found.Name}*.",

@@ -22,6 +22,8 @@ internal static class Keyboard
     public const int Up = 0x26;
     public const int Right = 0x27;
     public const int Down = 0x28;
+    // The one beside the right Ctrl key.
+    public const int Menu = 0x5D;
     public const int F10 = 0x79;
     private const int F1 = 0x70;
     private const int Comma = 0xBC;

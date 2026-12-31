@@ -19,6 +19,8 @@ internal sealed partial class MainWindow
     private readonly HashSet<string> _shownConflicts = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<Conflict> _conflicts = [];
     private Carried? _carried;
+    // Its conflicts were there, so once they are gone it is over.
+    private bool _isCarriedSeen;
     private Notice? _news;
 
     // For tests: what is said below the toolbar.
@@ -105,14 +107,27 @@ internal sealed partial class MainWindow
             _ = _shownConflicts.Remove(_path!);
             // Finished somewhere else.
             _pending = _changes.Status?.Head == _pending?.Rewrite.Before ? _pending : null;
+            (_carried, _isCarriedSeen) = (_isCarriedSeen ? null : _carried, false);
         }
-        else if (_conflicts.Count > 0 && _popup == null && _shownConflicts.Add(_path!))
+        else
         {
-            ShowConflicts();
+            _isCarriedSeen = _carried != null;
+            if (_conflicts.Count > 0 && _popup == null && _shownConflicts.Add(_path!))
+            {
+                ShowConflicts();
+            }
         }
 
         Redraw();
     }
+
+    // The names of its two sides. Git calls the commit that is moved the changes of the branch, and the branch a commit without a name.
+    private Operation Named(Operation operation) => operation.Kind == OperationKind.Rebase && _pending is { Kind: OperationKind.Rebase } pending
+        ? operation with { Ours = pending.Rewrite.Branch, Theirs = $"{pending.Name} commit" }
+        : operation;
+
+    private void TellLeftOut(IReadOnlyList<string> files) =>
+        Tell($"This branch has *{Plain(files[0])}*{(files.Count == 1 ? " already. Your version of it is" : $" and {files.Count - 1} more already. Your versions of them are")} still in the stash.", isWarning: true);
 
     private void ShowConflicts()
     {
@@ -141,7 +156,7 @@ internal sealed partial class MainWindow
             (dialog.CancelText, dialog.Cancel) = ("Close", null);
         }
 
-        ConflictState State() => new(_conflicts, _resolved, operation);
+        ConflictState State() => new(_conflicts, _resolved, Named(operation));
 
         void Open(Conflict file)
         {
@@ -156,8 +171,8 @@ internal sealed partial class MainWindow
     [
         new("Show in Explorer", string.Empty, () => Shell.ShowInExplorer(Path.GetFullPath(Path.Combine(_path!, file.Path)))),
         null,
-        new(ConflictState.UseText(file.Ours, operation.Ours), string.Empty, () => Resolve(file, Resolution.Ours)),
-        new(ConflictState.UseText(file.Theirs, operation.Theirs), string.Empty, () => Resolve(file, Resolution.Theirs)),
+        new(ConflictState.UseText(file.Ours, Named(operation).Ours), string.Empty, () => Resolve(file, Resolution.Ours)),
+        new(ConflictState.UseText(file.Theirs, Named(operation).Theirs), string.Empty, () => Resolve(file, Resolution.Theirs)),
         .. file.IsManual ? [new("Use the file as it is now", string.Empty, () => Resolve(file, Resolution.AsItIs))] : Array.Empty<MenuItem?>(),
     ]);
 
@@ -182,7 +197,7 @@ internal sealed partial class MainWindow
                 finished = finished with { Rewrite = await writer.History.FinishAsync(finished.Rewrite) };
             }
 
-            if (operation.Kind == OperationKind.Stash && carried != null)
+            if (operation.Kind == OperationKind.Stash && carried is { LeftOut.Count: 0 })
             {
                 // All of it is in the folder now.
                 await writer.DropAsync(carried.Commit);
@@ -199,6 +214,14 @@ internal sealed partial class MainWindow
             {
                 _pending = null;
                 Settle(finished);
+            }
+            else if (operation.Kind == OperationKind.Stash && carried is { LeftOut.Count: > 0 })
+            {
+                TellLeftOut(carried.LeftOut);
+            }
+            else if (operation.Kind == OperationKind.Stash && carried == null)
+            {
+                Tell("The stash is still there. Discard it when you don't need it any more.");
             }
             else if (outcome != Outcome.Stopped && operation.Kind is OperationKind.Merge or OperationKind.Rebase)
             {

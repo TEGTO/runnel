@@ -20,6 +20,9 @@ internal sealed record ToolbarState(string? Path, string? Branch, bool IsDetache
 {
     // Null when there is only one.
     public string? Worktree { get; init; }
+
+    // The branch whose commits are made anew. Null when none is.
+    public string? Rebased { get; init; }
 }
 
 internal sealed record ToolbarActions(Action OpenRepositories, Action<Point> ShowMenu, Action OpenBranches, Action<Point> ShowBranchMenu, Action OpenSync, Action OpenWorktrees);
@@ -62,8 +65,11 @@ internal static class Toolbar
         if (state.Branch != null)
         {
             var isCut = canvas.Fonts.Bold.Measure(state.Branch) > branch.Width - canvas.Scaled(2 * TextLeft);
-            DrawList(canvas, branch, state.IsDetached ? Icons.Commit : Icons.Branch, state.IsDetached ? ("Detached HEAD", $"On {state.Branch}") : ("Current branch", state.Branch), state.Open == ToolbarList.Branches,
-                new HotArea(branch, Pressing(actions.OpenBranches), actions.ShowBranchMenu, Tip: isCut ? state.Branch : null));
+            var lines = state.IsDetached ? ("Detached HEAD", $"On {state.Branch}") : ("Current branch", state.Branch);
+            var tip = isCut ? state.Branch : null;
+            // Others can't be chosen before it has ended.
+            var area = state.Rebased == null ? new HotArea(branch, Pressing(actions.OpenBranches), actions.ShowBranchMenu, Tip: tip) : new HotArea(Rectangle.Empty);
+            DrawList(canvas, branch, state.IsDetached && state.Rebased == null ? Icons.Commit : Icons.Branch, state.Rebased == null ? lines : ("Rebasing branch", state.Rebased), state.Open == ToolbarList.Branches, area);
             opened = state.Open == ToolbarList.Branches ? branch : opened;
             if (state.Sync != null)
             {

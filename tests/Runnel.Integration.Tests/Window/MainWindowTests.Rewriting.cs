@@ -10,6 +10,7 @@ namespace Runnel.Integration.Tests.Window;
 
 public sealed partial class MainWindowTests
 {
+    private const nint KeyMenu = 0x5D;
     private const float FirstCommit = 28 + 50 + 29 + 38;
 
     [Test]
@@ -258,6 +259,78 @@ public sealed partial class MainWindowTests
         PumpUntil(() => _window.Notice != null);
 
         Assert.That(repository.Git("rev-parse", "HEAD"), Is.EqualTo(repository.Git("rev-parse", "origin/main")));
+    }
+
+    [Test]
+    public void CherryPick_AnotherRepositoryWasOpenInBetween_AbortStillGoesBack()
+    {
+        using var repository = WithCommits(3);
+        using var other = WithBranches();
+        _ = repository.Git("branch", "other", "HEAD~2");
+        repository.Write("f.txt", "in progress");
+        OpenHistory(repository);
+        _window.AskToCherryPick([History.Commits[0]]);
+        ((BranchField)Dialog.Fields[0]).Picker.Select("other");
+        SendToField(Dialog.Edit!, KeyEnter);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Stash changes and continue?" });
+        Press(KeyEnter);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts before Cherry-pick" });
+
+        _window.OpenFolder(other.Root);
+        PumpUntil(() => _window.NextStep != null);
+        _window.OpenFolder(repository.Root);
+        PumpUntil(() => _window.Notice != null);
+        _window.Notice!.Link!.Value.Click();
+        Dialog.Cancel!();
+        AnswerDangerous();
+        PumpUntil(() => Changes.Status!.Branch == "main" && Changes.Status.Files.Count == 1);
+
+        Assert.That((File.ReadAllText(Path.Combine(repository.Root, "f.txt")), repository.Git("stash", "list")), Is.EqualTo(("in progress", string.Empty)));
+    }
+
+    [Test]
+    public void Reorder_Conflict_NamesTheSidesAsTheyAreMeant()
+    {
+        using var repository = WithCommits(3);
+        OpenHistory(repository);
+
+        _window.MoveCommits([History.Commits[0]], 2);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts before Reorder" });
+
+        Assert.That(((Runnel.Conflicts.ConflictList)Dialog.Fields[0]).State.Operation, Is.EqualTo(new Operation(OperationKind.Rebase, "main", "reorder commit")));
+    }
+
+    [Test]
+    public void MenuKey_InTheHistory_OpensTheMenuOfTheCommit()
+    {
+        using var repository = WithOwnFiles(3);
+        OpenHistory(repository);
+
+        Press(KeyDown);
+        _ = PixelAt(Client(1, 1));
+        Post(KeyDown, KeyDown, KeyEnter);
+        Press(KeyMenu);
+        PumpUntil(() => _window.Popup is Dialog || History.Moved.Count > 0 || Changes.Status!.Files.Count > 0);
+
+        Assert.That((History.Moved.Count, History.Moved[0].Summary), Is.EqualTo((1, "c1")));
+    }
+
+    [Test]
+    public void Tab_InTheHistory_ReachesTheNotice()
+    {
+        using var repository = WithOwnFiles(3);
+        OpenHistory(repository);
+        var before = Subjects(repository);
+        _window.MoveCommits([History.Commits[0]], 2);
+        PumpUntil(() => _window.Notice != null);
+        _ = PixelAt(Client(1, 1));
+
+        Press(KeyTab);
+        SendToField(History.Search!, KeyTab);
+        Press(KeyEnter);
+        PumpUntil(() => _window.Notice?.Text == "Reorder of *1 commit* undone.");
+
+        Assert.That(Subjects(repository), Is.EqualTo(before));
     }
 
     private void DragCommit(float from, float x, float to)

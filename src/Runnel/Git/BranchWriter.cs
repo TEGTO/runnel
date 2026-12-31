@@ -14,13 +14,14 @@ internal enum Outcome
 // What a merge or rebase would do. Ahead and Behind are commits of the current branch and of the other one; Conflicts is null when they have no history in common.
 internal sealed record Preview(int Ahead, int Behind, int? Conflicts);
 
-// Changes that were taken along to another branch and didn't fit there: the stash that still has them, and where they came from.
-internal sealed record Carried(string Commit, string From);
+// Changes that were taken along to another branch and didn't fit there: the stash that still has them, where they came from, and the new files that are only in the stash.
+internal sealed record Carried(string Commit, string From, IReadOnlyList<string> LeftOut);
 
 // Everything that is done with branches. Like RepositoryWriter: only one at a time.
 internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgress> report)
 {
     private const int MaxOutput = 64 << 20;
+    private const string ExistsAlready = " already exists, no checkout";
     private static readonly string[] PullSettings = ["config", "--name-only", "--get-regexp", @"^(pull\.(rebase|ff)|branch\..*\.rebase)$"];
 
     public HistoryWriter History => new(git, root, this);
@@ -49,7 +50,7 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
         }
 
         var commit = await SwitchWithoutChangesAsync(branch, current);
-        return commit != null && await RestoreAsync(commit) == Outcome.Stopped ? new Carried(commit, current) : null;
+        return commit != null && await RestoreAsync(commit) == Outcome.Stopped ? new Carried(commit, current, LeftOut) : null;
     }
 
     // Returns the stash that has them now, if there was anything to put into one. They come back when Git can't switch.
@@ -96,6 +97,9 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
 
     // Changes that Git put aside itself didn't fit afterwards: they are conflicts now, and a copy is still in the stash.
     public bool HasKeptChanges { get; private set; }
+
+    // New files that did not come back from a stash because the branch has files with their names. The stash is kept.
+    public IReadOnlyList<string> LeftOut { get; private set; } = [];
 
     public Task RenameAsync(string name, string newName) => RunAsync(["branch", "--move", "--", name, newName]);
 
@@ -229,9 +233,18 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
     {
         var output = await git.RunAsync(root, arguments, MaxOutput, CancellationToken.None, report: report);
         HasKeptChanges |= output.Error.Contains("safe in the stash", StringComparison.Ordinal);
+        // Everything else is in the folder then.
+        LeftOut = output.Error.Contains("could not restore untracked files", StringComparison.Ordinal)
+            ? [.. output.Error.Split('\n').Select(l => l.TrimEnd()).Where(l => l.EndsWith(ExistsAlready, StringComparison.Ordinal)).Select(l => l[..^ExistsAlready.Length])]
+            : [];
         if (output.ExitCode != 0 && output.Text.Contains("CONFLICT (", StringComparison.Ordinal))
         {
             return Outcome.Stopped;
+        }
+
+        if (LeftOut.Count > 0)
+        {
+            return Outcome.Done;
         }
 
         var text = RepositoryWriter.Checked(output).Text;

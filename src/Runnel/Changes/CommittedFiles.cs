@@ -30,6 +30,8 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
 
     public ChangedFile? Selected => Changes != null && _index >= 0 && _index < Changes.Files.Count ? Changes.Files[_index] : null;
 
+    public Point? SelectedPlace => Rows.PlaceOf(_index, _list);
+
     public Rectangle DiffArea { get; private set; }
 
     // The same file stays selected, if it is among them.

@@ -302,6 +302,13 @@ internal sealed unsafe partial class MainWindow
             return false;
         }
 
+        if (IsShowingRepository && (key == Keyboard.Menu || (key == Keyboard.F10 && Keyboard.IsDown(Keyboard.Shift))))
+        {
+            var place = _isHistory ? _history.SelectedPlace : _changes.SelectedPlace;
+            HotAt(place)?.Menu?.Invoke(place!.Value);
+            return true;
+        }
+
         var rows = _isHistory ? _history.Diff.Rows : _changes.DiffRows;
         switch (key)
         {
@@ -347,14 +354,13 @@ internal sealed unsafe partial class MainWindow
         {
             _ = PInvoke.SetFocus(Handle);
             _changes.LoseFocus();
+            _history.LoseFocus();
             Redraw();
         }
     }
 
-    // Between the list, the filter and the commit message, and in the list.
-    private bool MoveInChanges(int key)
+    private bool MoveBetweenStops(int key)
     {
-        var field = FocusedField;
         if (key == Keyboard.Tab)
         {
             MoveOn(Keyboard.IsDown(Keyboard.Shift));
@@ -370,6 +376,18 @@ internal sealed unsafe partial class MainWindow
             return true;
         }
 
+        return false;
+    }
+
+    // Between the list, the filter and the commit message, and in the list.
+    private bool MoveInChanges(int key)
+    {
+        if (MoveBetweenStops(key))
+        {
+            return true;
+        }
+
+        var field = FocusedField;
         if (field == null)
         {
             _focusedStop = -1;

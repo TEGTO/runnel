@@ -153,7 +153,7 @@ internal sealed class WorktreePopup : Popup
         var icon = new Rectangle(row.X + canvas.Scaled(Padding), row.Y, canvas.Scaled(Icons.Side), row.Height);
         var other = worktree.IsMissing ? Icons.Warning : Icons.Worktree;
         canvas.Icon(worktree.IsAt(_current) ? Icons.Tick : other, icon, palette.Text);
-        var where = worktree.IsMissing ? "Missing" : worktree.Branch ?? worktree.Head?[..Math.Min(7, worktree.Head.Length)] ?? string.Empty;
+        var where = worktree.IsMissing ? "(missing)" : worktree.Branch ?? worktree.Head?[..Math.Min(7, worktree.Head.Length)] ?? string.Empty;
         var right = row.Right - canvas.Scaled(Padding);
         var whereLeft = right - Math.Min(canvas.Fonts.Small.Measure(where) + 1, row.Width / 2);
         canvas.Fonts.Small.Draw(canvas.Dc, where, Rectangle.FromLTRB(whereLeft, row.Top, right, row.Bottom), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
