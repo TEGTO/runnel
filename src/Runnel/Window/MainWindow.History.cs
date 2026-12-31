@@ -56,9 +56,10 @@ internal sealed partial class MainWindow
         {
             _isHistory = isHistory;
             _focusedStop = -1;
+            // Before the fields: Windows takes a moment to hide them, and Git can start in the meantime.
+            ReadHistory();
             _changes.HideFields();
             _history.Search!.Hide();
-            ReadHistory();
         }
 
         FocusList();

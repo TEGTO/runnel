@@ -420,7 +420,7 @@ With stashes, worktrees and rewriting. From the release build, on slower hardwar
 |---|---|---|
 | G1 | 76 ms | |
 | G2 | 150 ms; `git status` alone 65 ms | |
-| G3 | First commits 113 ms after the click; `git log` alone 58 ms. **Over the budget** | 98 to 113 ms; `git log` alone 52 to 61 ms. Over it too |
+| G3 | First commits 57 to 62 ms after the click, `git log` alone 52 to 56 ms | 66 to 71 ms |
 | G4 | 24 ms for 95% of the switches | |
 | G5 | 13 ms for 95% of frames while selecting files | |
 | G6 | 13 ms for the history, 5 to 9 ms for the diff | 5 to 7 ms for the diff |
@@ -428,7 +428,8 @@ With stashes, worktrees and rewriting. From the release build, on slower hardwar
 | G8 | 0 ms in 10 s | |
 | G9 | 3.7 MB | 3.5 MB |
 
-- Opening the history became up to 10 ms slower than in M5. What for is not known yet.
+- The history shows its first rows about 5 ms earlier than in M5: `git log` starts before the Git that finds out what is not pushed.
+- The test for G3 looked for the rows with `PrintWindow`, which waits for the screen and rounded every time up. It reads what is painted now; M5 was measured again with it.
 
 ## 13. Open questions
 

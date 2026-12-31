@@ -244,7 +244,7 @@ public sealed partial class FootprintTests
                 await Task.Delay(300);
                 var clock = Stopwatch.StartNew();
                 OpenHistory(app.MainWindowHandle);
-                WaitUntil(() => HasFiles(app.MainWindowHandle, HistoryRow, Accent));
+                WaitUntil(() => Accent.Contains(PixelOf(app.MainWindowHandle, HistoryRow)));
                 runnel.Add(clock.Elapsed.TotalMilliseconds);
             }
             finally
@@ -388,6 +388,21 @@ public sealed partial class FootprintTests
     private static bool ShowsFiles(Process app) => IsDrawn(app) && HasFiles(app.MainWindowHandle);
 
     // The first file is selected, so the row below the toolbar, the tabs and the header is highlighted.
+    // What the window has painted. PrintWindow waits for the screen, which rounds every time up to one of its next frames.
+    private static uint PixelOf(nint window, int row)
+    {
+        var scale = GetDpiForWindow(window) / 96f;
+        var dc = GetDC(window);
+        try
+        {
+            return GetPixel(dc, (int)(5 * scale), (int)(row * scale));
+        }
+        finally
+        {
+            _ = ReleaseDC(window, dc);
+        }
+    }
+
     private static bool HasFiles(nint window) => HasFiles(window, FirstFile, Selected);
 
     private static bool HasFiles(nint window, int row, uint[] colors)

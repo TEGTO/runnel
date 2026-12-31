@@ -130,8 +130,10 @@ internal sealed class RepositoryWorker : IDisposable
 
     private async Task ReadHistoryAsync(HistoryRequest request, CancellationToken cancel)
     {
+        // First: these are waited for, and starting the other Git takes a while.
+        var reading = _history.ReadAsync(request, part => Finish(new HistoryRead(request, part)), cancel);
         var unpushed = _history.ReadUnpushedAsync(request.IsAllBranches, cancel);
-        var isEnd = await _history.ReadAsync(request, part => Finish(new HistoryRead(request, part)), cancel);
+        var isEnd = await reading;
         Finish(new HistoryRead(request, [], IsLast: true, HasMore: !isEnd, await unpushed));
     }
 
