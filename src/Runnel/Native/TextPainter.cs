@@ -1,5 +1,4 @@
 using System.Drawing;
-using System.Globalization;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -99,17 +98,25 @@ internal sealed unsafe class TextPainter : IDisposable
             }
         }
 
-        Output(dc, new ReadOnlySpan<char>(letters, count), bounds.Left, bounds, color);
+        var previous = Select(dc);
+        Put(dc, new ReadOnlySpan<char>(letters, count), new Point(bounds.Left, bounds.Top + ((bounds.Height - LineHeight) / 2)), bounds, color);
+        Unselect(dc, previous);
     }
 
-    // At the right edge, as fast as DrawCode.
-    public void DrawNumber(HDC dc, int number, Rectangle bounds, uint color)
+    // For many pieces in this font, one after another. Returns the one that was there before.
+    public HGDIOBJ Select(HDC dc) => Prepare(dc, 0);
+
+    public static void Unselect(HDC dc, HGDIOBJ before) => PInvoke.SelectObject(dc, before);
+
+    // Between the two. At is the top left corner.
+    public static void Put(HDC dc, ReadOnlySpan<char> text, Point at, Rectangle clip, uint color)
     {
-        Span<char> digits = stackalloc char[11];
-        _ = number.TryFormat(digits, out var count, provider: CultureInfo.InvariantCulture);
-        var previous = PInvoke.SetTextAlign(dc, TEXT_ALIGN_OPTIONS.TA_RIGHT);
-        Output(dc, digits[..count], bounds.Right, bounds, color);
-        _ = PInvoke.SetTextAlign(dc, (TEXT_ALIGN_OPTIONS)previous);
+        _ = PInvoke.SetTextColor(dc, ColorRef(color));
+        var box = new RECT(clip.Left, clip.Top, clip.Right, clip.Bottom);
+        fixed (char* letters = text)
+        {
+            _ = PInvoke.ExtTextOut(dc, at.X, at.Y, ETO_OPTIONS.ETO_CLIPPED, &box, letters, (uint)text.Length, null);
+        }
     }
 
     public static COLORREF ColorRef(uint argb) => new(((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF));
@@ -127,18 +134,6 @@ internal sealed unsafe class TextPainter : IDisposable
         fixed (char* start = text)
         {
             _ = PInvoke.DrawText(dc, start, text.Length, &box, format);
-        }
-
-        _ = PInvoke.SelectObject(dc, previous);
-    }
-
-    private void Output(HDC dc, ReadOnlySpan<char> text, int x, Rectangle bounds, uint color)
-    {
-        var previous = Prepare(dc, color);
-        var box = new RECT(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
-        fixed (char* letters = text)
-        {
-            _ = PInvoke.ExtTextOut(dc, x, bounds.Top + ((bounds.Height - LineHeight) / 2), ETO_OPTIONS.ETO_CLIPPED, &box, letters, (uint)text.Length, null);
         }
 
         _ = PInvoke.SelectObject(dc, previous);

@@ -1,3 +1,4 @@
+using Runnel.Diff;
 using Runnel.Settings;
 using Runnel.Tests.Shared;
 
@@ -21,7 +22,7 @@ public sealed class SettingsStoreTests
     [Test]
     public void Save_ChangedSettings_LoadReturnsThem()
     {
-        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, IsTree = true, Pictures = PictureSource.Host, Editor = "Zed", Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
+        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, IsTree = true, Pictures = PictureSource.Host, Editor = "Zed", Diff = new DiffOptions { IsSplit = true, HidesWhitespace = true, WrapsLines = false }, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
 
         SettingsStore.Save(_path, settings);
 

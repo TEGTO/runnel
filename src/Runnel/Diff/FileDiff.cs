@@ -23,6 +23,15 @@ internal sealed record FileDiff(string Text, IReadOnlyList<DiffLine> Lines, stri
 
     public bool IsBinary { get; init; }
 
+    // Not a file, but a commit of another repository.
+    public bool IsSubmodule { get; init; }
+
+    // Can be shown, but only when asked for, because it takes long.
+    public bool IsHeldBack { get; init; }
+
+    // Of what is kept outside of the repository.
+    public (long? Old, long? New) Sizes { get; init; }
+
     // Set when Git will write the file with other line endings than it has now, such as ("LF", "CRLF").
     public (string From, string To)? LineEnds { get; init; }
 

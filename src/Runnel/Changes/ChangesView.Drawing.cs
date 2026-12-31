@@ -84,7 +84,7 @@ internal sealed partial class ChangesView
     private void DrawFile(Canvas canvas, ChangedFile file, Rectangle area)
     {
         var header = area with { Height = canvas.Scaled(HeaderHeight) };
-        DrawFileHeader(canvas, file, header);
+        DrawFileHeader(canvas, file, header, Diff);
         var top = header.Bottom;
         _hasNotice = Diff.Diff?.LineEnds != null;
         if (Diff.Diff?.LineEnds is { } ends)
@@ -95,18 +95,9 @@ internal sealed partial class ChangesView
         }
 
         _diffArea = Rectangle.FromLTRB(area.Left, top, area.Right, area.Bottom);
+        Diff.Explore = file.Kind == ChangeKind.Deleted ? null : () => actions.ShowInExplorer(file);
         Diff.Draw(canvas, DiffArea);
-        if (Diff.Diff is { IsBinary: true } && file.Kind != ChangeKind.Deleted)
-        {
-            const string Link = "Show in Explorer";
-            var width = canvas.Fonts.Text.Measure(Link) + 1;
-            canvas.Link(new Rectangle(DiffArea.X + ((DiffArea.Width - width) / 2), DiffArea.Y + (DiffArea.Height / 2) + canvas.Scaled(24), width, canvas.Scaled(18)), Link, () => actions.ShowInExplorer(file));
-            return;
-        }
-
-        // Also without a diff: it may arrive later, and then only the diff is drawn.
-        _ = canvas.Area(Diff.Area(DiffArea, ChooseLines, actions.ShowLinesMenu));
-        canvas.ScrollTrack(Diff.Rows, DiffArea, actions.RedrawDiff);
+        Diff.AddAreas(canvas, DiffArea, ChooseLines, actions.ShowLinesMenu);
     }
 
     private static void DrawNotice(Canvas canvas, Rectangle bounds, string text)
@@ -340,7 +331,7 @@ internal sealed partial class ChangesView
 
     private Rectangle RowBounds(int row) => new(_list.X, _list.Y + Files.Top(row), _list.Width, Files.RowHeight);
 
-    public static void DrawFileHeader(Canvas canvas, ChangedFile file, Rectangle header)
+    public static void DrawFileHeader(Canvas canvas, ChangedFile file, Rectangle header, DiffView diff)
     {
         var line = canvas.Scaled(1);
         var side = canvas.Scaled(Icons.Side);
@@ -348,7 +339,8 @@ internal sealed partial class ChangesView
         canvas.Fill(new Rectangle(header.X, header.Bottom - line, header.Width, line), canvas.Palette.Line);
         var (icon, color) = MarkOf(canvas.Palette, file.Kind);
         canvas.Icon(icon, new Rectangle(header.Right - canvas.Scaled(Padding) - side, header.Y, side, header.Height), color);
-        DrawPath(canvas, file, Rectangle.FromLTRB(header.Left + canvas.Scaled(Padding), header.Top, header.Right - canvas.Scaled(Padding + Icons.Side + Padding), header.Bottom), (canvas.Palette.Text, canvas.Palette.SecondaryText));
+        var right = diff.DrawTools(canvas, header, header.Right - canvas.Scaled(Padding + Icons.Side + 5), file.Kind is ChangeKind.Modified or ChangeKind.Renamed) - canvas.Scaled(Padding);
+        DrawPath(canvas, file, Rectangle.FromLTRB(header.Left + canvas.Scaled(Padding), header.Top, right, header.Bottom), (canvas.Palette.Text, canvas.Palette.SecondaryText));
     }
 
     public static void DrawPath(Canvas canvas, ChangedFile file, Rectangle bounds, (uint Name, uint Folder) colors)

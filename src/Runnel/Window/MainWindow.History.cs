@@ -25,7 +25,7 @@ internal sealed partial class MainWindow
         ReadChanges = (oldest, newest) => _worker?.ReadChanges(oldest, newest),
         ReadDiff = ReadDiff,
         Redraw = Redraw,
-        RedrawDiff = RedrawDiff,
+        Diff = CreateDiffActions(),
         ChooseTab = ShowTab,
         ShowMenu = at => Choose(at, ItemsFor(_history.Selected)),
         ShowFileMenu = (file, at) => Choose(at, ItemsFor(file)),
@@ -39,10 +39,10 @@ internal sealed partial class MainWindow
         SaveMode = (isGraph, isAll) => SaveSettings(_settings with { IsGraph = isGraph, ShowsAllBranches = isAll }),
     });
 
-    private void ReadDiff(ChangedFile file, CommitChanges changes)
+    private void ReadDiff(ChangedFile file, CommitChanges changes, bool isForced)
     {
         var (from, to) = changes.SidesOf(file);
-        _worker?.ReadDiff(file, from, to);
+        _worker?.ReadDiff(file, from, to, _settings.Diff.HidesWhitespace, isForced);
     }
 
     private void ShowTab(bool isHistory)

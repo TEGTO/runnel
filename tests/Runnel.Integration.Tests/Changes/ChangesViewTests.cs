@@ -54,6 +54,8 @@ public sealed class ChangesViewTests
     {
         using var changed = Empty();
         using var complete = Empty();
+        // A changed file has a button above that goes away with the lines, and then the whole window is drawn anyway.
+        _view.Status = _view.Status! with { Files = [new ChangedFile("a.txt", ChangeKind.New)] };
         _view.Draw(On(changed), Area, 250);
 
         _view.Diff.Diff = FileDiff.Only("This binary file has changed.");

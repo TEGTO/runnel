@@ -196,6 +196,23 @@ public sealed partial class FootprintTests
     public Task ScrollDiff_EveryFrame_StaysWithinBudget() =>
         MeasureFramesAsync("scroll", (window, i) => SendMessageW(window, WmMouseWheel, (i < 200 ? -120 : 120) << 16, 0));
 
+    // The most there is to draw: both versions, with colours, and words that have changed in every other line.
+    [Test]
+    public async Task ScrollCode_BesideEachOther_StaysWithinBudget()
+    {
+        using var folder = new TempFolder();
+        _ = _home.Write("settings.json", "{ \"Pictures\": \"None\", \"IsSplit\": true }"u8.ToArray());
+        _ = GitCommand.Run(folder.Path, null, "init", "--quiet");
+        await File.WriteAllTextAsync(Path.Combine(folder.Path, "Code.cs"), Code("count"));
+        _ = GitCommand.Run(folder.Path, null, "add", ".");
+        _ = GitCommand.Run(folder.Path, null, "-c", "user.name=Test", "-c", "user.email=nobody@example.com", "commit", "--quiet", "-m", "first");
+        await File.WriteAllTextAsync(Path.Combine(folder.Path, "Code.cs"), Code("total"));
+
+        await MeasureFramesAsync("code", (window, i) => SendMessageW(window, WmMouseWheel, (i < 200 ? -120 : 120) << 16, 0), repository: folder.Path);
+
+        static string Code(string name) => string.Concat(Enumerable.Range(0, 2000).Select(i => $"    public static string Line{i}(int {name}) => {name} > {i} ? \"text {i}\" : string.Empty; // note {i}\n    private readonly int _field{i} = 0x{i:X};\n"));
+    }
+
     // From choosing it in the list until its files are drawn again.
     [Test]
     public async Task SwitchRepository_SeenBefore_ShowsWhatIsKnownWithinBudget()
@@ -304,9 +321,9 @@ public sealed partial class FootprintTests
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ClientToScreen(nint window, ref Place point);
 
-    private async Task MeasureFramesAsync(string name, Action<nint, int> input, Action<nint>? prepare = null)
+    private async Task MeasureFramesAsync(string name, Action<nint, int> input, Action<nint>? prepare = null, string? repository = null)
     {
-        using var app = RunnelProcess.Start(_exe, _home, _repository);
+        using var app = RunnelProcess.Start(_exe, _home, repository ?? _repository);
         try
         {
             WaitUntil(() => ShowsFiles(app));

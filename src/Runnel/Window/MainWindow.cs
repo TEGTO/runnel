@@ -62,9 +62,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _host = new PopupHost(Handle, Redraw, ClosePopup);
         _changes = new ChangesView(new ChangesActions
         {
-            ReadDiff = (file, head) => _worker?.ReadDiff(file, head),
+            ReadDiff = (file, head, isForced) => _worker?.ReadDiff(file, head, null, _settings.Diff.HidesWhitespace, isForced),
+            Diff = CreateDiffActions(),
             Redraw = Redraw,
-            RedrawDiff = RedrawDiff,
             Commit = () => Commit(),
             Undo = Undo,
             Discard = () => AskToDiscard(_changes!.SelectedFiles),
@@ -145,6 +145,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_PAINT => Done(Paint),
         PInvoke.WM_ERASEBKGND => 1, // Paint covers everything; erasing first would flicker
         PInvoke.WM_SIZE => Done(Redraw),
+        PInvoke.WM_TIMER when wParam.Value == DragTimer => Done(DragOn),
         PInvoke.WM_TIMER => Done(wParam.Value == NoticeTimer ? Forget : ShowTip),
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
@@ -237,7 +238,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private void RedrawDiff()
     {
         _isDiffMoved = true;
-        var area = _isHistory ? _history.DiffArea : _changes.DiffArea;
+        var area = DiffArea;
         var box = new RECT(area.Left, area.Top, area.Right, area.Bottom);
         _ = PInvoke.InvalidateRect(Handle, &box, false);
     }

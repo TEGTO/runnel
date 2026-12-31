@@ -1,3 +1,4 @@
+using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Imaging;
@@ -11,8 +12,21 @@ internal static unsafe class PictureDecoder
     // A small file can say that it is huge.
     private const uint MaxSide = 4096;
 
+    private const int MaxFrames = 32;
+
+    public static bool CanRead(string path) => Path.GetExtension(path).ToUpperInvariant() is ".PNG" or ".JPG" or ".JPEG" or ".GIF" or ".BMP" or ".ICO";
+
     // In that size, with the colours multiplied by how solid they are. Null when it is no picture.
-    public static uint[]? Decode(byte[] file, int side)
+    public static uint[]? Decode(byte[] file, int side) => Decode(file, size => size.Width > MaxSide || size.Height > MaxSide ? null : new Size(side, side))?.Pixels;
+
+    // Not wider or higher than that.
+    public static Picture? DecodeWhole(byte[] file, int maxSide) => Decode(file, size =>
+    {
+        var share = Math.Min(1, (double)maxSide / Math.Max(size.Width, size.Height));
+        return new Size(Math.Max(1, (int)(size.Width * share)), Math.Max(1, (int)(size.Height * share)));
+    });
+
+    private static Picture? Decode(byte[] file, Func<Size, Size?> sizeFor)
     {
         var started = PInvoke.CoInitializeEx(null, COINIT.COINIT_MULTITHREADED);
         IWICImagingFactory* factory = null;
@@ -31,10 +45,8 @@ internal static unsafe class PictureDecoder
                 factory->CreateStream(&stream);
                 stream->InitializeFromMemory(bytes, (uint)file.Length);
                 decoder = factory->CreateDecoderFromStream((IStream*)stream, null, WICDecodeOptions.WICDecodeMetadataCacheOnDemand);
-                decoder->GetFrame(0, &frame);
-                uint width, height;
-                frame->GetSize(&width, &height);
-                if (width > MaxSide || height > MaxSide)
+                frame = LargestFrame(decoder, out var whole);
+                if (sizeFor(whole) is not { } size)
                 {
                     return null;
                 }
@@ -43,14 +55,14 @@ internal static unsafe class PictureDecoder
                 factory->CreateFormatConverter(&converter);
                 converter->Initialize((IWICBitmapSource*)frame, &format, WICBitmapDitherType.WICBitmapDitherTypeNone, null, 0, WICBitmapPaletteType.WICBitmapPaletteTypeCustom);
                 factory->CreateBitmapScaler(&scaler);
-                scaler->Initialize((IWICBitmapSource*)converter, (uint)side, (uint)side, WICBitmapInterpolationMode.WICBitmapInterpolationModeFant);
-                var pixels = new uint[side * side];
+                scaler->Initialize((IWICBitmapSource*)converter, (uint)size.Width, (uint)size.Height, WICBitmapInterpolationMode.WICBitmapInterpolationModeFant);
+                var pixels = new uint[size.Width * size.Height];
                 fixed (uint* start = pixels)
                 {
-                    scaler->CopyPixels(null, (uint)side * sizeof(uint), (uint)pixels.Length * sizeof(uint), (byte*)start);
+                    scaler->CopyPixels(null, (uint)size.Width * sizeof(uint), (uint)pixels.Length * sizeof(uint), (byte*)start);
                 }
 
-                return pixels;
+                return new Picture(whole, size, pixels);
             }
         }
         // Whatever Windows has said about it.
@@ -71,6 +83,34 @@ internal static unsafe class PictureDecoder
                 PInvoke.CoUninitialize();
             }
         }
+    }
+
+    // An icon has the same picture in several sizes.
+    private static IWICBitmapFrameDecode* LargestFrame(IWICBitmapDecoder* decoder, out Size size)
+    {
+        uint count;
+        decoder->GetFrameCount(&count);
+        IWICBitmapFrameDecode* largest = null;
+        size = default;
+        for (var i = 0u; i < Math.Min(count, MaxFrames); i++)
+        {
+            IWICBitmapFrameDecode* frame;
+            decoder->GetFrame(i, &frame);
+            uint width, height;
+            frame->GetSize(&width, &height);
+            if (largest == null || width > size.Width)
+            {
+                Release((IUnknown*)largest);
+                largest = frame;
+                size = new Size((int)width, (int)height);
+            }
+            else
+            {
+                Release((IUnknown*)frame);
+            }
+        }
+
+        return largest;
     }
 
     private static void Release(IUnknown* used)

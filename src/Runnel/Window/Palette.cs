@@ -1,13 +1,16 @@
 using Microsoft.Win32;
 using Runnel.Settings;
+using Runnel.Syntax;
 
 namespace Runnel.Window;
 
-// Behind the text of a diff line, and behind its line numbers. Edge is around the numbers.
-internal readonly record struct LineColors(uint Background, uint Gutter, uint Edge, uint Hover = 0);
+// Behind the text of a diff line, and behind its line numbers. Edge is around the numbers. Inner is behind the words that have changed. Without a colour of its own, the text has the usual one.
+internal readonly record struct LineColors(uint Background, uint Gutter, uint Edge, uint Hover = 0, uint Inner = 0, uint InnerText = 0, uint Text = 0);
 
 // The numbers of a line that will be committed.
 internal readonly record struct ChosenColors(uint Gutter, uint Hover, uint Edge, uint Text);
+
+internal readonly record struct CodePalette(uint Comment, uint String, uint Keyword, uint Atom, uint Name, uint Tag, uint Heading, uint Link);
 
 internal readonly record struct ButtonColors(uint Background, uint Hover, uint Border, uint HoverBorder, uint Text);
 
@@ -125,6 +128,16 @@ internal sealed record Palette
 
     public uint BlockText { get; init; }
 
+    // Beside a line that the other version doesn't have.
+    public (uint Background, uint Gutter) EmptySide { get; init; }
+
+    public uint SelectedText { get; init; }
+
+    // Behind what was searched for.
+    public uint Match { get; init; }
+
+    public CodePalette Code { get; init; }
+
     public ButtonColors Primary { get; } = new(Accent, AccentHover, Accent, Accent, White);
 
     public ButtonColors Secondary { get; init; }
@@ -168,8 +181,8 @@ internal sealed record Palette
         OnlyHere = 0xFFF9C513,
         ToolbarBadge = 0xFF444D56,
         Unchanged = new(0xFF24292E, 0xFF1D2125, 0xFF2F363D),
-        Added = new(0xFF113A1B, 0xFF0B2611, 0xFF123E1C, 0xFF144620),
-        Deleted = new(0xFF450C0F, 0xFF2F090A, 0xFF5B1014, 0xFF9E1C23),
+        Added = new(0xFF113A1B, 0xFF0B2611, 0xFF123E1C, 0xFF144620, 0xFF22863A, 0xFFF6F8FA),
+        Deleted = new(0xFF450C0F, 0xFF2F090A, 0xFF5B1014, 0xFF9E1C23, 0xFFB31D28, 0xFFFFDCE0, 0xFFFFDCE0),
         Block = new(0xFF1D2125, 0xFF171A1D, 0xFF2B3137),
         Chosen = new(0xFF044289, 0xFF0366D6, 0xFF005CC5, 0xFFF6F8FA),
         EmptyHandle = 0xFF444D56,
@@ -177,6 +190,10 @@ internal sealed record Palette
         Notice = (0xFF443D22, 0xFF5C4F1C, 0xFFDBAB09),
         Tip = (0xFF05264C, 0xFF044289),
         BlockText = 0xFF959DA5,
+        EmptySide = (0xFF22262B, 0xFF1D2125),
+        SelectedText = 0xFF1F5FA8,
+        Match = 0xFF7C7E1C,
+        Code = new(0xFF959DA5, 0xFFFFAB70, 0xFFF97583, 0xFF79B8FF, 0xFFB392F0, 0xFF34D058, 0xFFF97583, 0xFF79B8FF),
         Secondary = new(0xFF2F363D, 0xFF2F363D, 0xFF717B85, 0xFFD1D5DA, 0xFFF6F8FA),
         Destructive = new(0xFF43262B, 0xFFB31D28, 0xFF86181D, 0xFF86181D, 0xFFF6F8FA),
     };
@@ -217,8 +234,8 @@ internal sealed record Palette
         OnlyHere = 0xFF735C0F,
         ToolbarBadge = 0xFF586069,
         Unchanged = new(White, White, 0xFFE1E4E8),
-        Added = new(0xFFE6FFED, 0xFFCDFFD8, 0xFF85E89D, 0xFF85E89D),
-        Deleted = new(0xFFFFEEF0, 0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7),
+        Added = new(0xFFE6FFED, 0xFFCDFFD8, 0xFF85E89D, 0xFF85E89D, 0xFFACF2BD, 0xFF24292E),
+        Deleted = new(0xFFFFEEF0, 0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7, 0xFFFDB8C0, 0xFF24292E),
         Block = new(0xFFF1F8FF, 0xFFDBEDFF, 0xFFDBEDFF),
         Chosen = new(0xFF2188FF, 0xFF79B8FF, 0xFF005CC5, White),
         EmptyHandle = 0xFFD1D5DA,
@@ -226,8 +243,26 @@ internal sealed record Palette
         Notice = (0xFFFFFBDD, 0xFFF1DD9D, 0xFFAA8507),
         Tip = (0xFFF1F8FF, 0xFFC8E1FF),
         BlockText = 0xFF586069,
+        EmptySide = (0xFFFAFBFC, 0xFFFAFBFC),
+        SelectedText = 0xFF9CC9FF,
+        Match = 0xFFFFFF99,
+        Code = new(0xFF6A737D, 0xFF032F62, 0xFFD73A49, 0xFF005CC5, 0xFF6F42C1, 0xFF22863A, 0xFF0000FF, 0xFF032F62),
         Secondary = new(0xFFF6F8FA, White, 0xFF879099, 0xFF879099, 0xFF24292E),
         Destructive = new(0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7, 0xFFF97583, 0xFF9E1C23),
+    };
+
+    // Null for what looks like the rest of the text.
+    public uint? ColorOf(TokenKind kind) => kind switch
+    {
+        TokenKind.Comment => Code.Comment,
+        TokenKind.String => Code.String,
+        TokenKind.Keyword or TokenKind.Type => Code.Keyword,
+        TokenKind.Atom or TokenKind.Property => Code.Atom,
+        TokenKind.Variable or TokenKind.Attribute => Code.Name,
+        TokenKind.Tag => Code.Tag,
+        TokenKind.Heading => Code.Heading,
+        TokenKind.Link => Code.Link,
+        TokenKind.Number or TokenKind.Definition or _ => null,
     };
 
     public static Palette For(Theme theme) => theme switch

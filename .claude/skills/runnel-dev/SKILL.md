@@ -41,6 +41,10 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 - Window tests run without the manifest, so with the old edit box of Windows. How a text field scrolls can only be seen in `Runnel.exe`: check it with a picture.
 - HTTP goes through `Native/Web` (WinHTTP); `HttpClient` would add several MB.
 - Reads of which only the last one counts go through `Latest`: diffs, histories, the files of a commit.
+- A diff arrives in two parts: `DiffRead` with the text, then `ContentsRead` with both versions of the file, for colours, for unchanged lines and as pictures. The first must never wait for the second.
+- `DiffView` counts three things: lines of the `FileDiff` (what `LineChoice` and `Patch` know), rows with one or two of them (`DiffRows`), and visual rows, of which a wrapped line has several. All visual rows have the same height.
+- `Syntax/Scanner` reads code in one pass and only knows what is worth a colour; a language is a line in `Languages`. Every new rule needs to stay linear: `Read_DeepOrLongCode_EndsSoon`.
+- What a diff can do is tested in `DiffViewTests` on a frame without a window. Never copy in a test: the clipboard is the user's.
 - What has stopped halfway is `MainWindow.Stopped`. While it is set, branches can't be changed, and committing opens the window with the conflicts.
 - The line below the toolbar is `MainWindow.Notice`; `Tell` shows news for 5 seconds.
 - Texts with names in bold: `RichText`, with `*` around the name.

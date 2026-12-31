@@ -40,13 +40,13 @@ internal sealed class LineChoice(FileDiff diff, IReadOnlySet<int> leftOut)
 
     public bool Has(int line) => diff.Lines[line].IsChange && !leftOut.Contains(line);
 
-    // Both ends belong to it, in any order. Lines without a change stay what they are.
-    public LineChoice With(int from, int to, bool isChosen)
+    // Both ends belong to it, in any order. Only is for one kind of them. Lines without a change stay what they are.
+    public LineChoice With(int from, int to, bool isChosen, DiffLineKind? only = null)
     {
         var changed = leftOut.ToHashSet();
         for (var i = Math.Min(from, to); i <= Math.Max(from, to); i++)
         {
-            if (diff.Lines[i].IsChange)
+            if (diff.Lines[i].IsChange && (only ?? diff.Lines[i].Kind) == diff.Lines[i].Kind)
             {
                 _ = isChosen ? changed.Remove(i) : changed.Add(i);
             }

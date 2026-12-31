@@ -19,11 +19,12 @@ internal sealed record Suggestion(string Title, (string Text, string Link, Actio
 // What the view can't do itself.
 internal sealed record ChangesActions
 {
-    public Action<ChangedFile, string?> ReadDiff { get; init; } = (_, _) => { };
+    // The last one is whether it is wanted although it is large.
+    public Action<ChangedFile, string?, bool> ReadDiff { get; init; } = (_, _, _) => { };
+
+    public DiffActions Diff { get; init; } = new();
 
     public Action Redraw { get; init; } = () => { };
-
-    public Action RedrawDiff { get; init; } = () => { };
 
     public Action Commit { get; init; } = () => { };
 
@@ -47,7 +48,7 @@ internal sealed record ChangesActions
 
     public StashActions Stashes { get; init; } = new();
 
-    public Action<ChangedFile, CommitChanges> ReadStashDiff { get; init; } = (_, _) => { };
+    public Action<ChangedFile, CommitChanges, bool> ReadStashDiff { get; init; } = (_, _, _) => { };
 
     public Action<ChangedFile, Point> ShowStashFileMenu { get; init; } = (_, _) => { };
 
@@ -80,11 +81,13 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     public Point? SelectedPlace => OpenedStash == null ? Files.PlaceOf(_rows.IndexOf(_cursor), _list) : _stashed.SelectedPlace;
 
     // Of the diff on screen.
-    public RowList DiffRows => (OpenedStash == null ? Diff : _stashed.Diff).Rows;
+    public RowList DiffRows => ShownDiff.Rows;
+
+    public DiffView ShownDiff => OpenedStash == null ? Diff : _stashed.Diff;
 
     public RowList Files { get; } = new();
 
-    public DiffView Diff { get; } = new();
+    public DiffView Diff { get; } = new(actions.Diff);
 
     public FileChoices Choices { get; private set; } = new();
 
@@ -178,6 +181,8 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
             _ = _marked.Add(_cursor);
         }
 
+        // Nothing of the file before is left, such as what was expanded in it.
+        SetDiff(null);
         SetDiff(state?.Diff);
         _diffArea = default;
         Files.Layout(_rows.Rows.Count, Files.RowHeight, Files.View);
@@ -423,7 +428,13 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
 
         if (file != null)
         {
-            actions.ReadDiff(file, _status!.Head);
+            var head = _status!.Head;
+            Diff.Read = () => actions.ReadDiff(file, head, Diff.IsForced);
+            Diff.Read();
+        }
+        else
+        {
+            Diff.Read = null;
         }
     }
 

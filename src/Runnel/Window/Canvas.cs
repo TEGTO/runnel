@@ -13,6 +13,12 @@ internal sealed record HotArea(Rectangle Bounds, Func<Point, Action<Point>?>? Pr
 {
     // Where the button was released after Press has returned something.
     public Action<Point>? Drop { get; init; }
+
+    // Where text can be selected.
+    public Func<Point, bool>? IsText { get; init; }
+
+    // Instead of one tip for all of it.
+    public Func<Point, string?>? TipAt { get; init; }
 }
 
 // What the parts of the window draw with. While drawing they also say what can be clicked; where areas overlap, the later one is on top.

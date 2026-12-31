@@ -14,11 +14,11 @@ internal sealed record HistoryActions
 
     public Action<Commit, Commit> ReadChanges { get; init; } = (_, _) => { };
 
-    public Action<ChangedFile, CommitChanges> ReadDiff { get; init; } = (_, _) => { };
+    public Action<ChangedFile, CommitChanges, bool> ReadDiff { get; init; } = (_, _, _) => { };
+
+    public DiffActions Diff { get; init; } = new();
 
     public Action Redraw { get; init; } = () => { };
-
-    public Action RedrawDiff { get; init; } = () => { };
 
     public Action<bool> ChooseTab { get; init; } = _ => { };
 
@@ -80,7 +80,7 @@ internal sealed partial class HistoryView : IDisposable
     public HistoryView(HistoryActions actions)
     {
         _actions = actions;
-        _files = new CommittedFiles(new CommittedActions(_actions.ReadDiff, () => (_isInFiles, _hasFocus) = (true, true), _actions.ShowFileMenu, _actions.Redraw, _actions.RedrawDiff), "No files in commit");
+        _files = new CommittedFiles(new CommittedActions(_actions.Diff, _actions.ReadDiff, () => (_isInFiles, _hasFocus) = (true, true), _actions.ShowFileMenu, _actions.Redraw), "No files in commit");
     }
 
     public RowList Rows { get; } = new();

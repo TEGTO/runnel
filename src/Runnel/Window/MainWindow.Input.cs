@@ -17,6 +17,8 @@ internal sealed unsafe partial class MainWindow
     private const int MaxPath = 32768;
     private const uint TipDelay = 500;
     private const nuint TipTimer = 1;
+    private const nuint DragTimer = 3;
+    private const uint DragDelay = 40;
 
     private readonly PopupHost _host;
     private IReadOnlyList<HotArea> _areas = [];
@@ -53,8 +55,10 @@ internal sealed unsafe partial class MainWindow
         PInvoke.WM_LBUTTONUP => Done(() => ReleaseMouse(PointIn(lParam))),
         PInvoke.WM_CAPTURECHANGED => Done(StopDragging),
         PInvoke.WM_RBUTTONUP => Done(() => HotAt(PointIn(lParam))?.Menu?.Invoke(PointIn(lParam))),
-        PInvoke.WM_SETCURSOR when _hot is { IsDivider: true } && (lParam.Value & 0xFFFF) == PInvoke.HTCLIENT => SetCursor(),
+        PInvoke.WM_SETCURSOR when (lParam.Value & 0xFFFF) == PInvoke.HTCLIENT && _hot is { IsDivider: true } => SetCursor(PInvoke.IDC_SIZEWE),
+        PInvoke.WM_SETCURSOR when (lParam.Value & 0xFFFF) == PInvoke.HTCLIENT && _mouse is { } over && _hot?.IsText?.Invoke(over) == true => SetCursor(PInvoke.IDC_IBEAM),
         PInvoke.WM_MOUSEWHEEL => Done(() => Wheel((short)(wParam.Value >> 16), ClientPoint(lParam))),
+        PInvoke.WM_MOUSEHWHEEL => Done(() => WheelSideways((short)(wParam.Value >> 16))),
         PInvoke.WM_KEYDOWN => Key((int)wParam.Value) ? 0 : null,
         PInvoke.WM_SYSKEYDOWN => AltKey((int)wParam.Value) ? 0 : null,
         PInvoke.WM_SYSKEYUP or PInvoke.WM_SYSCHAR => AltEnds(msg, (int)wParam.Value),
@@ -139,7 +143,7 @@ internal sealed unsafe partial class MainWindow
     private void ShowTip()
     {
         _ = PInvoke.KillTimer(Handle, TipTimer);
-        if (_drag == null && _mouse is { } at && HotAt(at)?.Tip is { } text)
+        if (_drag == null && _mouse is { } at && HotAt(at) is { } area && (area.Tip ?? area.TipAt?.Invoke(at)) is { } text)
         {
             _tip = new ToolTip(text, at);
             Redraw();
@@ -188,19 +192,25 @@ internal sealed unsafe partial class MainWindow
         var part = at is { } over ? hot?.Part?.Invoke(over) : null;
         if (hot?.Bounds == _hot?.Bounds && part != _part)
         {
+            HideTip();
             _part = part;
+            StartTip(hot, at);
             RedrawDiff();
         }
         else if (hot?.Bounds != _hot?.Bounds)
         {
             HideTip();
             (_hot, _part) = (hot, part);
-            if (hot?.Tip != null)
-            {
-                _ = PInvoke.SetTimer(Handle, TipTimer, TipDelay, null);
-            }
-
+            StartTip(hot, at);
             Redraw();
+        }
+    }
+
+    private void StartTip(HotArea? hot, Point? at)
+    {
+        if (at is { } over && (hot?.Tip ?? hot?.TipAt?.Invoke(over)) != null)
+        {
+            _ = PInvoke.SetTimer(Handle, TipTimer, TipDelay, null);
         }
     }
 
@@ -217,17 +227,36 @@ internal sealed unsafe partial class MainWindow
             _ = PInvoke.SetFocus(Handle);
         }
 
+        // The menu above it can still copy what is selected.
+        if (_popup == null && at.Y >= TitleBar.Height(_dpiScale) && !DiffArea.Contains(at))
+        {
+            ShownDiff?.Leave();
+        }
+
         if (HotAt(at) is { Press: { } press } area)
         {
             if (press(at) is { } drag)
             {
                 _ = PInvoke.SetCapture(Handle);
                 (_drag, _drop) = (drag, area.Drop);
+                if (area.IsText != null)
+                {
+                    _ = PInvoke.SetTimer(Handle, DragTimer, DragDelay, null);
+                }
             }
             else
             {
                 Redraw();
             }
+        }
+    }
+
+    // Goes on scrolling while the mouse rests above or below the text.
+    private void DragOn()
+    {
+        if (_mouse is { } at && (at.Y < DiffArea.Top || at.Y >= DiffArea.Bottom))
+        {
+            _drag?.Invoke(at);
         }
     }
 
@@ -243,6 +272,7 @@ internal sealed unsafe partial class MainWindow
     private void StopDragging()
     {
         _drag = null;
+        _ = PInvoke.KillTimer(Handle, DragTimer);
         if (_drop != null)
         {
             _drop = null;
@@ -250,9 +280,24 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
+    private void WheelSideways(int delta)
+    {
+        const double Step = 90;
+        if (_popup == null)
+        {
+            ShownDiff?.ScrollSideways(Step * delta / WheelNotch);
+        }
+    }
+
     private void Wheel(int delta, Point at)
     {
         HideTip();
+        if (Keyboard.IsDown(Keyboard.Shift) && DiffArea.Contains(at))
+        {
+            WheelSideways(-delta);
+            return;
+        }
+
         // Touchpads send parts of a notch.
         _wheel += delta * RowsPerNotch;
         var rows = _wheel / WheelNotch;
@@ -309,7 +354,7 @@ internal sealed unsafe partial class MainWindow
             return true;
         }
 
-        var rows = _isHistory ? _history.Diff.Rows : _changes.DiffRows;
+        var rows = (_isHistory ? _history.Diff : _changes.ShownDiff).Rows;
         switch (key)
         {
             case Keyboard.F10:
@@ -529,9 +574,9 @@ internal sealed unsafe partial class MainWindow
 
     private int Limited(int width, int window) => Math.Clamp(width, MinSidebar, Math.Max(MinSidebar, (int)(window / _dpiScale) - MinContent));
 
-    private static nint SetCursor()
+    private static nint SetCursor(PCWSTR cursor)
     {
-        _ = PInvoke.SetCursor(PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZEWE));
+        _ = PInvoke.SetCursor(PInvoke.LoadCursor(HINSTANCE.Null, cursor));
         return 1;
     }
 

@@ -53,6 +53,24 @@ public sealed class DiffParserTests
     [TestCase("", "The content has not changed.")]
     public void Parse_NoLinesToShow_SaysWhy(string patch, string note) => Assert.That(DiffParser.Parse(patch).Note, Is.EqualTo(note));
 
+    [TestCase("@@ -1,2 +1,2 @@\n-a\r\n-b\r\n+a\n+b\n", "Only the line endings have changed, from CRLF to LF.")]
+    [TestCase("@@ -1,2 +1,2 @@\n a\n-b\n+b\r\n", "Only the line endings have changed, from LF to CRLF.")]
+    [TestCase("@@ -1,3 +1,3 @@\n-a\r\n+a\n b\n-c\n+c\r\n", "Only the line endings have changed.")]
+    [TestCase("@@ -1,2 +1,2 @@\n-a\r\n-b\r\n+a\n+c\n", null)]
+    [TestCase("@@ -1,2 +1 @@\n-a\r\n-b\r\n+a\n", null)]
+    [TestCase("@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n", null)]
+    public void Parse_OnlyOtherLineEnds_SaysSo(string patch, string? note) => Assert.That(DiffParser.Parse(Header + patch).Note, Is.EqualTo(note));
+
+    [TestCase("@@ -1,3 +1,3 @@\n version https://git-lfs.github.com/spec/v1\n-oid sha256:a\n-size 12\n+oid sha256:b\n+size 34\n", 12, 34)]
+    [TestCase("@@ -0,0 +1,3 @@\n+version https://git-lfs.github.com/spec/v1\n+oid sha256:b\n+size 34\n", null, 34)]
+    [TestCase("@@ -1,3 +1,3 @@\n version https://git-lfs.github.com/spec/v1\n-oid sha256:a\n+oid sha256:b\n size 34\n", 34, 34)]
+    public void Parse_PointerToALargeFile_HasTheSizesOfTheFile(string patch, int? old, int? now)
+    {
+        var diff = DiffParser.Parse(Header + patch);
+
+        Assert.That((diff.Note, diff.Sizes), Is.EqualTo(("This file is stored with Git LFS.", ((long?)old, (long?)now))));
+    }
+
     [Test]
     public void ForNewFile_Text_AddsEveryLine() =>
         Assert.That(Describe(DiffParser.ForNewFile("a\r\n\nb")), Is.EqualTo(["Block 0 0 @@ -0,0 +1,3 @@", "Added 0 1 a", "Added 0 2 ", "Added 0 3 b", "Remark 0 0 No newline at end of file"]));

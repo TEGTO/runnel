@@ -39,4 +39,12 @@ public sealed class LineChoiceTests
 
         Assert.That(Enumerable.Range(0, newer.Lines.Count).Where(i => newer.Lines[i].IsChange && !moved.Has(i)), Is.EqualTo([3]));
     }
+
+    [Test]
+    public void With_OnlyOneKind_LeavesTheOthers()
+    {
+        var choice = LineChoice.All(Diff).With(0, Diff.Lines.Count - 1, isChosen: false, DiffLineKind.Deleted);
+
+        Assert.That(Enumerable.Range(0, Diff.Lines.Count).Where(choice.Has).Select(i => Diff.Lines[i].Kind).Distinct(), Is.EqualTo([DiffLineKind.Added]));
+    }
 }

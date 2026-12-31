@@ -451,6 +451,26 @@ With pictures of authors and co-authors, on faster hardware than M6, whose build
 - Pictures come from disk while measuring, so neither the network nor its delay is in the numbers.
 - WinHTTP and the decoder of Windows are used: the client of .NET would add several MB.
 
+### M7
+
+With both versions of a file, colours and changed words, on the hardware of M6b:
+
+| Goal | M7 | M6b |
+|---|---|---|
+| G1 | 40 to 43 ms | 44 ms |
+| G2 | 80 to 97 ms; `git status` alone 61 to 63 ms | 83 ms; 59 ms |
+| G3 | First commits 34 to 36 ms after the click; `git log` alone 33 to 35 ms | 35 to 36 ms |
+| G4 | 16 to 23 ms for 95% of the switches | 12 to 21 ms |
+| G5 | 6 to 8 ms for 95% of frames while selecting files | 6 ms |
+| G6 | 8 to 10 ms for the history, 3 to 4 ms for the diff, 4 to 6 ms for code side by side | 9 ms, 3 ms |
+| G7 | 17 to 21 MB | 19 MB |
+| G8 | 0 ms in 10 s | 16 ms |
+| G9 | 4.1 MB | 3.9 MB |
+
+- The two builds were not measured in turns this time, so small differences mean nothing.
+- "Code side by side" is a new test with the most there is to draw: 4000 lines of C#, every other one with changed words.
+- The diff is shown before the whole file is read; colours follow.
+
 ## 13. Open questions
 
 None.

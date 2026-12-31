@@ -31,7 +31,7 @@ internal sealed partial class ChangesView
     private const int StashMetaHeight = 22;
 
     private readonly RowList _stashRows = new();
-    private readonly CommittedFiles _stashed = new(new CommittedActions(actions.ReadStashDiff, () => { }, actions.ShowStashFileMenu, actions.Redraw, actions.RedrawDiff), "No files in stash");
+    private readonly CommittedFiles _stashed = new(new CommittedActions(actions.Diff, actions.ReadStashDiff, () => { }, actions.ShowStashFileMenu, actions.Redraw), "No files in stash");
     private Stash? _stash;
     private Rectangle _stashArea;
     private bool _showsOthers;

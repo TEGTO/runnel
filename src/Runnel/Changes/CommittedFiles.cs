@@ -8,7 +8,7 @@ using Windows.Win32.Graphics.Gdi;
 namespace Runnel.Changes;
 
 // Chosen is called when a file was clicked.
-internal sealed record CommittedActions(Action<ChangedFile, CommitChanges> ReadDiff, Action Chosen, Action<ChangedFile, Point> ShowMenu, Action Redraw, Action RedrawDiff);
+internal sealed record CommittedActions(DiffActions Diff, Action<ChangedFile, CommitChanges, bool> ReadDiff, Action Chosen, Action<ChangedFile, Point> ShowMenu, Action Redraw);
 
 // The files of a commit or a stash, with the changes of the selected one beside them. Sizes are for 96 dpi.
 internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
@@ -23,7 +23,7 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
 
     public RowList Rows { get; } = new();
 
-    public DiffView Diff { get; } = new() { HasTicks = false };
+    public DiffView Diff { get; } = new(actions.Diff) { HasTicks = false };
 
     // Null while they are being read.
     public CommitChanges? Changes { get; private set; }
@@ -51,8 +51,7 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
             return false;
         }
 
-        // Nothing in it can be chosen: it is committed already.
-        Diff.Diff = read.Diff with { HasChoice = false };
+        Diff.Diff = read.Diff;
         return true;
     }
 
@@ -114,11 +113,10 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
         if (Selected is { } file)
         {
             var fileHeader = Rectangle.FromLTRB(_list.Right + line, header.Top, area.Right, header.Bottom);
-            ChangesView.DrawFileHeader(canvas, file, fileHeader);
+            ChangesView.DrawFileHeader(canvas, file, fileHeader, Diff);
             DiffArea = Rectangle.FromLTRB(fileHeader.Left, fileHeader.Bottom, area.Right, area.Bottom);
             Diff.Draw(canvas, DiffArea);
-            _ = canvas.Area(new HotArea(DiffArea));
-            canvas.ScrollTrack(Diff.Rows, DiffArea, actions.RedrawDiff);
+            Diff.AddAreas(canvas, DiffArea);
         }
     }
 
@@ -185,9 +183,12 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
     {
         Diff.Diff = null;
         Diff.Rows.ScrollTo(0);
+        Diff.Read = null;
         if (Selected is { } file)
         {
-            actions.ReadDiff(file, Changes!);
+            var changes = Changes!;
+            Diff.Read = () => actions.ReadDiff(file, changes, Diff.IsForced);
+            Diff.Read();
         }
     }
 }

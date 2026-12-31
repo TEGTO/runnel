@@ -1,12 +1,32 @@
+using Runnel.Native;
 using Runnel.Window;
 using System.Drawing;
-using Windows.Win32;
-using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.Diff;
 
-// The changes of one file, old and new in one column. Sizes are for 96 dpi and scale with the window.
-internal sealed class DiffView
+// What the view can't do itself.
+internal sealed record DiffActions
+{
+    public Func<DiffOptions> Options { get; init; } = () => new();
+
+    public Action Redraw { get; init; } = () => { };
+
+    public Action RedrawDiff { get; init; } = () => { };
+
+    // Below what was clicked.
+    public Action<Rectangle> ShowOptions { get; init; } = _ => { };
+
+    public Action<Point, IReadOnlyList<MenuItem?>> ShowMenu { get; init; } = (_, _) => { };
+
+    public Action<string> Copy { get; init; } = _ => { };
+
+    // Because lines can't be chosen while some changes are hidden.
+    public Action AskForWhitespace { get; init; } = () => { };
+}
+
+// The changes of one file, old and new in one column or beside each other. Sizes are for 96 dpi and scale with the window.
+// Three things are counted here: lines of the diff, rows that hold one or two of them, and visual rows, of which a long line has several.
+internal sealed partial class DiffView(DiffActions actions)
 {
     public const int RowHeight = 20;
     private const int HandleWidth = 16;
@@ -18,13 +38,39 @@ internal sealed class DiffView
     private const int NumberPadding = 5;
     private const int MarkWidth = 20;
 
+    // The numbers and the code of one version, or of both in one column.
+    private readonly record struct Side(int Gutter, int Text, int TextEnd);
+
+    // A part of a line that stands in one visual row.
+    private readonly record struct Piece(int Row, bool IsRight, int Start, int End, int Y, bool IsFirst);
+
+    private readonly List<Piece> _pieces = [];
+    private readonly RowList _sideways = new();
     private FileDiff? _diff;
+    private FileContents? _contents;
+    // Whether the contents belong to the diff, and not to the one before it. Those are good enough for colours.
+    private bool _isCurrent;
+    private Expansion _expansion = Expansion.None;
+    private List<DiffRow> _rows = [];
+    private int _newLines = -1;
+    // The visual row each one begins at, and one more behind the last.
+    private int[] _starts = [0];
+    // The line that was at the top, to scroll back to it, and how far it was scrolled out.
+    private (ShownLine Line, double Out)? _anchor;
+    private DiffOptions _options = new();
     // Of the longest line number.
-    private int _digits;
-    // Where the last frame had it: everything, the bar beside the blocks and the line numbers.
+    private int _digits = MinDigits;
+    private TextPainter? _font;
+    private CodeText _code = new(1, _ => 1);
+    // Where the last frame had it.
     private Rectangle _area;
+    private readonly Side[] _sides = new Side[2];
+    private int _handleLeft;
     private int _handle;
     private int _gutter;
+    private int _textWidth;
+    // From where the text begins to the code: the mark and what is around it.
+    private int _codeIndent;
 
     public RowList Rows { get; } = new();
 
@@ -34,9 +80,26 @@ internal sealed class DiffView
         get => _diff;
         set
         {
-            _diff = value;
+            if (value != null && _diff != null && value.Text == _diff.Text && value.Note == _diff.Note)
+            {
+                _diff = value;
+                return;
+            }
+
+            if (value == null)
+            {
+                (_contents, _anchor, IsForced) = (null, null, false);
+            }
+            else
+            {
+                KeepPlace();
+            }
+
+            // The whole file stays wanted, also of the next one.
+            _expansion = _expansion.IsAll ? Expansion.All : Expansion.None;
+            (_diff, _isCurrent, _sidewaysAt) = (value, false, 0);
             _digits = Math.Max(MinDigits, $"{value?.Lines.TakeLast(3).Max(l => (int?)Math.Max(l.OldNumber, l.NewNumber)) ?? 0}".Length);
-            Rows.Layout(value?.Lines.Count ?? 0, Rows.RowHeight, Rows.View);
+            Build();
         }
     }
 
@@ -46,21 +109,101 @@ internal sealed class DiffView
     // What will be committed. Null when the lines can't be chosen.
     public LineChoice? Choice { get; set; }
 
-    // Asks for the lines only when pressed, because they may have changed since.
-    public HotArea Area(Rectangle area, Action<LineChoice> choose, Action<Point, LineChoice> showMenu)
-    {
-        return new HotArea(area, Press, Menu, Part: Part);
+    // Although it is large. Until another file is shown.
+    public bool IsForced { get; private set; }
 
-        // Even for the numbers, odd for the bar.
-        int Part(Point at) => PlaceAt(at) is var (line, isHandle) ? (line * 2) + Convert.ToInt32(isHandle) : -1;
+    // Reads the diff again.
+    public Action? Read { get; set; }
+
+    // Null when there is no file to show.
+    public Action? Explore { get; set; }
+
+    public bool IsWholeFile => _expansion.IsAll;
+
+    // Whether there can be lines that are left out.
+    public bool HasMore => _diff is { Lines.Count: > 0, IsSubmodule: false } && DiffParser.ReadHeader(_diff.TextOf(_diff.Lines[0])) is { OldNumber: > 0, NewNumber: > 0 };
+
+    private bool CanExpand => _isCurrent && _contents?.New != null && HasMore;
+
+    // Returns whether they are of the diff that is shown.
+    public bool Show(FileDiff diff, FileContents contents)
+    {
+        if (!ReferenceEquals(diff, _diff))
+        {
+            return false;
+        }
+
+        (_contents, _isCurrent) = (contents, true);
+        _scaled.Clear();
+        if (_newLines != (CanExpand ? contents.New!.Count : -1))
+        {
+            KeepPlace();
+            Build();
+        }
+
+        return true;
+    }
+
+    public void ToggleWholeFile()
+    {
+        KeepPlace();
+        _expansion = _expansion.IsAll ? Expansion.None : Expansion.All;
+        Build();
+        actions.Redraw();
+    }
+
+    // Registers what can be done with the mouse. Without the two actions nothing can be chosen.
+    public void AddAreas(Canvas canvas, Rectangle area, Action<LineChoice>? choose = null, Action<Point, LineChoice>? showMenu = null)
+    {
+        // Also without a diff: it may arrive later, and then only the diff is drawn. One without lines has its own buttons.
+        if (_diff?.Note != null)
+        {
+            return;
+        }
+
+        _ = canvas.Area(new HotArea(area, Press, Menu, Part: Part) { IsText = IsText, TipAt = TipAt });
+        canvas.ScrollTrack(Rows, area, actions.RedrawDiff);
+        AddSidewaysTrack(canvas, area);
+
+        // A number for each place that looks different.
+        int Part(Point at)
+        {
+            if (ExpanderAt(at) is var (row, expander))
+            {
+                return -2 - (row * 8) - (int)expander;
+            }
+
+            return PlaceAt(at) is var (line, isHandle, _) ? (line * 2) + Convert.ToInt32(isHandle) : -1;
+        }
 
         Action<Point>? Press(Point at)
         {
-            if (Choice is not { } before || PlaceAt(at) is not var (line, isHandle))
+            if (ExpanderAt(at) is var (row, expander))
             {
+                Expand(_rows[row].Gap, expander);
                 return null;
             }
 
+            if (PlaceAt(at) is not var (line, isHandle, isRight))
+            {
+                return BeginSelection(at);
+            }
+
+            if (choose != null && Choice is { } before)
+            {
+                return PressNumber(before, at, line, isHandle, isRight);
+            }
+
+            if (choose != null && _options.HidesWhitespace)
+            {
+                actions.AskForWhitespace();
+            }
+
+            return null;
+        }
+
+        Action<Point>? PressNumber(LineChoice before, Point at, int line, bool isHandle, bool isRight)
+        {
             if (isHandle)
             {
                 var (first, last) = before.BlockAt(line);
@@ -76,155 +219,255 @@ internal sealed class DiffView
             {
                 if (before.Diff == _diff)
                 {
-                    choose(before.With(line, Math.Clamp((int)(Rows.Y + to.Y - _area.Y) / Rows.RowHeight, 0, Rows.Count - 1), isChosen));
+                    // Beside each other, the lines of the other version aren't dragged over.
+                    choose(before.With(line, LineNear(to.Y, isRight) ?? line, isChosen, _options.IsSplit ? _diff.Lines[line].Kind : null));
                 }
             }
         }
 
         void Menu(Point at)
         {
-            if (Choice is { } choice && PlaceAt(at) is var (line, isHandle))
+            if (Choice is { } choice && PlaceAt(at) is var (line, isHandle, _))
             {
                 var (first, last) = isHandle ? choice.BlockAt(line) : (line, line);
-                showMenu(at, LineChoice.Only(choice.Diff, Enumerable.Range(first, last - first + 1)));
+                showMenu?.Invoke(at, LineChoice.Only(choice.Diff, Enumerable.Range(first, last - first + 1)));
             }
-        }
-    }
-
-    public void Draw(Canvas canvas, Rectangle area)
-    {
-        Rows.Layout(_diff?.Lines.Count ?? 0, canvas.Scaled(RowHeight), area.Height);
-        _area = area;
-        if (_diff == null)
-        {
-            return;
-        }
-
-        if (_diff.Note != null)
-        {
-            canvas.Fonts.Text.Draw(canvas.Dc, _diff.Note, area, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
-            return;
-        }
-
-        var number = canvas.Scaled((_digits * DigitWidth) + NumberPadding);
-        _handle = Choice == null ? 0 : canvas.Scaled(HandleWidth);
-        _gutter = (2 * number) + (HasTicks ? canvas.Scaled(TickWidth) : 0);
-        var (first, last) = Rows.Visible;
-        // Before the first line of text, so the text isn't written out once per row.
-        var hovered = canvas.Mouse is { } mouse ? PlaceAt(mouse) : null;
-        var hoveredBlock = hovered is { IsHandle: true } place ? Choice!.BlockAt(place.Line) : (hovered?.Line ?? -1, hovered?.Line ?? -1);
-        canvas.Clip = area;
-        var block = (First: -1, Last: -1, State: TickState.Off);
-        for (var row = first; row <= last; row++)
-        {
-            if (Choice != null && _diff.Lines[row].IsChange && row > block.Last)
+            else if (_diff != null)
             {
-                var (start, end) = Choice.BlockAt(row);
-                block = (start, end, Choice.StateOf(start, end));
+                actions.ShowMenu(at, TextMenu);
             }
-
-            DrawBack(canvas, row, BoundsOf(row), number, block, row >= hoveredBlock.Item1 && row <= hoveredBlock.Item2);
         }
-
-        canvas.Clip = null;
-        // The first row may be scrolled halfway out.
-        _ = PInvoke.SaveDC(canvas.Dc);
-        _ = PInvoke.IntersectClipRect(canvas.Dc, area.Left, area.Top, area.Right, area.Bottom);
-        for (var row = first; row <= last; row++)
-        {
-            DrawText(canvas, _diff.Lines[row], BoundsOf(row), number, Choice?.Has(row) == true);
-        }
-
-        _ = PInvoke.RestoreDC(canvas.Dc, -1);
-        canvas.ScrollThumb(Rows, area);
     }
 
-    private Rectangle BoundsOf(int row) => new(_area.X, _area.Y + Rows.Top(row), _area.Width, Rows.RowHeight);
+    private void Expand(int gap, Expander expander)
+    {
+        _expansion = _expansion.With(gap, expander);
+        Build();
+        actions.RedrawDiff();
+    }
+
+    // Called before the rows change. Several times is as good as once.
+    private void KeepPlace()
+    {
+        if (_anchor != null || Rows.Y <= 0)
+        {
+            return;
+        }
+
+        for (var row = RowOf(Rows.Visible.First); row < _rows.Count; row++)
+        {
+            if ((_rows[row].Right ?? _rows[row].Left) is { } line)
+            {
+                _anchor = (line, Math.Max(0, Rows.Y - ((double)_starts[row] * Rows.RowHeight)));
+                return;
+            }
+        }
+    }
+
+    private void ReturnToPlace()
+    {
+        // The lines may not be there before the rest of the file is.
+        if (_anchor is not var (line, scrolled) || (!_expansion.IsNone && !_isCurrent))
+        {
+            return;
+        }
+
+        _anchor = null;
+        var row = _rows.FindIndex(r => IsThere(r.Left) || IsThere(r.Right));
+        if (row >= 0)
+        {
+            Rows.ScrollTo(((double)_starts[row] * Rows.RowHeight) + Math.Min(scrolled, (double)(_starts[row + 1] - _starts[row] - 1) * Rows.RowHeight));
+        }
+
+        bool IsThere(ShownLine? other) => line.NewNumber > 0 ? other?.NewNumber >= line.NewNumber : other?.OldNumber >= line.OldNumber;
+    }
+
+    private void Build()
+    {
+        var expansion = Expansion.None;
+        _newLines = -1;
+        if (CanExpand)
+        {
+            (expansion, _newLines) = (_expansion, _contents!.New!.Count);
+        }
+
+        _rows = _diff == null ? [] : DiffRows.Build(_diff, _options.IsSplit, expansion, _newLines);
+        _pieces.Clear();
+        (_selection, _hit) = (null, -1);
+        Wrap();
+        FindAll();
+    }
+
+    // After the rows or the width have changed.
+    private void Wrap()
+    {
+        _starts = new int[_rows.Count + 1];
+        var widest = 0;
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            var row = _rows[i];
+            var height = row.Expander == (Expander.Up | Expander.Down) ? 2 : 1;
+            foreach (var isRight in new ReadOnlySpan<bool>([false, true]))
+            {
+                if (LineIn(row, isRight) is not { } line)
+                {
+                    continue;
+                }
+
+                if (_options.WrapsLines && _textWidth > 0)
+                {
+                    height = Math.Max(height, _code.CountRows(TextOf(line), _textWidth));
+                }
+                else if (!_options.WrapsLines)
+                {
+                    widest = Math.Max(widest, _code.WidthTo(TextOf(line)) + _code.Cell);
+                }
+            }
+
+            _starts[i + 1] = _starts[i] + height;
+        }
+
+        _sideways.Layout(widest, 1, Math.Max(1, _textWidth));
+        _sideways.ScrollTo(_sidewaysAt);
+        Rows.Layout(_starts[^1], Rows.RowHeight, Rows.View);
+        ReturnToPlace();
+    }
+
+    // Where everything goes in this frame.
+    private void Place(Canvas canvas, Rectangle area)
+    {
+        var options = actions.Options();
+        var isOther = options.IsSplit != _options.IsSplit;
+        var isStale = isOther || options.WrapsLines != _options.WrapsLines || _font != canvas.Fonts.Code;
+        if (isStale)
+        {
+            KeepPlace();
+        }
+
+        _options = options;
+        if (_font != canvas.Fonts.Code)
+        {
+            _font = canvas.Fonts.Code;
+            _code = new CodeText(_font.Measure("0"), _font.Measure);
+        }
+
+        (_area, _codeIndent) = (area, canvas.Scaled(Padding + MarkWidth));
+        _handle = Choice == null ? 0 : canvas.Scaled(HandleWidth);
+        var number = canvas.Scaled((_digits * DigitWidth) + NumberPadding);
+        _gutter = (options.IsSplit ? number : 2 * number) + (HasTicks ? canvas.Scaled(TickWidth) : 0);
+        var half = (area.Width - _handle) / 2;
+        _handleLeft = options.IsSplit && HasTicks ? area.X + half : area.X;
+        var right = _handleLeft + _handle;
+        _sides[0] = (options.IsSplit, HasTicks) switch
+        {
+            (true, true) => new Side(area.X + half - _gutter, area.X, area.X + half - _gutter),
+            (true, false) => new Side(area.X, area.X + _gutter, area.X + half),
+            _ => new Side(right, right + _gutter, area.Right),
+        };
+        _sides[1] = options.IsSplit ? new Side(area.Right - half, area.Right - half + _gutter, area.Right) : default;
+        // Both columns break their lines at the same place. The scroll bar covers the end.
+        var column = options.IsSplit ? half : area.Width - _handle;
+        var width = Math.Max(1, column - _gutter - canvas.Scaled(Padding + MarkWidth + Padding));
+        if (width != _textWidth)
+        {
+            KeepPlace();
+            (_textWidth, isStale) = (width, true);
+        }
+
+        // Before anything else: with the full height, the end could not be reached.
+        LeaveRoomForBar();
+        Rows.Layout(Rows.Count, canvas.Scaled(RowHeight), _area.Height);
+        if (isOther)
+        {
+            Build();
+        }
+        else if (isStale)
+        {
+            Wrap();
+        }
+
+        LeaveRoomForBar();
+        Rows.Layout(Rows.Count, Rows.RowHeight, _area.Height);
+
+        void LeaveRoomForBar() => _area.Height = options.WrapsLines || _sideways.Count <= _sideways.View ? area.Height : Math.Max(1, area.Height - canvas.Scaled(TrackWidth));
+    }
+
+    private static ShownLine? LineIn(DiffRow row, bool isRight) => isRight ? row.Right : row.Left;
+
+    private ReadOnlySpan<char> TextOf(ShownLine line) => line.Index >= 0 ? _diff!.TextOf(_diff.Lines[line.Index]) : _contents!.New!.Line(line.NewNumber);
+
+    private int RowOf(int visualRow) => Array.BinarySearch(_starts, visualRow) is var found && found >= 0 ? found : ~found - 1;
+
+    private int? RowAt(int y) => Rows.RowAt(y - _area.Y) is { } visualRow ? RowOf(visualRow) : null;
+
+    // A line of the diff at that height or above it.
+    private int? LineNear(int y, bool isRight)
+    {
+        var row = RowOf((int)Math.Clamp((Rows.Y + y - _area.Y) / Rows.RowHeight, 0, Math.Max(0, Rows.Count - 1)));
+        while (row >= 0 && LineIn(_rows[row], isRight) is not { Index: >= 0 })
+        {
+            row--;
+        }
+
+        return row < 0 ? null : LineIn(_rows[row], isRight)!.Value.Index;
+    }
 
     // Null where there is no changed line, and right of the numbers.
-    private (int Line, bool IsHandle)? PlaceAt(Point at) =>
-        Choice != null && _area.Contains(at) && at.X < _area.X + _handle + _gutter && Rows.RowAt(at.Y - _area.Y) is { } row && _diff!.Lines[row].IsChange ? (row, at.X < _area.X + _handle) : null;
-
-    private static LineColors ColorsOf(Palette palette, DiffLineKind kind) => kind switch
+    private (int Line, bool IsHandle, bool IsRight)? PlaceAt(Point at)
     {
-        DiffLineKind.Added => palette.Added,
-        DiffLineKind.Deleted => palette.Deleted,
-        DiffLineKind.Block => palette.Block,
-        DiffLineKind.Unchanged or DiffLineKind.Remark or _ => palette.Unchanged,
+        if (!_area.Contains(at) || RowAt(at.Y) is not { } row)
+        {
+            return null;
+        }
+
+        var (left, right) = (ChangeIn(_rows[row].Left), ChangeIn(_rows[row].Right));
+        if (at.X >= _handleLeft && at.X < _handleLeft + _handle)
+        {
+            return (left ?? right) is { } line ? (line, true, left == null) : null;
+        }
+
+        if (IsIn(_sides[0]))
+        {
+            return left is { } old ? (old, false, false) : null;
+        }
+
+        return _options.IsSplit && IsIn(_sides[1]) && right is { } added ? (added, false, true) : null;
+
+        bool IsIn(Side side) => at.X >= side.Gutter && at.X < side.Gutter + _gutter;
+
+        static int? ChangeIn(ShownLine? line) => line is { Kind: DiffLineKind.Added or DiffLineKind.Deleted } change ? change.Index : null;
+    }
+
+    // The row with the button, and what it does.
+    private (int Row, Expander Expander)? ExpanderAt(Point at)
+    {
+        if (!CanExpand || !_area.Contains(at) || at.X >= _area.X + ExpanderWidth || Rows.RowAt(at.Y - _area.Y) is not { } visualRow)
+        {
+            return null;
+        }
+
+        var row = RowOf(visualRow);
+        return ExpanderIn(_rows[row], visualRow - _starts[row]) is var expander and not Expander.None ? (row, expander) : null;
+    }
+
+    private int ExpanderWidth => _options.IsSplit ? _gutter : _handle + _gutter;
+
+    // Down on top, because it belongs to the lines above.
+    private static Expander ExpanderIn(DiffRow row, int visualRow)
+    {
+        if (row.Expander != (Expander.Up | Expander.Down))
+        {
+            return row.Expander;
+        }
+
+        return visualRow == 0 ? Expander.Down : Expander.Up;
+    }
+
+    private string? TipAt(Point at) => ExpanderAt(at)?.Expander switch
+    {
+        Expander.Up => "Expand Up",
+        Expander.Down => "Expand Down",
+        Expander.All => "Expand All",
+        _ => null,
     };
-
-    private void DrawBack(Canvas canvas, int row, Rectangle bounds, int number, (int First, int Last, TickState State) block, bool isHovered)
-    {
-        var palette = canvas.Palette;
-        var line = _diff!.Lines[row];
-        var colors = ColorsOf(palette, line.Kind);
-        var isChosen = Choice?.Has(row) == true;
-        var (gutter, edge) = (isChosen, isHovered) switch
-        {
-            (true, true) => (palette.Chosen.Hover, palette.Chosen.Edge),
-            (true, false) => (palette.Chosen.Gutter, palette.Chosen.Edge),
-            (false, true) => (colors.Hover, colors.Edge),
-            _ => (colors.Gutter, colors.Edge),
-        };
-        // Straight into the frame: nothing was drawn there before, and this runs for every line of every scrolled frame.
-        var numbers = new Rectangle(bounds.X + _handle, bounds.Y, _gutter, bounds.Height);
-        var one = canvas.Scaled(1);
-        Fill(numbers, gutter);
-        Fill(new Rectangle(numbers.Right - number - one, bounds.Y, one, bounds.Height), edge);
-        Fill(new Rectangle(numbers.Right - one, bounds.Y, one, bounds.Height), edge);
-        Fill(Rectangle.FromLTRB(numbers.Right, bounds.Top, bounds.Right, bounds.Bottom), colors.Background);
-        if (_handle > 0)
-        {
-            var handle = bounds with { Width = _handle };
-            var isPart = row >= block.First && row <= block.Last;
-            Fill(handle, HandleColor(isPart));
-            if (row == block.First && block.State != TickState.Off)
-            {
-                canvas.Icon(block.State == TickState.On ? Icons.Tick : Icons.Dash, handle, Palette.White, TickIcon);
-            }
-        }
-
-        if (isChosen)
-        {
-            canvas.Icon(Icons.Tick, numbers with { Width = canvas.Scaled(MarkWidth) }, palette.Chosen.Text, TickIcon);
-        }
-
-        void Fill(Rectangle part, uint color) => canvas.Frame.Fill(Rectangle.Intersect(part, _area), color);
-
-        uint HandleColor(bool isPart)
-        {
-            if (isPart)
-            {
-                return block.State == TickState.Off ? palette.EmptyHandle : palette.Chosen.Edge;
-            }
-
-            return line.Kind == DiffLineKind.Block ? colors.Gutter : palette.Unchanged.Edge;
-        }
-    }
-
-    private void DrawText(Canvas canvas, DiffLine line, Rectangle bounds, int number, bool isChosen)
-    {
-        var palette = canvas.Palette;
-        var mark = line.Kind switch
-        {
-            DiffLineKind.Added => "+",
-            DiffLineKind.Deleted => "-",
-            _ => string.Empty,
-        };
-        var right = bounds.X + _handle + _gutter;
-        DrawNumber(line.OldNumber, right - number);
-        DrawNumber(line.NewNumber, right);
-        var color = line.Kind is DiffLineKind.Block or DiffLineKind.Remark ? palette.BlockText : palette.Text;
-        var text = Rectangle.FromLTRB(right + canvas.Scaled(Padding), bounds.Top, bounds.Right, bounds.Bottom);
-        canvas.Fonts.Code.DrawCode(canvas.Dc, mark, text, color);
-        canvas.Fonts.Code.DrawCode(canvas.Dc, _diff!.TextOf(line), Rectangle.FromLTRB(text.Left + canvas.Scaled(MarkWidth), text.Top, text.Right, text.Bottom), color);
-
-        void DrawNumber(int value, int end)
-        {
-            if (value > 0)
-            {
-                canvas.Fonts.Code.DrawNumber(canvas.Dc, value, new Rectangle(end - number, bounds.Top, number - canvas.Scaled(NumberPadding), bounds.Height), isChosen ? palette.Chosen.Text : palette.LineNumber);
-            }
-        }
-    }
 }

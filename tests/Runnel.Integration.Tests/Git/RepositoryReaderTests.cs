@@ -138,7 +138,7 @@ public sealed class RepositoryReaderTests
     [Test]
     public async Task ReadDiff_WithoutLines_SaysWhy()
     {
-        _repository.Write("large.txt", new byte[RepositoryReader.MaxDiffBytes + 1]);
+        _repository.Write("large.txt", new byte[RepositoryReader.AskBytes + 1]);
         _repository.Write("binary.dat", [1, 0, 2]);
         _repository.Write("inner/.git/HEAD", "ref: refs/heads/main\n");
         _ = Directory.CreateDirectory(Path.Combine(_repository.Root, "own"));
@@ -157,11 +157,106 @@ public sealed class RepositoryReaderTests
     {
         _repository.Write("large.txt", "x\n");
         _repository.Commit();
-        _repository.Write("large.txt", string.Concat(Enumerable.Repeat("some line\n", RepositoryReader.MaxDiffBytes / 10)));
+        _repository.Write("large.txt", string.Concat(Enumerable.Repeat("some line\n", RepositoryReader.AskBytes / 10)));
 
         var diff = await _repository.Reader.ReadDiffAsync(new ChangedFile("large.txt", ChangeKind.Modified), "HEAD", default);
 
         Assert.That(diff.Note, Does.Contain("too large"));
+    }
+
+    [Test]
+    public async Task ReadDiff_LargeOne_IsShownWhenAskedFor()
+    {
+        _repository.Write("large.txt", string.Concat(Enumerable.Repeat("some line\n", RepositoryReader.AskBytes / 10 + 1)));
+        var file = new ChangedFile("large.txt", ChangeKind.New, IsTracked: false);
+
+        var held = await _repository.Reader.ReadDiffAsync(file, null, default);
+        var shown = await _repository.Reader.ReadDiffAsync(file, null, default, isForced: true);
+
+        Assert.That((held.IsHeldBack, shown.IsHeldBack, shown.Lines.Count), Is.EqualTo((true, false, (RepositoryReader.AskBytes / 10) + 2)));
+    }
+
+    [Test]
+    public async Task ReadDiff_WhitespaceHidden_HasOnlyTheOtherChanges()
+    {
+        _repository.Write("only.txt", "a\nb\n");
+        _repository.Write("both.txt", "a\nb\n");
+        _repository.Commit();
+        _repository.Write("only.txt", "  a\nb\n");
+        _repository.Write("both.txt", "  a\nc\n");
+
+        var only = await _repository.Reader.ReadDiffAsync(new ChangedFile("only.txt", ChangeKind.Modified), "HEAD", default, hidesWhitespace: true);
+        var both = await _repository.Reader.ReadDiffAsync(new ChangedFile("both.txt", ChangeKind.Modified), "HEAD", default, hidesWhitespace: true);
+
+        Assert.That((only.Note, both.Lines.Count(l => l.IsChange), both.HasChoice), Is.EqualTo(("Only whitespace changes found.", 2, false)));
+    }
+
+    [Test]
+    public async Task ReadContents_ChangedAndNewText_HasBothVersions()
+    {
+        _repository.Write("old name.cs", "// ü\nclass A;\nclass B;\nclass C;\n");
+        _repository.Commit();
+        _ = _repository.Git("mv", "old name.cs", "a.cs");
+        _repository.Write("a.cs", "// ü\nclass A;\nclass B;\nclass D;\n");
+        _repository.Write("new.cs", "class E;");
+
+        var renamed = await ContentsOf(new ChangedFile("a.cs", ChangeKind.Renamed, OldPath: "old name.cs"));
+        var added = await ContentsOf(new ChangedFile("new.cs", ChangeKind.New, IsTracked: false));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((renamed!.Old!.Line(1).ToString(), renamed.Old.Line(4).ToString(), renamed.New!.Line(4).ToString()), Is.EqualTo(("// ü", "class C;", "class D;")));
+            Assert.That(renamed.New.Tokens(4).ToArray(), Is.Not.Empty);
+            Assert.That((added!.Old, added.New!.Count), Is.EqualTo(((Runnel.Syntax.CodeColors?)null, 1)));
+        }
+    }
+
+    [Test]
+    public async Task ReadContents_BinaryFiles_HaveTheirSizesAndPictures()
+    {
+        var red = Convert.FromBase64String(Native.PictureDecoderTests.Red);
+        _repository.Write("data.bin", [1, 0, 2]);
+        _repository.Write("a.png", red);
+        _repository.Commit();
+        _repository.Write("data.bin", [1, 0, 2, 3]);
+        File.Delete(Path.Combine(_repository.Root, "a.png"));
+
+        var data = await ContentsOf(new ChangedFile("data.bin", ChangeKind.Modified));
+        var picture = await ContentsOf(new ChangedFile("a.png", ChangeKind.Deleted));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(data, Is.EqualTo(new FileContents { OldSize = 3, NewSize = 4 }));
+            Assert.That((picture!.OldSize, picture.OldPicture != null, picture.NewPicture, picture.NewSize), Is.EqualTo(((long?)red.Length, true, (Runnel.Native.Picture?)null, (long?)null)));
+        }
+    }
+
+    [Test]
+    public async Task ReadContents_OfCommits_DoesNotLookIntoTheFolder()
+    {
+        _repository.Write("a.txt", "one\n");
+        _repository.Commit();
+        _repository.Write("a.txt", "two\n");
+        _repository.Commit();
+        _repository.Write("a.txt", "three\n");
+        var file = new ChangedFile("a.txt", ChangeKind.Modified);
+        var diff = await _repository.Reader.ReadDiffAsync(file, "HEAD~", default, "HEAD");
+
+        var contents = await _repository.Reader.ReadContentsAsync(file, diff, "HEAD~", default, "HEAD");
+
+        Assert.That((contents!.Old!.Line(1).ToString(), contents.New!.Line(1).ToString()), Is.EqualTo(("one", "two")));
+    }
+
+    [Test]
+    public async Task ReadContents_LargeFile_HasNone()
+    {
+        _repository.Write("a.txt", new string('x', 2 << 20) + "\none\n");
+        _repository.Commit();
+        _repository.Write("a.txt", new string('x', 2 << 20) + "\ntwo\n");
+
+        var contents = await ContentsOf(new ChangedFile("a.txt", ChangeKind.Modified));
+
+        Assert.That((contents!.Old, contents.New), Is.EqualTo(((Runnel.Syntax.CodeColors?)null, (Runnel.Syntax.CodeColors?)null)));
     }
 
     [Test]
@@ -175,6 +270,9 @@ public sealed class RepositoryReaderTests
             Assert.That(RepositoryFiles.FindRoot(Path.GetPathRoot(_repository.Root)!), Is.Null);
         }
     }
+
+    private async Task<FileContents?> ContentsOf(ChangedFile file) =>
+        await _repository.Reader.ReadContentsAsync(file, await _repository.Reader.ReadDiffAsync(file, "HEAD", default), "HEAD", default);
 
     private async Task<string[]> DiffOf(string path)
     {

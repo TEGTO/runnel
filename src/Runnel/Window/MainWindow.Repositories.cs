@@ -219,9 +219,14 @@ internal sealed partial class MainWindow
                 case DiffRead { To: not null } read:
                     // Also for the one that is not on screen now, because it doesn't ask again.
                     var (isCommit, isStash) = (_history.Show(read), _changes.Stashed.Show(read));
-                    if (isCommit || isStash)
+                    if ((isCommit || isStash) && read.Diff.Note == null)
                     {
                         RedrawDiff();
+                    }
+                    else if (isCommit || isStash)
+                    {
+                        // It may have a button.
+                        Redraw();
                     }
 
                     break;
@@ -230,6 +235,9 @@ internal sealed partial class MainWindow
                     break;
                 case DiffRead:
                     Redraw();
+                    break;
+                case ContentsRead read:
+                    ContentsWereRead(read);
                     break;
                 case ReadFailed when !RepositoryFiles.IsRoot(_path!):
                     Open(_path!, worker: null);

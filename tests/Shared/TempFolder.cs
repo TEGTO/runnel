@@ -24,6 +24,12 @@ internal sealed class TempFolder : IDisposable
     {
         try
         {
+            // Git protects what it has stored.
+            foreach (var file in new DirectoryInfo(Path).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                file.IsReadOnly = false;
+            }
+
             Directory.Delete(Path, recursive: true);
             return true;
         }

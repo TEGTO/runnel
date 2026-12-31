@@ -1,3 +1,5 @@
+using Runnel.Diff;
+
 namespace Runnel.Settings;
 
 internal enum Theme
@@ -43,6 +45,8 @@ internal sealed record AppSettings
     public bool SortsBranchesByName { get; init; }
 
     public PictureSource Pictures { get; init; } = PictureSource.All;
+
+    public DiffOptions Diff { get; init; } = new();
 
     // As it was when the window was last closed.
     public WindowPlace? Window { get; init; }

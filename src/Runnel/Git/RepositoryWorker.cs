@@ -27,12 +27,15 @@ internal sealed record StashRead(string Commit, CommitChanges Changes) : Reposit
 // To is null for the changes in the folder.
 internal sealed record DiffRead(ChangedFile File, FileDiff Diff, string? To = null) : RepositoryEvent;
 
+// Follows the DiffRead with that diff when there is more to know about the file.
+internal sealed record ContentsRead(FileDiff Diff, FileContents Contents) : RepositoryEvent;
+
 internal sealed record ReadFailed(string Reason) : RepositoryEvent;
 
 // One open repository. The window asks and collects the answers later; it never waits.
 internal sealed class RepositoryWorker : IDisposable
 {
-    private sealed record DiffRequest(ChangedFile File, string? From, string? To);
+    private sealed record DiffRequest(ChangedFile File, string? From, string? To, bool HidesWhitespace, bool IsForced);
 
     private sealed record ChangesRequest(Commit Oldest, Commit Newest);
 
@@ -54,7 +57,15 @@ internal sealed class RepositoryWorker : IDisposable
     public RepositoryWorker(GitRunner git, string root)
     {
         (_git, _root, _reader, _history) = (git, root, new RepositoryReader(git, root), new HistoryReader(git, root));
-        var readDiff = Reporting<DiffRequest>(async (r, cancel) => Finish(new DiffRead(r.File, await _reader.ReadDiffAsync(r.File, r.From, cancel, r.To), r.To)));
+        var readDiff = Reporting<DiffRequest>(async (r, cancel) =>
+        {
+            var diff = await _reader.ReadDiffAsync(r.File, r.From, cancel, r.To, r.HidesWhitespace, r.IsForced);
+            Finish(new DiffRead(r.File, diff, r.To));
+            if (await _reader.ReadContentsAsync(r.File, diff, r.From, cancel, r.To) is { } contents)
+            {
+                Finish(new ContentsRead(diff, contents));
+            }
+        });
         _diffs = new Latest<DiffRequest>(readDiff, _closing.Token);
         _oldDiffs = new Latest<DiffRequest>(readDiff, _closing.Token);
         _histories = new Latest<HistoryRequest>(Reporting<HistoryRequest>(ReadHistoryAsync), _closing.Token);
@@ -106,7 +117,8 @@ internal sealed class RepositoryWorker : IDisposable
     }
 
     // Each answers with its own event, and only the last one asked for is read to the end.
-    public void ReadDiff(ChangedFile file, string? from, string? to = null) => (to == null ? _diffs : _oldDiffs).Ask(new DiffRequest(file, from, to));
+    public void ReadDiff(ChangedFile file, string? from, string? to = null, bool hidesWhitespace = false, bool isForced = false) =>
+        (to == null ? _diffs : _oldDiffs).Ask(new DiffRequest(file, from, to, hidesWhitespace, isForced));
 
     public void ReadHistory(HistoryRequest request) => _histories.Ask(request);
 

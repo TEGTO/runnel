@@ -7,6 +7,7 @@ internal static class DiffParser
 {
     public const string NoFinalBreak = "\\ No newline at end of file";
     private const string Binary = "This binary file has changed.";
+    private const string Pointer = "version https://git-lfs.github.com/spec/v1";
 
     // Reads the patch of one file.
     public static FileDiff Parse(string patch)
@@ -42,10 +43,21 @@ internal static class DiffParser
             }
         }
 
+        if (OnlyLineEnds(patch, lines) is { } ends)
+        {
+            return FileDiff.Only(ends);
+        }
+
+        if (lines.Count > 1 && patch.AsSpan(lines[1].Start, lines[1].Length).SequenceEqual(Pointer))
+        {
+            return FileDiff.Only("This file is stored with Git LFS.") with { Sizes = (SizeIn(patch, lines, DiffLineKind.Added), SizeIn(patch, lines, DiffLineKind.Deleted)) };
+        }
+
         return new FileDiff(lines.Count == 0 ? string.Empty : patch, lines, lines.Count > 0 ? null : note ?? "The content has not changed.")
         {
             HasChoice = !isSubmodule && lines.Count > 0,
             IsBinary = note == Binary,
+            IsSubmodule = isSubmodule,
         };
 
         void Add(ReadOnlySpan<char> line, int start)
@@ -65,6 +77,52 @@ internal static class DiffParser
             (oldNumber, oldLeft) = isOld ? (oldNumber + 1, oldLeft - 1) : (oldNumber, oldLeft);
             (newNumber, newLeft) = isNew ? (newNumber + 1, newLeft - 1) : (newNumber, newLeft);
         }
+    }
+
+    // Says so when every line has come back with nothing but another end.
+    private static string? OnlyLineEnds(string patch, List<DiffLine> lines)
+    {
+        var deleted = new Queue<DiffLine>();
+        var (toWindows, toUnix) = (false, false);
+        foreach (var line in lines)
+        {
+            if (line.Kind == DiffLineKind.Deleted)
+            {
+                deleted.Enqueue(line);
+            }
+            else if (line.Kind == DiffLineKind.Added)
+            {
+                if (!deleted.TryDequeue(out var old) || HasReturn(old) == HasReturn(line) || !patch.AsSpan(old.Start, old.Length).SequenceEqual(patch.AsSpan(line.Start, line.Length)))
+                {
+                    return null;
+                }
+
+                toWindows |= HasReturn(line);
+                toUnix |= !HasReturn(line);
+            }
+            else if (deleted.Count > 0 && line.Kind != DiffLineKind.Remark)
+            {
+                return null;
+            }
+        }
+
+        return (deleted.Count, toWindows, toUnix) switch
+        {
+            (0, true, false) => "Only the line endings have changed, from LF to CRLF.",
+            (0, false, true) => "Only the line endings have changed, from CRLF to LF.",
+            (0, true, true) => "Only the line endings have changed.",
+            _ => null,
+        };
+
+        bool HasReturn(DiffLine line) => line.Start + line.Length < patch.Length && patch[line.Start + line.Length] == '\r';
+    }
+
+    // As the pointer to the file says it, in the version that doesn't have the other kind of lines.
+    private static long? SizeIn(string patch, List<DiffLine> lines, DiffLineKind other)
+    {
+        const string Size = "size ";
+        var line = lines.Find(l => l.Kind != other && patch.AsSpan(l.Start, l.Length).StartsWith(Size));
+        return line.Length > 0 && long.TryParse(patch.AsSpan(line.Start + Size.Length, line.Length - Size.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var size) ? size : null;
     }
 
     // A file Git doesn't know yet: everything in it is new.

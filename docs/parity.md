@@ -97,6 +97,12 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Squash by menu | Onto the oldest of the selected commits | Its place in the history stays |
 | Worktrees | No "Open worktree in new window" | One window |
 | Worktrees | A tree as the icon instead of a folder | The folder stands for repositories already |
+| Diff, pictures | Only beside each other: no swipe, onion skin or difference | PRD FR-D6 |
+| Diff | No minimap | Not in the PRD |
+| Diff | Changes of line endings alone, of the file mode alone and of files in Git LFS are said in words, and binary files have their sizes | PRD FR-D7, FR-D9 |
+| Diff | Long lines don't ask before they are shown, only large diffs do | They are fast here |
+| Diff, search | Marks what is found while typing | Nobody has to press Enter first |
+| Diff | Clicking twice on a word selects only that, also across a changed part | As in an editor |
 | Questions of Git | One dialog for each, as Git asks | Works for every host and for SSH |
 
 ## Comes later
@@ -104,14 +110,23 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Where | Milestone |
 |---|---|
 | Fetching in the background | M8 |
-| "No newline at end of file" on the line itself instead of on its own | M7 |
-| Diff options, expanding unchanged lines | M7 |
 | Changes and ahead/behind in the repository list, Pull all | M8 |
 
 ## Open
 
 | Where | Difference |
 |---|---|
+| Diff | Expanding a single gap and choosing single lines need the mouse; the whole file and the options can be reached with Tab |
+| Diff, colours | Names of variables, parameters and many types have no colour of their own; `self` in Python and `<?xml ?>` are red |
+| Diff, colours | Keys in JSON have a colour |
+| Diff, header | The gear is grey and gets brighter instead of the other way round; block headers are 20 px high per button instead of 23 |
+| Diff, split | Block headers have a darker field behind the button; the strip in the middle goes away while whitespace is hidden |
+| Diff | The compact diff after the whole file has no single gaps open any more |
+| Diff | Letters that the code font doesn't have, such as Chinese ones, are smaller; emoji have one colour |
+| Diff options | No arrow and no shadow; nothing has the focus until a key is pressed |
+| Diff, whitespace hidden | The question about lines is a dialog, not a balloon |
+| Diff, search | No cross to clear it, and nothing says that nothing was found |
+| Pictures | Old and new stand in the middle of their halves; the difference in size has no colour |
 | Dialogs | No shadow around the box |
 | Pictures of authors | A single one in the graph is 7 px further left; dependabot and other bots have the pattern of GitHub instead of their logo |
 | Commit message | The icon for co-authors is 2 px narrower; long names of co-authors end in "…" and have a tooltip instead of more lines |
@@ -159,3 +174,4 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M6 | First review: a new file was lost after bringing changes to a branch that has one with its name; a dialog stayed open for another repository and acted on that; Abort forgot where to go back to after another repository was open; the sides of a conflict in a reorder had each other's names; a switch that had worked was called a failure; diffs in the history stayed empty; the toolbar said "Detached HEAD" while commits were reordered; menus and the line below the toolbar could not be reached with the keyboard |
 | M6 | Second review: new files that a file or folder was in the way of were lost after "Done"; "Done" and Abort took the stash of Runnel for one that was restored in a terminal; the way back was forgotten when another repository was opened before the operation had stopped |
 | M6b | First review: co-authors after an indented block of code were lost for Git; a click beside the button for co-authors selected the whole description; a long title in a dialog was scrolled out of sight; many co-authors covered the list of files |
+| M7 | First review: a changed emoji was cut into halves; selecting text beyond the edge scrolled only while the mouse moved; the bar for long lines covered the last line; the whole file was not kept for the next one; the buttons above the diff could not be reached with Tab |

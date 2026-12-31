@@ -31,4 +31,24 @@ public sealed class PictureDecoderTests
 
         Assert.That(PictureDecoder.Decode(file, 20), Is.Null);
     }
+
+    [Test]
+    public void DecodeWhole_LargerThanWanted_IsShrunkButKnowsItsSize()
+    {
+        var picture = PictureDecoder.DecodeWhole(Convert.FromBase64String(Red), 1);
+
+        Assert.That((picture!.Stored, picture.Pixels.Length, picture.Size.Width >= 1), Is.EqualTo((new System.Drawing.Size(1, 1), 1, true)));
+    }
+
+    [Test]
+    public void Scaled_ToHalf_AveragesThePixels()
+    {
+        var picture = new Picture(new(2, 2), new(2, 2), [0xFF000000, 0xFF0000FF, 0xFF000000, 0xFF0000FF]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(picture.Scaled(new(1, 1)), Is.EqualTo([0xFF00007F]));
+            Assert.That(picture.Scaled(new(2, 1)), Is.EqualTo([0xFF000000, 0xFF0000FF]));
+        }
+    }
 }

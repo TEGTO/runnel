@@ -1,3 +1,4 @@
+using Runnel.Diff;
 using System.Text.Json;
 
 namespace Runnel.Settings;
@@ -20,6 +21,9 @@ internal static class SettingsStore
         json.WriteString(nameof(AppSettings.Editor), settings.Editor);
         json.WriteBoolean(nameof(AppSettings.SortsBranchesByName), settings.SortsBranchesByName);
         json.WriteString(nameof(AppSettings.Pictures), settings.Pictures.ToString());
+        json.WriteBoolean(nameof(DiffOptions.IsSplit), settings.Diff.IsSplit);
+        json.WriteBoolean(nameof(DiffOptions.HidesWhitespace), settings.Diff.HidesWhitespace);
+        json.WriteBoolean(nameof(DiffOptions.WrapsLines), settings.Diff.WrapsLines);
         if (settings.Window is { } window)
         {
             json.WriteStartObject(nameof(AppSettings.Window));
@@ -53,6 +57,12 @@ internal static class SettingsStore
                 Editor = JsonFile.Text(json, nameof(AppSettings.Editor)),
                 SortsBranchesByName = JsonFile.Flag(json, nameof(AppSettings.SortsBranchesByName)) ?? defaults.SortsBranchesByName,
                 Pictures = JsonFile.Name<PictureSource>(json, nameof(AppSettings.Pictures)) ?? defaults.Pictures,
+                Diff = new DiffOptions
+                {
+                    IsSplit = JsonFile.Flag(json, nameof(DiffOptions.IsSplit)) ?? defaults.Diff.IsSplit,
+                    HidesWhitespace = JsonFile.Flag(json, nameof(DiffOptions.HidesWhitespace)) ?? defaults.Diff.HidesWhitespace,
+                    WrapsLines = JsonFile.Flag(json, nameof(DiffOptions.WrapsLines)) ?? defaults.Diff.WrapsLines,
+                },
                 Window = ReadWindow(json),
             };
     }

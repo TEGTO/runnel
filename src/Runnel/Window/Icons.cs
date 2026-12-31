@@ -45,8 +45,24 @@ internal static class Icons
     public static readonly PointF[][] Worktree = [Box(1.3f, 1.5f, 5.4f, 3.6f), Box(9.3f, 6.2f, 5.4f, 3.6f), Box(9.3f, 10.9f, 5.4f, 3.6f), [new(4, 5.1f), new(4, 12.7f), new(9.3f, 12.7f)], [new(4, 8), new(9.3f, 8)]];
     public static readonly PointF[][] Reset = [Arc(8, 8.5f, 5.5f, -150, 130), [new(2.8f, 2.2f), new(3.2f, 5.9f), new(6.9f, 5.6f)]];
     public static readonly PointF[][] AddPerson = [Circle(6, 4.6f, 2.8f), [new(1, 14), new(1.2f, 12), new(2.4f, 10.4f), new(4.2f, 9.6f), new(7.8f, 9.6f), new(9.6f, 10.4f), new(10.8f, 12), new(11, 14)], [new(13, 4.5f), new(13, 9.5f)], [new(10.5f, 7), new(15.5f, 7)]];
+    public static readonly PointF[][] Gear = [Circle(8, 8, 2.2f), [.. Enumerable.Range(0, 33).Select(i => Spoke(i))]];
+    public static readonly PointF[][] ExpandUp = [[new(8, 9), new(8, 2.5f)], [new(5, 5.3f), new(8, 2.3f), new(11, 5.3f)], .. Dots(12.5f)];
+    public static readonly PointF[][] ExpandDown = [.. ExpandUp.Select(line => line.Select(p => new PointF(p.X, Side - p.Y)).ToArray())];
+    public static readonly PointF[][] Unfold = [[new(8, 5.5f), new(8, 1.5f)], [new(5.5f, 3.8f), new(8, 1.3f), new(10.5f, 3.8f)], [new(8, 10.5f), new(8, 14.5f)], [new(5.5f, 12.2f), new(8, 14.7f), new(10.5f, 12.2f)], .. Dots(8)];
+    public static readonly PointF[][] Fold = [[new(8, 1.5f), new(8, 5.5f)], [new(5.5f, 3.2f), new(8, 5.7f), new(10.5f, 3.2f)], [new(8, 14.5f), new(8, 10.5f)], [new(5.5f, 12.8f), new(8, 10.3f), new(10.5f, 12.8f)], .. Dots(8)];
+    public static readonly PointF[][] NoBreak = [[new(14, 4.5f), new(14, 8.5f), new(4, 8.5f)], [new(7, 5.5f), new(4, 8.5f), new(7, 11.5f)]];
     // Runnel's own.
     public static readonly PointF[][] Drop = [[new(8, 1.2f), .. Arc(8, 9.6f, 5, -30, 210), new(8, 1.2f)], Arc(8, 9.6f, 2.4f, 20, 100)];
+
+    private static PointF[][] Dots(float y) => [[new(2, y), new(3.6f, y)], [new(5.6f, y), new(7.2f, y)], [new(9.2f, y), new(10.8f, y)], [new(12.8f, y), new(14, y)]];
+
+    // Eight teeth with four points each.
+    private static PointF Spoke(int i)
+    {
+        var (sin, cos) = MathF.SinCos((i - 0.5f) * MathF.PI / 16);
+        var radius = i % 4 < 2 ? 6.8f : 5;
+        return new(8 + (radius * cos), 8 + (radius * sin));
+    }
 
     private static PointF[] StatusBox => [new(3, 1.8f), new(13, 1.8f), new(14.2f, 3), new(14.2f, 13), new(13, 14.2f), new(3, 14.2f), new(1.8f, 13), new(1.8f, 3), new(3, 1.8f)];
 

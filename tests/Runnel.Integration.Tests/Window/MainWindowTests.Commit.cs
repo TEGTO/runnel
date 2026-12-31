@@ -444,7 +444,10 @@ public sealed partial class MainWindowTests
         _ = PixelAt(Client(1, 1));
         Press(KeyTab);
         Press(KeyTab);
+        // The last one before the list is the button for the diff options.
+        Press(KeyTab);
         Press(KeyDown, KeyShift);
+        Press(KeyTab, KeyShift);
         Press(KeyTab, KeyShift);
         Press(KeyEnter);
 

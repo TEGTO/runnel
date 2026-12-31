@@ -34,11 +34,11 @@ internal sealed partial class MainWindow
         new("&Redo", "Ctrl+Y", null),
         null,
         new("Cu&t", "Ctrl+X", ForField(f => f.Send(PInvoke.WM_CUT))),
-        new("&Copy", "Ctrl+C", ForField(f => f.Send(PInvoke.WM_COPY))),
+        new("&Copy", "Ctrl+C", ForField(f => f.Send(PInvoke.WM_COPY)) ?? ForSelectedCode(d => d.CopySelection)),
         new("&Paste", "Ctrl+V", ForField(f => f.Send(PInvoke.WM_PASTE))),
-        new("Select &all", "Ctrl+A", ForField(f => f.SelectAll())),
+        new("Select &all", "Ctrl+A", ForField(f => f.SelectAll()) ?? ForSelectedCode(d => d.SelectAll)),
         null,
-        new("&Find", "Ctrl+F", IsShowingHistory ? _history.Search!.Focus : null),
+        new("&Find", "Ctrl+F", FindAction),
     ]);
 
     private Menu ViewMenu => new("View",
