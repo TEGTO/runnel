@@ -258,6 +258,7 @@ dotnet_style_prefer_simplified_interpolation = true:warning
 dotnet_style_prefer_collection_expression = when_types_loosely_match:warning
 
 dotnet_diagnostic.CS8618.severity = error
+dotnet_diagnostic.IDE0005.severity = warning
 
 # S3871: an application has no callers outside the assembly, so its exceptions stay internal like everything else.
 dotnet_diagnostic.S3871.severity = none
