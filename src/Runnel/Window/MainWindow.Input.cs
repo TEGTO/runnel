@@ -1,4 +1,6 @@
+using Runnel.Branches;
 using Runnel.Native;
+using Runnel.Repositories;
 using Runnel.Settings;
 using System.Diagnostics;
 using System.Drawing;
@@ -7,6 +9,7 @@ using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Runnel.Window;
 
@@ -14,10 +17,8 @@ namespace Runnel.Window;
 internal sealed unsafe partial class MainWindow
 {
     private const int WheelNotch = 120;
-    // As in Desktop Plus, at 96 dpi.
-    private const int PixelsPerNotch = 100;
-    // How quickly it gets there, per second: nine tenths of the way in a tenth of a second.
-    private const double GlideSpeed = 38;
+    // At 96 dpi.
+    private const int WheelLine = 16;
     private const double FirstGlide = 0.008;
     private const int TipReach = 10;
     private const int MaxTipTarget = 60;
@@ -57,6 +58,7 @@ internal sealed unsafe partial class MainWindow
     // Or until the mouse button went down, which takes the keyboard away from it.
     private InlineEdit? _fieldPressed;
     private bool _altAlone;
+    private const nint ScanCode = 0xFF0000;
     // Had the keyboard when another program was chosen.
     private HWND _focusBefore;
     // The list whose thumb is moved.
@@ -70,6 +72,8 @@ internal sealed unsafe partial class MainWindow
     private int _focusedStop;
     // Once it was moved. Saved with the window's place.
     private int? _sidebar;
+    // Then the text fields are drawn into the frame: as windows of their own they would move apart from it, and flicker.
+    private bool _isResizing;
     private bool _isActive = true;
     // The same for the files of a commit or a stash.
     private int? _files;
@@ -92,7 +96,7 @@ internal sealed unsafe partial class MainWindow
         PInvoke.WM_MOUSEWHEEL => Done(() => Wheel((short)(wParam.Value >> 16), ClientPoint(lParam))),
         PInvoke.WM_MOUSEHWHEEL => Done(() => WheelSideways((short)(wParam.Value >> 16))),
         PInvoke.WM_KEYDOWN => Key((int)wParam.Value) ? 0 : null,
-        PInvoke.WM_SYSKEYDOWN => AltKey((int)wParam.Value) ? 0 : null,
+        PInvoke.WM_SYSKEYDOWN => AltKey((int)wParam.Value, isPressed: (lParam.Value & ScanCode) != 0) ? 0 : null,
         PInvoke.WM_SYSKEYUP or PInvoke.WM_SYSCHAR => AltEnds(msg, (int)wParam.Value),
         PInvoke.WM_COMMAND when FieldOf(new HWND(lParam.Value)) is { } field => Done(() => FieldSays(field, (uint)(wParam.Value >> 16))),
         PInvoke.WM_CTLCOLOREDIT or PInvoke.WM_CTLCOLORSTATIC => FieldOf(new HWND(lParam.Value))?.Colors(new HDC((nint)wParam.Value), _palette),
@@ -170,13 +174,16 @@ internal sealed unsafe partial class MainWindow
         {
             // Of something in it.
             HideTip();
-            // Shown again first, because what isn't there can't have the keyboard.
-            var field = _fieldBefore;
-            _fieldBefore = null;
+            if (popup is Dialog dialog)
+            {
+                CloseMoving(dialog);
+            }
+
             // A button of it that is held down is gone.
             _drop = null;
-            // It can be on the other tab by now.
-            field = field != null && Fields.Contains(field) ? field : null;
+            var hasBelow = _below.TryPop(out var below);
+            // Shown again first, because what isn't there can't have the keyboard. It can be on the other tab by now.
+            var field = hasBelow ? below!.Edit : Fields.FirstOrDefault(f => f == _fieldBefore);
             field?.Return();
             if (field == null)
             {
@@ -184,9 +191,12 @@ internal sealed unsafe partial class MainWindow
             }
 
             popup.Dispose();
-            if (_below != null)
+            _popup = below;
+            _fieldBefore = hasBelow ? _fieldBefore : null;
+            (below as RepositoryPopup)?.Refresh();
+            if (_motion != null)
             {
-                (_popup, _below) = (_below, null);
+                _ = below?.Edit?.CutOut(new Rectangle(Point.Empty, ClientSize));
             }
 
             Redraw();
@@ -201,13 +211,15 @@ internal sealed unsafe partial class MainWindow
     private void ShowTip()
     {
         _ = PInvoke.KillTimer(Handle, TipTimer);
-        if (_drag == null && _contextMenu == null && _mouse is { } at && HotAt(at) is { } area && (area.Tip ?? area.TipAt?.Invoke(at)) is { } text)
+        if (_drag == null && _contextMenu == null && _mouse is { } at && HotAt(at) is { } area && HasTip(area, at))
         {
-            var place = area.TipFor?.Invoke(at) ?? area.Bounds;
-            _tip = place.Width <= MaxTipTarget * _dpiScale ? new ToolTip(text, place) : TipAt(text, at);
+            var (text, place) = (area.Tip ?? area.TipAt?.Invoke(at) ?? string.Empty, area.TipFor?.Invoke(at) ?? area.Bounds);
+            _tip = (place.Width <= MaxTipTarget * _dpiScale ? new ToolTip(text, place) : TipAt(text, at)) with { By = area.MadeByAt?.Invoke(at) };
             Redraw();
         }
     }
+
+    private static bool HasTip(HotArea area, Point at) => (area.Tip ?? area.TipAt?.Invoke(at)) != null || area.MadeByAt?.Invoke(at) != null;
 
     // For something wide: below the mouse, not below its middle.
     private ToolTip TipAt(string text, Point at) => new(text, Rectangle.Inflate(new Rectangle(at, Size.Empty), (int)(TipReach * _dpiScale), (int)(TipReach * _dpiScale)));
@@ -222,14 +234,57 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
-    // Instead of what was open.
-    private void OpenPopup(Func<Popup> create)
+    private bool IsListOpen => _popup is RepositoryPopup or BranchPopup { IsForDrop: false };
+
+    // Before a dialog that is not about what is in the list.
+    private void CloseList()
     {
-        ClosePopup();
+        if (IsListOpen)
+        {
+            ClosePopup();
+        }
+    }
+
+    // The one that is open, also below a dialog.
+    private T? Opened<T>() where T : Popup => _popup as T ?? _below.OfType<T>().FirstOrDefault();
+
+    // Instead of what was open. A dialog leaves the list it was opened from below it.
+    private void OpenPopup(Func<Popup> create, bool isDialog = false)
+    {
+        if (!isDialog || !IsListOpen)
+        {
+            ClosePopup();
+        }
+
+        // The one that lay below a dialog.
+        if (!isDialog)
+        {
+            CloseList();
+        }
+
         HideTip();
-        _fieldBefore = FocusedField ?? _fieldPressed;
+        if (isDialog && IsListOpen)
+        {
+            _popup!.Edit?.Hide();
+            _below.Push(_popup);
+        }
+
+        if (_below.Count == 0)
+        {
+            _fieldBefore = FocusedField ?? _fieldPressed;
+        }
+
         _ = PInvoke.SetFocus(Handle);
         _popup = create();
+        if (_services.IsAnimated && _popup is Dialog)
+        {
+            Move(new DialogMotion(isOpening: true));
+        }
+        else if (_motion != null)
+        {
+            StopMoving();
+        }
+
         Redraw();
     }
 
@@ -270,7 +325,7 @@ internal sealed unsafe partial class MainWindow
 
     private void StartTip(HotArea? hot, Point? at)
     {
-        if (at is { } over && (hot?.Tip ?? hot?.TipAt?.Invoke(over)) != null)
+        if (at is { } over && hot != null && HasTip(hot, over))
         {
             _ = PInvoke.SetTimer(Handle, TipTimer, TipDelay, null);
         }
@@ -306,7 +361,9 @@ internal sealed unsafe partial class MainWindow
         {
             ShownDiff?.Leave();
         }
-        else if (_popup == null && DiffArea.Contains(at))
+
+        // Pressing a row gives it back. Moving the list with its bar leaves it alone.
+        if (_popup == null && hot?.Scrolled == null)
         {
             _changes.LoseFocus();
             _history.LoseFocus();
@@ -319,7 +376,7 @@ internal sealed unsafe partial class MainWindow
             {
                 _ = PInvoke.SetCapture(Handle);
                 (_drag, _drop, _held) = (drag, area.Drop, area.Scrolled);
-                if (area.IsText != null)
+                if (area.IsText != null || area.Drop != null)
                 {
                     _ = PInvoke.SetTimer(Handle, DragTimer, DragDelay, null);
                 }
@@ -331,7 +388,7 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
-    // Goes on scrolling while the mouse rests above or below the text.
+    // Goes on scrolling while the mouse rests above or below the text, or near the end of the list.
     private void DragOn()
     {
         if (_mouse is { } at && !DiffArea.Contains(at))
@@ -358,9 +415,15 @@ internal sealed unsafe partial class MainWindow
     private void StopDragging()
     {
         _drag = null;
-        if (_held != null)
+        if (_isResizing)
         {
-            _held = null;
+            // Hidden meanwhile, it has lost the keyboard.
+            (_popup as RepositoryPopup)?.Edit.Return();
+        }
+
+        if (_held != null || _isResizing)
+        {
+            (_held, _isResizing) = (null, false);
             Redraw();
         }
 
@@ -369,6 +432,10 @@ internal sealed unsafe partial class MainWindow
         {
             _drop = null;
             _history.StopMoving();
+            if (_popup is BranchPopup { IsForDrop: true })
+            {
+                ClosePopup();
+            }
         }
     }
 
@@ -381,6 +448,17 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
+    // As far as the mouse settings of Windows say: some lines, or a whole screen.
+    public int PixelsPerNotch
+    {
+        get
+        {
+            uint lines = 3;
+            _ = PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+            return (int)Math.Min((double)lines * WheelLine * _dpiScale, ClientSize.Height);
+        }
+    }
+
     private void Wheel(int delta, Point at)
     {
         HideTip();
@@ -390,7 +468,7 @@ internal sealed unsafe partial class MainWindow
             return;
         }
 
-        _wheel += delta * (int)(PixelsPerNotch * _dpiScale);
+        _wheel += delta * PixelsPerNotch;
         var pixels = _wheel / WheelNotch;
         _wheel -= pixels * WheelNotch;
         // Touchpads send parts of a notch, so many of them that it is smooth already.
@@ -416,14 +494,14 @@ internal sealed unsafe partial class MainWindow
     // A timer of Windows is late and out of step with the screen, which looks like stuttering.
     private void FollowScreen()
     {
-        while (_isGliding)
+        while (_isGliding || _isMoving)
         {
             if (PInvoke.DwmFlush().Failed)
             {
                 Thread.Sleep(10);
             }
 
-            if (_isGliding && Interlocked.Exchange(ref _isGlideAsked, 1) == 0)
+            if ((_isGliding || _isMoving) && Interlocked.Exchange(ref _isGlideAsked, 1) == 0)
             {
                 _ = PInvoke.PostMessage(Handle, WmGlide, 0, 0);
             }
@@ -440,13 +518,19 @@ internal sealed unsafe partial class MainWindow
             GlideBy(seconds);
         }
 
+        if (_isMoving)
+        {
+            _ = PInvoke.InvalidateRect(Handle, (RECT*)null, false);
+            _ = PInvoke.UpdateWindow(Handle);
+        }
+
         // Not before it is drawn: then there would always be a next one, and Windows tells of the mouse and the keyboard only after those.
         _ = Interlocked.Exchange(ref _isGlideAsked, 0);
     }
 
     private void GlideBy(double seconds)
     {
-        (_glide, var step) = _glide.After(seconds, GlideSpeed);
+        (_glide, var step) = _glide.After(seconds);
         if (step != 0)
         {
             ScrollBy(step, _glideAt);
@@ -735,9 +819,10 @@ internal sealed unsafe partial class MainWindow
     }
 
     // Alt together with a letter opens the menu that has it underlined; pressed alone it opens the first one.
-    private bool AltKey(int key)
+    // Editors send an Alt that nobody pressed, which has no scan code, to be allowed to come to the front.
+    private bool AltKey(int key, bool isPressed)
     {
-        _altAlone = key == Keyboard.Alt;
+        _altAlone = key == Keyboard.Alt && isPressed;
         if (_popup is { IsDialog: true } || key == Keyboard.Alt)
         {
             return false;
@@ -806,6 +891,7 @@ internal sealed unsafe partial class MainWindow
         var start = SidebarWidth(ClientSize.Width);
         return to =>
         {
+            _isResizing = true;
             _sidebar = Limited(start + (int)((to.X - from.X) / _dpiScale), ClientSize.Width);
             Redraw();
         };

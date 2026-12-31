@@ -23,7 +23,7 @@ public sealed class SettingsStoreTests
     [Test]
     public void Save_ChangedSettings_LoadReturnsThem()
     {
-        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, IsTree = true, Pictures = PictureSource.Host, Editor = "Zed", Terminal = Terminal.GitBash, FetchMinutes = 15, UpdatesByRebase = true, AlwaysShowsWorktrees = true, Skipped = Prompts.Discard | Prompts.ForcePush, OnSwitch = ChangesOnSwitch.Leave, WarnsOfLongSummary = false, Diff = new DiffOptions { IsSplit = true, HidesWhitespace = true, WrapsLines = false }, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
+        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, IsTree = true, Pictures = PictureSource.Host, Editor = "Zed", Terminal = Terminal.GitBash, FetchMinutes = 15, UpdatesByRebase = true, AlwaysShowsWorktrees = false, UpdatesItself = false, RecentRepositories = 10, BranchNames = BranchNames.NotDefault, CountsChanges = true, Skipped = Prompts.Discard | Prompts.ForcePush, OnSwitch = ChangesOnSwitch.Leave, WarnsOfLongSummary = false, Diff = new DiffOptions { IsSplit = true, HidesWhitespace = true, WrapsLines = false }, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
 
         SettingsStore.Save(_path, settings);
 

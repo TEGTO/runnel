@@ -44,6 +44,29 @@ internal static class NameFilter
     {
         var font = isBold ? canvas.Fonts.Bold : canvas.Fonts.Text;
         var marks = isBold || font.Measure(name) + canvas.Scaled(filter.Length) > bounds.Width ? [] : Marks(name, filter);
+        Draw(canvas, name, marks, bounds, color, font);
+    }
+
+    public static void Draw(Canvas canvas, string name, List<Range> marks, Rectangle bounds, uint color) => Draw(canvas, name, marks, bounds, color, canvas.Fonts.Text);
+
+    public static int Measure(Canvas canvas, string name, List<Range> marks)
+    {
+        var (width, at) = (0, 0);
+        foreach (var mark in marks)
+        {
+            width += canvas.Fonts.Text.Measure(name[at..mark.Start.Value]) + canvas.Fonts.Bold.Measure(name[mark]);
+            at = mark.End.Value;
+        }
+
+        return width + canvas.Fonts.Text.Measure(name[at..]);
+    }
+
+    // Of a part of the name.
+    public static List<Range> Within(List<Range> marks, int start, int end) =>
+        [.. marks.Where(m => m.End.Value > start && m.Start.Value < end).Select(m => (Math.Max(start, m.Start.Value) - start)..(Math.Min(end, m.End.Value) - start))];
+
+    private static void Draw(Canvas canvas, string name, List<Range> marks, Rectangle bounds, uint color, TextPainter font)
+    {
         var (x, at) = (bounds.X, 0);
         foreach (var mark in marks)
         {

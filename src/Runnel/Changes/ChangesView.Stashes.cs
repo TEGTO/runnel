@@ -22,18 +22,15 @@ internal sealed record StashActions
 
     public Action<Stash, Point> ShowMenu { get; init; } = (_, _) => { };
 
-    // What the button does that brings the changes back, and the list to choose it from.
-    public Func<bool> Keeps { get; init; } = () => false;
-
-    public Action<Rectangle> ChooseKeeps { get; init; } = _ => { };
+    // Below the button that brings the changes back.
+    public Action<Stash, Point> ShowRestoreMenu { get; init; } = (_, _) => { };
 }
 
 // The stashes between the files and the commit message. The open one takes the place of the diff.
 internal sealed partial class ChangesView
 {
     private const int MaxStashRows = 6;
-    private const int StashHeaderHeight = 143;
-    private const int StashSide = 20;
+    private const int StashHeaderHeight = 79;
     private const int StashArrowWidth = 23;
 
     private readonly RowList _stashRows = new();
@@ -120,29 +117,28 @@ internal sealed partial class ChangesView
             Toggle();
             return null;
         }, at => actions.Stashes.ShowMenu(stash, at), Tip: $"{TitleOf(stash)}\nOn {stash.Branch ?? "no branch"}, {stash.At.LocalDateTime:yyyy-MM-dd HH:mm}"));
-        var isLit = isOpen && _hasFocus && !_isInStash;
         if (isOpen || isOver || isFocused)
         {
-            canvas.Fill(Rectangle.Intersect(row, _stashArea), RowColor(palette, isOpen, isLit));
+            canvas.Fill(Rectangle.Intersect(row, _stashArea), isOpen ? Palette.Accent : palette.Selected);
         }
 
         DrawEdge(canvas, row, isFocused);
         var side = canvas.Scaled(Icons.Side);
         var icon = new Rectangle(row.X + canvas.Scaled(Padding), row.Y, side, row.Height);
-        canvas.Icon(Icons.Stash, icon, isLit ? Palette.White : palette.Notice.Icon);
+        canvas.Icon(Icons.Stash, icon, isOpen ? Palette.White : palette.Notice.Icon);
         var arrow = new Rectangle(row.Right - canvas.Scaled(Padding) - side, row.Y, side, row.Height);
-        canvas.Icon(Icons.Next, arrow, isLit ? Palette.White : palette.Text);
+        canvas.Icon(Icons.Next, arrow, isOpen ? Palette.White : palette.Text);
         var text = Rectangle.FromLTRB(icon.Right + canvas.Scaled(6), row.Top, arrow.Left - canvas.Scaled(5), row.Bottom);
         if (OwnStashes.Count > 1)
         {
             // Those without a name could not be told apart.
             var time = Ago.Text(stash.At, DateTimeOffset.Now);
             var width = canvas.Fonts.Small.Measure(time) + 1;
-            canvas.Fonts.Small.Draw(canvas.Dc, time, text with { X = text.Right - width, Width = width }, isLit ? Palette.White : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+            canvas.Fonts.Small.Draw(canvas.Dc, time, text with { X = text.Right - width, Width = width }, isOpen ? Palette.White : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
             text.Width -= width + canvas.Scaled(5);
         }
 
-        canvas.Fonts.Text.Draw(canvas.Dc, TitleOf(stash), text, isLit ? Palette.White : palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Text.Draw(canvas.Dc, TitleOf(stash), text, isOpen ? Palette.White : palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
 
         void Toggle() => OpenStash(stash.Commit == OpenedStash?.Commit ? null : stash);
     }
@@ -158,11 +154,11 @@ internal sealed partial class ChangesView
 
     private void DrawStash(Canvas canvas, Stash stash, Rectangle area)
     {
-        var (palette, side, gap) = (canvas.Palette, canvas.Scaled(StashSide), canvas.Scaled(Padding));
-        var title = new Rectangle(area.X + side, area.Y + canvas.Scaled(30), area.Width - (2 * side), canvas.Scaled(38));
-        var name = title with { Width = Math.Min(canvas.Fonts.Large.Measure(TitleOf(stash)) + 1, title.Width - canvas.Scaled(36)) };
-        canvas.Fonts.Large.Draw(canvas.Dc, TitleOf(stash), name, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
-        var pencil = new Rectangle(name.Right + gap, title.Y + canvas.Scaled(5), canvas.Scaled(26), canvas.Scaled(28));
+        var (palette, gap) = (canvas.Palette, canvas.Scaled(Padding));
+        var title = new Rectangle(area.X + gap, area.Y + gap, area.Width - (2 * gap), canvas.Scaled(24));
+        var name = title with { Width = Math.Min(canvas.Fonts.Heading.Measure(TitleOf(stash)) + 1, title.Width - canvas.Scaled(36)) };
+        canvas.Fonts.Heading.Draw(canvas.Dc, TitleOf(stash), name, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        var pencil = title with { X = name.Right + canvas.Scaled(5), Width = canvas.Scaled(26) };
         canvas.FocusStop(pencil, () => actions.Stashes.Rename(stash));
         canvas.Icon(Icons.Pencil, pencil, canvas.Area(new HotArea(pencil, _ =>
         {
@@ -170,10 +166,10 @@ internal sealed partial class ChangesView
             return null;
         }, Tip: "Rename stash")) ? palette.Text : palette.SecondaryText);
 
-        var row = title with { Y = title.Bottom + side, Height = canvas.Scaled(25) };
+        var row = title with { Y = title.Bottom + gap, Height = canvas.Scaled(25) };
         var close = row with { Width = canvas.Scaled(69) };
         Button(close, "Close", palette.Secondary, () => OpenStash(null), Icons.Cross, null);
-        var restore = row with { X = close.Right + gap, Width = canvas.Fonts.Text.Measure(actions.Stashes.Keeps() ? "Apply Changes" : "Restore Changes") + canvas.Scaled(Icons.Side + 18 + StashArrowWidth) };
+        var restore = row with { X = close.Right + gap, Width = canvas.Fonts.Text.Measure("Restore Changes") + canvas.Scaled(Icons.Side + 18 + StashArrowWidth) };
         DrawRestore(canvas, stash, restore);
         Button(row with { X = restore.Right + gap, Width = canvas.Scaled(79) }, "Discard", palette.Destructive, () => actions.Stashes.Drop(stash), Icons.Trash, "Delete the stash with its changes");
         _stashed.Draw(canvas, Rectangle.FromLTRB(area.Left, area.Top + canvas.Scaled(StashHeaderHeight), area.Right, area.Bottom), _hasFocus && _isInStash);
@@ -185,17 +181,21 @@ internal sealed partial class ChangesView
         }
     }
 
-    // One button of two parts: what it does, and an arrow to choose that.
+    // One button of two parts: what it does, and an arrow for the other way.
     private void DrawRestore(Canvas canvas, Stash stash, Rectangle bounds)
     {
-        var isKept = actions.Stashes.Keeps();
         var colors = canvas.Palette.Primary;
         var main = bounds with { Width = bounds.Width - canvas.Scaled(StashArrowWidth) };
         var arrow = Rectangle.FromLTRB(main.Right, bounds.Top, bounds.Right, bounds.Bottom);
-        canvas.FocusStop(bounds, () => actions.Stashes.Restore(stash, isKept));
-        var isOver = canvas.Area(main, () => actions.Stashes.Restore(stash, isKept));
-        canvas.FocusStop(arrow, () => actions.Stashes.ChooseKeeps(bounds));
-        var isOverArrow = canvas.Area(arrow, () => actions.Stashes.ChooseKeeps(bounds));
+        canvas.FocusStop(bounds, () => actions.Stashes.Restore(stash, false));
+        var isOver = canvas.Area(new HotArea(main, _ =>
+        {
+            actions.Stashes.Restore(stash, false);
+            return null;
+        }, Tip: "Move the changes to the working directory and delete the stash"));
+        var below = new Point(bounds.X, bounds.Bottom);
+        canvas.FocusStop(arrow, () => actions.Stashes.ShowRestoreMenu(stash, below));
+        var isOverArrow = canvas.Area(arrow, () => actions.Stashes.ShowRestoreMenu(stash, below));
         canvas.RoundBox(bounds, 6, colors.Background, colors.Border);
         if (isOver || isOverArrow)
         {
@@ -207,7 +207,7 @@ internal sealed partial class ChangesView
         var icon = main with { X = main.X + canvas.Scaled(7), Width = canvas.Scaled(Icons.Side) };
         canvas.Icon(Icons.Restore, icon, colors.Text);
         canvas.Icon(Icons.Down, arrow with { X = arrow.X - canvas.Scaled(1) }, colors.Text, 14);
-        canvas.Fonts.Text.Draw(canvas.Dc, isKept ? "Apply Changes" : "Restore Changes", Rectangle.FromLTRB(icon.Right + canvas.Scaled(4), main.Top, main.Right, main.Bottom), colors.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Text.Draw(canvas.Dc, "Restore Changes", Rectangle.FromLTRB(icon.Right + canvas.Scaled(4), main.Top, main.Right, main.Bottom), colors.Text, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 
     // While one is open. The files behind it must not be ticked or discarded unseen.

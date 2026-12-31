@@ -26,7 +26,11 @@ internal static class SettingsStore
         json.WriteBoolean(nameof(AppSettings.UpdatesByRebase), settings.UpdatesByRebase);
         json.WriteBoolean(nameof(AppSettings.SortsBranchesByName), settings.SortsBranchesByName);
         json.WriteString(nameof(AppSettings.Pictures), settings.Pictures.ToString());
+        json.WriteBoolean(nameof(AppSettings.UpdatesItself), settings.UpdatesItself);
         json.WriteBoolean(nameof(AppSettings.AlwaysShowsWorktrees), settings.AlwaysShowsWorktrees);
+        json.WriteNumber(nameof(AppSettings.RecentRepositories), settings.RecentRepositories);
+        json.WriteString(nameof(AppSettings.BranchNames), settings.BranchNames.ToString());
+        json.WriteBoolean(nameof(AppSettings.CountsChanges), settings.CountsChanges);
         json.WriteString(nameof(AppSettings.Skipped), settings.Skipped.ToString());
         json.WriteString(nameof(AppSettings.OnSwitch), settings.OnSwitch.ToString());
         json.WriteBoolean(nameof(AppSettings.WarnsOfLongSummary), settings.WarnsOfLongSummary);
@@ -75,7 +79,11 @@ internal static class SettingsStore
                 UpdatesByRebase = JsonFile.Flag(json, nameof(AppSettings.UpdatesByRebase)) ?? defaults.UpdatesByRebase,
                 SortsBranchesByName = JsonFile.Flag(json, nameof(AppSettings.SortsBranchesByName)) ?? defaults.SortsBranchesByName,
                 Pictures = JsonFile.Name<PictureSource>(json, nameof(AppSettings.Pictures)) ?? defaults.Pictures,
+                UpdatesItself = JsonFile.Flag(json, nameof(AppSettings.UpdatesItself)) ?? defaults.UpdatesItself,
                 AlwaysShowsWorktrees = JsonFile.Flag(json, nameof(AppSettings.AlwaysShowsWorktrees)) ?? defaults.AlwaysShowsWorktrees,
+                RecentRepositories = (int)Math.Clamp(JsonFile.Number(json, nameof(AppSettings.RecentRepositories)) ?? defaults.RecentRepositories, 0, 50),
+                BranchNames = JsonFile.Name<BranchNames>(json, nameof(AppSettings.BranchNames)) ?? defaults.BranchNames,
+                CountsChanges = JsonFile.Flag(json, nameof(AppSettings.CountsChanges)) ?? defaults.CountsChanges,
                 Skipped = ReadSkipped(json),
                 OnSwitch = JsonFile.Name<ChangesOnSwitch>(json, nameof(AppSettings.OnSwitch)) ?? defaults.OnSwitch,
                 WarnsOfLongSummary = JsonFile.Flag(json, nameof(AppSettings.WarnsOfLongSummary)) ?? defaults.WarnsOfLongSummary,

@@ -1,3 +1,4 @@
+using Runnel.Settings;
 using Runnel.Window;
 using System.Drawing;
 using Windows.Win32;
@@ -8,6 +9,9 @@ namespace Runnel.Repositories;
 internal sealed record RepositoryActions(Action<Repository> Open, Action<Point> ShowAddMenu, Action<Repository, Point> ShowMenu)
 {
     public Action<string, IReadOnlyList<Repository>, Point> ShowGroupMenu { get; init; } = (_, _, _) => { };
+
+    // What the list shows.
+    public AppSettings Settings { get; init; } = new();
 
     // Or stops it.
     public Action PullAll { get; init; } = () => { };
@@ -29,6 +33,8 @@ internal sealed class RepositoryPopup : ListPopup
     private const int DotSide = 8;
     private const int DotWidth = 16;
     private const int ArrowIcon = 10;
+    private const int BranchIcon = 12;
+    private const int BranchHeight = 18;
     private const int PullWidth = 72;
     private const int StopWidth = 92;
     private const int AddWidth = 60;
@@ -51,7 +57,7 @@ internal sealed class RepositoryPopup : ListPopup
     {
         (_host, _book, _current, _actions) = (host, book, current, actions);
         _filter = new InlineEdit(host.Window, "Filter", key => Key(key) || shortcut(key));
-        Rows = RepositoryRows.Build(book.All, string.Empty, current, actions.Closed);
+        Rows = RepositoryRows.Build(book.All, string.Empty, current, actions.Closed, actions.Settings.RecentRepositories);
         Selected = Math.Max(IndexOf(current), FirstRepository);
         _filter.Focus();
     }
@@ -69,7 +75,12 @@ internal sealed class RepositoryPopup : ListPopup
     public int Selected { get; private set; }
 
     // At 96 dpi. The sidebar's, unless that is very narrow.
-    public int Width { get; init; }
+    public required Func<int> Width { get; init; }
+
+    // Drags its right edge.
+    public required Func<Point, Action<Point>?> Resize { get; init; }
+
+    public required Func<bool> IsResizing { get; init; }
 
     private int FirstRepository => Rows.ToList().FindIndex(r => r.Repository != null);
 
@@ -93,7 +104,7 @@ internal sealed class RepositoryPopup : ListPopup
     // After the list itself was changed.
     public void Refresh()
     {
-        Rows = RepositoryRows.Build(_book.All, _filter.Text, _current, _actions.Closed);
+        Rows = RepositoryRows.Build(_book.All, _filter.Text, _current, _actions.Closed, _actions.Settings.RecentRepositories);
         Selected = Math.Clamp(Selected, -1, Rows.Count - 1);
         Selected = Selected >= 0 && Rows[Selected].Repository == null ? FirstRepository : Selected;
         _host.Redraw();
@@ -102,7 +113,7 @@ internal sealed class RepositoryPopup : ListPopup
     public override void TextChanged()
     {
         ReturnToFilter();
-        Rows = RepositoryRows.Build(_book.All, _filter.Text, _current, _actions.Closed);
+        Rows = RepositoryRows.Build(_book.All, _filter.Text, _current, _actions.Closed, _actions.Settings.RecentRepositories);
         Selected = _filter.Text.Length == 0 ? Math.Max(IndexOf(_current), FirstRepository) : FirstRepository;
         _list.ScrollTo(0);
         _host.Redraw();
@@ -112,7 +123,7 @@ internal sealed class RepositoryPopup : ListPopup
     {
         ClearStops();
         var top = Toolbar.Bottom(canvas);
-        var area = new Rectangle(0, top, canvas.Scaled(Width), window.Bottom - top);
+        var area = new Rectangle(0, top, canvas.Scaled(Width()), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(area.Right, top, window.Right, window.Bottom));
         _ = canvas.Area(Rectangle.FromLTRB(0, top, window.Right, window.Bottom), _host.Close);
         _ = canvas.Area(new HotArea(area));
@@ -144,13 +155,16 @@ internal sealed class RepositoryPopup : ListPopup
         var clear = Rectangle.FromLTRB(field.Right - canvas.Scaled(22), field.Top, field.Right, field.Bottom);
         if (_filter.Text.Length > 0)
         {
-            var isOver = canvas.Area(clear, () => _filter.Text = string.Empty);
-            canvas.Icon(Icons.Cross, clear, isOver ? canvas.Palette.Text : canvas.Palette.SecondaryText);
+            _ = canvas.Area(clear, () => _filter.Text = string.Empty);
+            canvas.Icon(Icons.Cross, clear, canvas.Palette.Text);
         }
 
         _filter.Place(Rectangle.FromLTRB(glass.Right, field.Top, clear.Left, field.Bottom), canvas.Fonts.Text);
         _area = Rectangle.FromLTRB(area.Left, field.Bottom + padding, area.Right, area.Bottom);
         DrawRows(canvas, _area);
+        _filter.Show(canvas, IsResizing());
+        var edge = canvas.Scaled(3);
+        _ = canvas.Area(new HotArea(new Rectangle(area.Right - edge, area.Top, 2 * edge, area.Height), Resize, IsDivider: true));
 
         void ShowAddMenu() => _actions.ShowAddMenu(new Point(add.Left, add.Bottom));
     }
@@ -228,23 +242,23 @@ internal sealed class RepositoryPopup : ListPopup
             var title = Rectangle.FromLTRB(row.Left + canvas.Scaled(15), row.Top + canvas.Scaled(Padding - 2), row.Right - canvas.Scaled(Padding), row.Bottom);
             var triangle = new Rectangle(row.X + canvas.Scaled(4), title.Y, canvas.Scaled(8), title.Height);
             canvas.Clip = area;
-            canvas.Icon(Rows[index].IsClosed ? Icons.ClosedGroup : Icons.OpenGroup, triangle, palette.SecondaryText, 8);
-            canvas.Clip = null;
-            _ = canvas.Area(new HotArea(Rectangle.Intersect(row, area), _ =>
+            var isOverGroup = canvas.Area(new HotArea(Rectangle.Intersect(row, area), _ =>
             {
                 OpenOrClose(Rows[index].Title);
                 return null;
             }, Menu: at => _actions.ShowGroupMenu(Rows[index].Title, [.. Rows.Skip(index + 1).TakeWhile(r => r.Repository != null).Select(r => r.Repository!)], at)));
+            canvas.Icon(Rows[index].IsClosed ? Icons.ClosedGroup : Icons.OpenGroup, triangle, isOverGroup ? palette.Text : palette.QuietIcon, 8);
+            canvas.Clip = null;
             canvas.Fonts.Bold.Draw(canvas.Dc, Rows[index].Title, title, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
             return;
         }
 
         var seen = Rectangle.Intersect(row, area);
-        var isOver = canvas.Area(new HotArea(seen, _ =>
+        var isOver = canvas.Row(seen, () =>
         {
-            _actions.Open(repository);
-            return null;
-        }, at => _actions.ShowMenu(repository, at), Tip: TipFor(repository)));
+            Selected = index;
+            _host.Redraw();
+        }, () => _actions.Open(repository), at => _actions.ShowMenu(repository, at), TipFor(repository));
         if (index == Selected || isOver)
         {
             canvas.Fill(seen, index == Selected ? palette.Selected : palette.Hover);
@@ -263,6 +277,11 @@ internal sealed class RepositoryPopup : ListPopup
         canvas.Fonts.Text.Draw(canvas.Dc, prefix, text, palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         text.X += canvas.Fonts.Text.Measure(prefix);
         text.Width -= canvas.Fonts.Text.Measure(prefix);
+        if (state?.Branch is { } branch && ShowsBranch(state))
+        {
+            text.Width -= DrawBranch(canvas, branch, text, canvas.Fonts.Text.Measure(repository.Name), index == Selected);
+        }
+
         NameFilter.Draw(canvas, repository.Name, _filter.Text, text, isMissing ? palette.SecondaryText : palette.Text);
         canvas.Clip = null;
     }
@@ -298,11 +317,50 @@ internal sealed class RepositoryPopup : ListPopup
         return string.Join('\n', lines);
     }
 
+    private bool ShowsBranch(RepositoryState state) => _actions.Settings.BranchNames switch
+    {
+        BranchNames.Always => true,
+        BranchNames.NotDefault => !state.IsOnDefault,
+        _ => false,
+    };
+
+    // Right behind the name of the repository. Returns how much room that has to leave.
+    private static int DrawBranch(Canvas canvas, string branch, Rectangle text, int name, bool isSelected)
+    {
+        var (palette, font, icon) = (canvas.Palette, canvas.Fonts.Small, canvas.Scaled(BranchIcon));
+        var (side, before) = (canvas.Scaled(5), canvas.Scaled(10));
+        var wanted = font.Measure(branch) + 1 + icon + canvas.Scaled(2) + (2 * side);
+        var room = Math.Max(0, text.Width - before - side);
+        // When there is not enough for both, each gives up as much in proportion.
+        var width = name + wanted <= room ? wanted : (int)((long)room * wanted / (name + wanted));
+        var end = Math.Min(text.X + name + before, text.Right - side - width);
+        var pill = new Rectangle(end, text.Y + ((text.Height - canvas.Scaled(BranchHeight)) / 2), width, canvas.Scaled(BranchHeight));
+        if (width < icon + (2 * side))
+        {
+            return 0;
+        }
+
+        var back = isSelected ? palette.SelectedBadge : palette.BranchPill;
+        canvas.RoundBox(pill, 6, back, back);
+        canvas.Icon(Icons.Branch, pill with { X = pill.X + side, Width = icon }, palette.Text, BranchIcon);
+        font.Draw(canvas.Dc, branch, Rectangle.FromLTRB(pill.X + side + icon + canvas.Scaled(2), pill.Top, pill.Right - side, pill.Bottom), palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        return text.Right - pill.X + before;
+    }
+
     // At the right end. Returns how much room it took.
-    private static int DrawState(Canvas canvas, RepositoryState state, Rectangle text)
+    private int DrawState(Canvas canvas, RepositoryState state, Rectangle text)
     {
         var (palette, right) = (canvas.Palette, text.Right);
-        if (state.Changes > 0)
+        if (state.Changes > 0 && _actions.Settings.CountsChanges)
+        {
+            var font = canvas.Fonts.Count;
+            var width = font.Measure($"{state.Changes}") + canvas.Scaled(10);
+            var badge = new Rectangle(right - width, text.Y + ((text.Height - canvas.Scaled(PillHeight)) / 2), width, canvas.Scaled(PillHeight));
+            canvas.RoundBox(badge, PillHeight / 2f, Palette.Accent, Palette.Accent);
+            font.Draw(canvas.Dc, $"{state.Changes}", badge, Palette.White, DRAW_TEXT_FORMAT.DT_CENTER);
+            right -= width + canvas.Scaled(9);
+        }
+        else if (state.Changes > 0)
         {
             var side = canvas.Scaled(DotSide);
             var dot = new Rectangle(right - ((canvas.Scaled(DotWidth) + side) / 2), text.Y + ((text.Height - side) / 2), side, side);

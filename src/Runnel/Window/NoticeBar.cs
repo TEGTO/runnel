@@ -40,7 +40,7 @@ internal static class NoticeBar
         var text = new Rectangle(icon.Right + canvas.Scaled(Padding), bounds.Y + ((bounds.Height - canvas.Scaled(18)) / 2), 0, canvas.Scaled(18));
         var linkWidth = notice.Link is { } link ? canvas.Fonts.Text.Measure(link.Text) + 1 : 0;
         text.Width = Math.Min(RichText.WidthOf(canvas, notice.Text), right - text.X - linkWidth - canvas.Scaled(Padding));
-        RichText.Draw(canvas, notice.Text, text, palette.Text, palette.Text, isOneLine: true);
+        RichText.Draw(canvas, notice.Text, text, new RichStyle(palette.Text, palette.Text, IsOneLine: true));
         if (notice.Link is var (linkText, click))
         {
             var at = new Rectangle(text.Right + canvas.Scaled(Padding / 2f), text.Y, linkWidth, text.Height);

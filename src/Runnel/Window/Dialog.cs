@@ -20,9 +20,9 @@ internal sealed class Dialog : Popup
     private const int WarningSide = 24;
     private const int WarningWidth = 44;
     // Of a dialog with pages, whatever is on them.
-    private const int PageHeight = 460;
+    private const int PageHeight = 488;
     private const int TabsTop = 13;
-    private const float Shade = 0.4f;
+    public const float Shade = 0.4f;
 
     private readonly PopupHost _host;
     private readonly string _title;
@@ -59,6 +59,12 @@ internal sealed class Dialog : Popup
     public override InlineEdit? Edit => Focused?.Edit;
 
     public override InlineEdit? EditOf(HWND window) => _all.FirstOrDefault(f => f.Edit?.Handle == window)?.Edit;
+
+    // Where it was drawn.
+    public Rectangle Box { get; private set; }
+
+    // Those that are seen.
+    public IEnumerable<InlineEdit> Edits => Fields.Select(f => f.Edit).OfType<InlineEdit>().Where(e => e.IsShown);
 
     // Of the page that is open.
     public IReadOnlyList<DialogField> Fields => _tabs?.Fields ?? _all;
@@ -157,6 +163,7 @@ internal sealed class Dialog : Popup
         var errorHeight = Error == null ? 0 : canvas.Fonts.Text.HeightOf(Error, errorWidth) + linkHeight + (2 * gap);
         var height = headerHeight + canvas.Scaled(FooterHeight) + (2 * padding) + (_tabs == null ? HeightOf(heights, gap) : canvas.Scaled(PageHeight)) + errorHeight;
         var box = new Rectangle(window.X + ((window.Width - canvas.Scaled(_width)) / 2), window.Y + ((window.Height - height) / 2), canvas.Scaled(_width), height);
+        Box = box;
         _ = canvas.Area(new HotArea(box));
         canvas.Panel(box);
         if (HasHeader)

@@ -30,7 +30,7 @@ public sealed class PullAllTests
         var first = await RunAsync();
         var second = await RunAsync();
 
-        Assert.That((first.Outcome, first.Text, first.State, second.Outcome, Text()), Is.EqualTo((PullOutcome.Pulled, "1 commit", new RepositoryState("main", 0, 0, 0), PullOutcome.UpToDate, "theirs\n")));
+        Assert.That((first.Outcome, first.Text, first.State, second.Outcome, Text()), Is.EqualTo((PullOutcome.Pulled, "1 commit", new RepositoryState("main", 0, 0, 0) { IsOnDefault = true }, PullOutcome.UpToDate, "theirs\n")));
     }
 
     [Test]
@@ -40,7 +40,7 @@ public sealed class PullAllTests
 
         var result = await RunAsync();
 
-        Assert.That((result.Outcome, result.State, Text()), Is.EqualTo((PullOutcome.Skipped, new RepositoryState("main", 1, 0, 1), "mine\n")));
+        Assert.That((result.Outcome, result.State, Text()), Is.EqualTo((PullOutcome.Skipped, new RepositoryState("main", 1, 0, 1) { IsOnDefault = true }, "mine\n")));
     }
 
     [Test]
@@ -52,7 +52,7 @@ public sealed class PullAllTests
 
         var result = await RunAsync();
 
-        Assert.That((result.Outcome, result.State, _repository.Git("rev-parse", "HEAD")), Is.EqualTo((PullOutcome.Skipped, new RepositoryState("main", 0, 1, 1), head)));
+        Assert.That((result.Outcome, result.State, _repository.Git("rev-parse", "HEAD")), Is.EqualTo((PullOutcome.Skipped, new RepositoryState("main", 0, 1, 1) { IsOnDefault = true }, head)));
     }
 
     [Test]

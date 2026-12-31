@@ -166,11 +166,12 @@ internal sealed partial class ChangesView
         if (filter.Text.Length > 0)
         {
             var clear = Rectangle.FromLTRB(box.Right - canvas.Scaled(20), box.Top, box.Right - canvas.Scaled(4), box.Bottom);
-            canvas.Icon(Icons.Cross, clear, canvas.Area(clear, () =>
+            _ = canvas.Area(clear, () =>
             {
                 filter.Clear();
                 filter.Focus();
-            }) ? canvas.Palette.Text : canvas.Palette.SecondaryText, 14);
+            });
+            canvas.Icon(Icons.Cross, clear, canvas.Palette.Text, 14);
             text.Width = clear.Left - text.Left;
         }
 
@@ -260,6 +261,7 @@ internal sealed partial class ChangesView
         isOver |= canvas.Area(new HotArea(Rectangle.Intersect(Rectangle.FromLTRB(tick.Left - canvas.Scaled(3), bounds.Top, tick.Right, bounds.Bottom), _list), _ =>
         {
             Toggle(index);
+            _hasFocus = true;
             return null;
         }, ShowMenu));
         if (isMarked || isOver)
@@ -316,7 +318,7 @@ internal sealed partial class ChangesView
         var colors = isLit ? (Palette.White, Palette.White) : (canvas.Palette.Text, canvas.Palette.SecondaryText);
         if (row.File != null && !_isTree)
         {
-            DrawPath(canvas, row.File, bounds, colors);
+            DrawPath(canvas, row.File, bounds, colors, Filter?.Text ?? string.Empty);
             return;
         }
 
@@ -328,7 +330,9 @@ internal sealed partial class ChangesView
             bounds.Width -= width + canvas.Scaled(5);
         }
 
-        DrawName(canvas, row.Name, bounds, colors, '/');
+        // What was looked for may begin in a folder above.
+        var path = row.File?.Path.TrimEnd('/') ?? row.Folder;
+        DrawName(canvas, row.Name, bounds, colors, '/', NameFilter.Within(MarksIn(path, Filter!.Text), path.Length - row.Name.Length, path.Length));
     }
 
     private static Rectangle TickBounds(Canvas canvas, ChangeRow row, Rectangle bounds) =>
@@ -371,11 +375,11 @@ internal sealed partial class ChangesView
         DrawPath(canvas, file, Rectangle.FromLTRB(header.Left + canvas.Scaled(Padding), header.Top, right, header.Bottom), (canvas.Palette.Text, canvas.Palette.SecondaryText));
     }
 
-    public static void DrawPath(Canvas canvas, ChangedFile file, Rectangle bounds, (uint Name, uint Folder) colors)
+    public static void DrawPath(Canvas canvas, ChangedFile file, Rectangle bounds, (uint Name, uint Folder) colors, string filter = "")
     {
         if (file.OldPath == null)
         {
-            DrawName(canvas, file.Path.Replace('/', '\\'), bounds, colors, '\\');
+            DrawName(canvas, file.Path.Replace('/', '\\'), bounds, colors, '\\', MarksIn(file.Path, filter));
             return;
         }
 
@@ -388,39 +392,45 @@ internal sealed partial class ChangesView
     }
 
     // The folder is shortened first, because the name says more. When the name alone is too long, the middle of everything goes, so its end can be read.
-    private static void DrawName(Canvas canvas, string path, Rectangle bounds, (uint Name, uint Folder) colors, char separator)
+    private static void DrawName(Canvas canvas, string path, Rectangle bounds, (uint Name, uint Folder) colors, char separator, List<Range> marks)
     {
         var text = canvas.Fonts.Text;
         var nameStart = path.TrimEnd(separator).LastIndexOf(separator) + 1;
-        if (text.Measure(path[nameStart..]) > bounds.Width)
+        if (NameFilter.Measure(canvas, path[nameStart..], NameFilter.Within(marks, nameStart, path.Length)) > bounds.Width)
         {
-            path = WithoutMiddle(text, path, bounds.Width);
+            (path, marks) = (WithoutMiddle(text, path, bounds.Width), []);
         }
+
         var slash = path.TrimEnd(separator).LastIndexOf(separator) + 1;
-        var name = path[slash..];
+        var (name, inName) = (path[slash..], NameFilter.Within(marks, slash, path.Length));
         if (slash > 0)
         {
-            var folder = path[..slash];
-            var room = Math.Max(0, bounds.Width - text.Measure(name));
-            if (text.Measure(folder) > room)
+            var (folder, inFolder) = (path[..slash], NameFilter.Within(marks, 0, slash));
+            var room = Math.Max(0, bounds.Width - NameFilter.Measure(canvas, name, inName));
+            if (NameFilter.Measure(canvas, folder, inFolder) > room)
             {
                 // Its last letters go, not the separator.
                 var end = folder.Length - 1;
-                while (end > 0 && text.Measure($"{folder[..end]}…{separator}") > room)
+                while (end > 0 && NameFilter.Measure(canvas, $"{folder[..end]}…{separator}", NameFilter.Within(inFolder, 0, end)) > room)
                 {
                     end--;
                 }
 
+                inFolder = NameFilter.Within(inFolder, 0, end);
                 folder = end == 0 ? string.Empty : $"{folder[..end]}…{separator}";
             }
 
-            var width = text.Measure(folder);
-            text.Draw(canvas.Dc, folder, bounds with { Width = width + 1 }, colors.Folder, DRAW_TEXT_FORMAT.DT_LEFT);
+            var width = NameFilter.Measure(canvas, folder, inFolder);
+            NameFilter.Draw(canvas, folder, inFolder, bounds with { Width = width + 1 }, colors.Folder);
             bounds = Rectangle.FromLTRB(bounds.X + width, bounds.Top, bounds.Right, bounds.Bottom);
         }
 
-        text.Draw(canvas.Dc, name, bounds, colors.Name, DRAW_TEXT_FORMAT.DT_LEFT);
+        NameFilter.Draw(canvas, name, inName, bounds, colors.Name);
     }
+
+    // The list is filtered by the text itself, never by its letters in order.
+    private static List<Range> MarksIn(string path, string filter) =>
+        filter.Trim().Replace('\\', '/') is var wanted && path.Contains(wanted, StringComparison.OrdinalIgnoreCase) ? NameFilter.Marks(path, wanted) : [];
 
     private static string WithoutMiddle(TextPainter text, string path, int width)
     {
@@ -480,7 +490,7 @@ internal sealed partial class ChangesView
         if (suggestion.Text is { } why)
         {
             var height = RichText.HeightOf(canvas, why, room);
-            RichText.Draw(canvas, why, row with { Width = room, Height = height }, canvas.Palette.Text, canvas.Palette.Text);
+            RichText.Draw(canvas, why, row with { Width = room, Height = height }, new RichStyle(canvas.Palette.Text, canvas.Palette.Text));
             row.Y += height + canvas.Scaled(4);
         }
         else if (suggestion.Hint is var (hint, link, click))

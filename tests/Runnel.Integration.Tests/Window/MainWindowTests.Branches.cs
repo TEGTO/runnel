@@ -17,6 +17,44 @@ public sealed partial class MainWindowTests
     private Dialog Dialog => (Dialog)_window.Popup!;
 
     [Test]
+    public void BranchList_DialogOpenedFromIt_LiesOverItAndGivesItBack()
+    {
+        using var repository = WithBranches();
+        OpenBranches(repository);
+        Shortcut('B', KeyControl);
+        _ = PixelAt(Client(1, 1));
+        var list = _window.Popup;
+
+        Shortcut('R', KeyControl, KeyShift);
+        _ = PixelAt(Client(1, 1));
+        var dialog = _window.Popup;
+        SendToField(((Dialog)dialog!).Edits.First(), KeyEscape);
+        _ = PixelAt(Client(1, 1));
+
+        Assert.That((dialog is Dialog, _window.Popup, ((BranchPopup)list!).Edit.HasFocus), Is.EqualTo((true, list, true)));
+    }
+
+    [Test]
+    public void BranchList_BranchDeletedFromItsMenu_StaysOpenWithoutIt()
+    {
+        using var repository = WithBranches();
+        OpenBranches(repository);
+        Shortcut('B', KeyControl);
+        var popup = (BranchPopup)_window.Popup!;
+        popup.Edit.Text = "topic";
+        _ = PixelAt(Client(1, 1));
+
+        Post(KeyUp, KeyEnter);
+        SendToField(popup.Edit, KeyMenu);
+        PumpUntil(() => _window.Popup is Dialog);
+        _ = PixelAt(Client(1, 1));
+        AnswerDangerous();
+        PumpUntil(() => popup.Picker.Selected == null);
+
+        Assert.That(_window.Popup, Is.SameAs(popup));
+    }
+
+    [Test]
     public void BranchList_Tab_ReachesTheButtonsAndTypingReturns()
     {
         using var repository = WithBranches();
@@ -344,7 +382,7 @@ public sealed partial class MainWindowTests
         ChooseToCombine('E', "main");
         PumpUntil(() => _window.NextStep?.Action == SyncAction.ForcePush && _window.Popup == null);
         _ = PixelAt(Client(1, 1));
-        ClickAt(690, 50);
+        ClickAt(920, 50);
         var others = ((SyncPopup)_window.Popup!).Choices.Select(c => c.Title).ToList();
         _ = PixelAt(Client(1, 1));
         Press(KeyEscape);
@@ -433,7 +471,7 @@ public sealed partial class MainWindowTests
         OpenBranches(repository);
         var before = _window.NextStep!.Action;
 
-        ClickAt(560, 50);
+        ClickAt(790, 50);
         ((TextField)Dialog.Fields[1]).Value = folder.Path;
         Press(KeyEnter);
         PumpUntil(() => _window.NextStep?.Action == SyncAction.Fetch);
@@ -455,8 +493,8 @@ public sealed partial class MainWindowTests
         _ = PixelAt(Client(1, 1));
         var isCommitPossible = !Changes.IsBusy;
         PumpUntil(silent.Pending);
-        ClickAt(690, 50);
-        ClickAt(560, 50);
+        ClickAt(920, 50);
+        ClickAt(790, 50);
         PumpUntil(() => _window.Popup == null);
 
         Assert.That((isCommitPossible, _window.Popup), Is.EqualTo((true, (Popup?)null)));

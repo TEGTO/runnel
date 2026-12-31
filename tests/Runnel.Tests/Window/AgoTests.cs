@@ -23,4 +23,8 @@ public sealed class AgoTests
 
         Assert.That(Ago.Text(now.AddMinutes(-minutes), now), Is.EqualTo(expected));
     }
+
+    [Test]
+    public void Exact_Time_IsWrittenTheSameInEveryLanguage() =>
+        Assert.That(Ago.Exact(new DateTimeOffset(new DateTime(2026, 2, 20, 16, 43, 0, DateTimeKind.Local))), Is.EqualTo("Feb 20, 2026 16:43"));
 }

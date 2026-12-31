@@ -3,6 +3,7 @@ using Runnel.Git;
 using Runnel.People;
 using Runnel.Settings;
 using System.Drawing;
+using Windows.Win32;
 
 namespace Runnel.Window;
 
@@ -16,9 +17,6 @@ internal sealed partial class MainWindow
 
     // Only where the rows are the commits of the branch, one after the other.
     private bool CanMoveCommits => CanRewrite && _popup == null && !_history.IsSearching && !_history.ShowsAllBranches;
-
-    // What is drawn beside the mouse while commits are dragged.
-    private string? DraggedText => _history.IsDragging ? Count(_history.Moved.Count, "commit") : null;
 
     private string NameOf(Operation operation) => _pending is { } pending && pending.Kind == operation.Kind ? pending.Name : operation.Name;
 
@@ -125,7 +123,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        Ask("Reset and pull?", [new RichLines($"This discards *{Count(_changes.Status!.Ahead, "local commit")}* on *{branch.Name}*, which will then be the same as *{upstream.Name}*. Changes that are not committed stay.")], "Reset and pull", _ =>
+        Ask("Reset and pull?", [new RichLines($"This discards *{Count(_changes.Status!.Ahead, "local commit")}* on {RichText.Name(branch.Name)}, which will then be the same as {RichText.Name(upstream.Name)}. Changes that are not committed stay.")], "Reset and pull", _ =>
         {
             ClosePopup();
             Fetch(() => Run("Resetting", new Rewriting("reset", default, null!, $"*{branch.Name}* is the same as *{upstream.Name}* now", "Reset undone.", IsRewritten: false), history => history.ResetFilesAsync(upstream.Name, branch.Name)));
@@ -166,8 +164,8 @@ internal sealed partial class MainWindow
         var main = branches.Default is { } local ? branches.UpstreamOf(local) ?? local : CurrentBranch!;
         var name = new TextField("Name", typed);
         var correction = Corrected(name, RefName.For, "created as");
-        var isTaken = new TextLines(() => IsTaken() ? $"A branch named {RefName.For(name.Value)} already exists." : string.Empty) { IsProblem = true };
-        Ask("Cherry-pick to new branch", [name, correction, isTaken, new RichLines($"The new branch will start at *{main.Name}* and get *{Count(commits.Count, "commit")}*.")], "Create branch", _ =>
+        var isTaken = new TextLines(() => IsTaken() ? $"A branch named {RichText.Name(RefName.For(name.Value))} already exists." : string.Empty) { IsProblem = true };
+        Ask("Cherry-pick to new branch", [name, correction, isTaken, new RichLines($"The new branch will start at {RichText.Name(main.Name)} and get *{Count(commits.Count, "commit")}*.")], "Create branch", _ =>
         {
             var chosen = RefName.For(name.Value);
             ClosePopup();
@@ -182,7 +180,7 @@ internal sealed partial class MainWindow
     {
         var (name, count, current) = (target.IsRemote ? target.RemoteName : target.Name, Count(commits.Count, "commit"), CurrentBranch!.Name);
         _services.Log($"Before cherry-pick, {name} of {_path} was at {target.Tip}");
-        Run("Cherry-picking", new Rewriting("cherry-pick", OperationKind.CherryPick, null!, $"Successfully copied *{count}* to *{name}*", $"Cherry-pick undone. Successfully removed the *{(commits.Count == 1 ? "copied commit" : $"{commits.Count} copied commits")}* from *{name}*.", IsRewritten: false),
+        Run("Cherry-picking", new Rewriting("cherry-pick", OperationKind.CherryPick, null!, $"Successfully copied {count} to *{name}*", $"Cherry-pick undone. Successfully removed the {(commits.Count == 1 ? "copied commit" : $"{commits.Count} copied commits")} from *{name}*.", IsRewritten: false),
             history => history.CherryPickAsync([.. commits.Reverse().Select(c => c.Hash)], target, current, startOf, stashes));
     });
 
@@ -222,7 +220,7 @@ internal sealed partial class MainWindow
             {
                 var message = $"{summary.Value.Trim()}\n\n{description.Value.Trim()}".Trim();
                 ClosePopup();
-                Replay("squash", "Squashing", plan, message, $"Successfully squashed *{count} commits*", $"Squash of *{count} commits* undone.");
+                Replay("squash", "Squashing", plan, message, $"Successfully squashed {count} commits", $"Squash of {count} commits undone.");
             }, width: 500);
             dialog.IsReady = () => summary.Value.Trim().Length > 0;
             dialog.AnswerWidth = 140;
@@ -236,7 +234,7 @@ internal sealed partial class MainWindow
         var plan = RebasePlan.Move(rows[..Math.Max(place, rows.FindLastIndex(moved.Contains) + 1)], moved, place);
         if (CanReplay("reorder", plan))
         {
-            Replay("reorder", "Reordering", plan, null, $"Successfully reordered *{Count(commits.Count, "commit")}*", $"Reorder of *{Count(commits.Count, "commit")}* undone.");
+            Replay("reorder", "Reordering", plan, null, $"Successfully reordered {Count(commits.Count, "commit")}", $"Reorder of {Count(commits.Count, "commit")} undone.");
         }
     }
 
@@ -261,6 +259,10 @@ internal sealed partial class MainWindow
     // Over the button of the branch its list opens, so that they can be let go over another one.
     private void Dragged(Point at)
     {
+        var list = _popup as BranchPopup;
+        list?.Picker.DragOver(at);
+        var isOverTarget = list?.Target != null || _branchButton.Contains(at) || (_popup == null && _history.IsOverList(at));
+        _ = SetCursor(isOverTarget ? PInvoke.IDC_ARROW : PInvoke.IDC_NO);
         if (_popup != null || !CanRewrite || !_branchButton.Contains(at))
         {
             return;
@@ -274,18 +276,18 @@ internal sealed partial class MainWindow
             {
                 CherryPick(commits, branch);
             }
-        }, typed => AskToCherryPickToNew(commits, typed), null, (_, _) => { });
+        }, typed => AskToCherryPickToNew(commits, typed), null, (_, _) => { }, IsForDrop: true);
         OpenPopup(() => new BranchPopup(_host, _branches!, BranchName, _settings.SortsBranchesByName, actions, _ => false, ToolbarPlaces.Branch));
     }
 
     private void Dropped(Point at)
     {
-        if (_popup is BranchPopup)
+        if (_popup is BranchPopup list)
         {
-            var area = at.Y >= Toolbar.Bottom96 * _dpiScale ? HotAt(at) : null;
-            if (area?.Press is { } press)
+            if (list.Target != null && HotAt(at) is { Press: { } press } area)
             {
                 _ = press(at);
+                area.Drop?.Invoke(at);
             }
             else
             {

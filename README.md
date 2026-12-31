@@ -24,7 +24,7 @@ What differs from Desktop Plus is in [docs/parity.md](docs/parity.md), and what 
 
 You need Windows 10 or 11 (x64) and [Git for Windows](https://git-scm.com/download/win). Download `Runnel-win-Setup.exe` from the [latest release](https://github.com/TEGTO/runnel/releases/latest) and run it. It installs for your user only and needs no administrator. It is not signed, so Windows may warn you first.
 
-Runnel does not update itself: run a newer Setup.exe over it. Uninstalling keeps your settings in `%APPDATA%\runnel`.
+Runnel looks for new versions on GitHub, downloads them in the background and installs them when you close it. This can be turned off in the options under Updates; then run a newer Setup.exe over it. Uninstalling keeps your settings in `%APPDATA%\runnel`.
 
 ## Compared
 
@@ -44,7 +44,7 @@ Where the others are ahead:
 
 - Both run on macOS and Linux, too. Runnel is for Windows only.
 - Desktop Plus signs in to GitHub, GitLab, Bitbucket and others, lists your repositories there and shows the state of pull requests and their checks. Runnel has no accounts.
-- Desktop Plus compares branches and updates itself. Runnel does neither.
+- Desktop Plus compares branches. Runnel does not.
 - SourceGit manages submodules, Git LFS and several remotes, and shows blame and the history of a file. Runnel does not.
 
 ## Pictures of authors

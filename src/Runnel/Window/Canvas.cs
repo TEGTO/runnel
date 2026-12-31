@@ -20,6 +20,9 @@ internal sealed record HotArea(Rectangle Bounds, Func<Point, Action<Point>?>? Pr
     // Instead of one tip for all of it.
     public Func<Point, string?>? TipAt { get; init; }
 
+    // Who made it and when, instead of a text.
+    public Func<Point, MadeBy?>? MadeByAt { get; init; }
+
     // Where the mouse is a hand.
     public Func<Point, bool>? IsHand { get; init; }
 
@@ -104,6 +107,22 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
         },
     });
 
+    // Of a list: pressing only selects it, and it is chosen when the button is released there too.
+    public bool Row(Rectangle bounds, Action select, Action choose, Action<Point>? menu = null, string? tip = null) => Area(new HotArea(bounds, _ =>
+    {
+        select();
+        return _ => { };
+    }, menu, Tip: tip)
+    {
+        Drop = at =>
+        {
+            if (bounds.Contains(at))
+            {
+                choose();
+            }
+        },
+    });
+
     public void Fill(Rectangle area, uint color)
     {
         Finish();
@@ -181,8 +200,11 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     public void Link(Rectangle bounds, string text, Action click)
     {
         var isOver = Released(bounds, click, isLink: true);
-        Fonts.Text.Draw(Dc, text, bounds, isOver ? Palette.AccentHover : Palette.Link, DRAW_TEXT_FORMAT.DT_LEFT);
-        Fill(new Rectangle(bounds.X, bounds.Y + ((bounds.Height + Fonts.Text.LineHeight) / 2) - Scaled(2), bounds.Width, Scaled(1)), isOver ? Palette.AccentHover : Palette.Link);
+        Fonts.Text.Draw(Dc, text, bounds, Palette.Link, DRAW_TEXT_FORMAT.DT_LEFT);
+        if (isOver)
+        {
+            Fill(new Rectangle(bounds.X, bounds.Y + ((bounds.Height + Fonts.Text.LineHeight) / 2) - Scaled(2), bounds.Width, Scaled(1)), Palette.Link);
+        }
     }
 
     // The box at the left of the row, and the text behind it. The box alone is drawn when there is no text.
@@ -195,12 +217,12 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
             RoundBox(Rectangle.Inflate(box, Scaled(2), Scaled(2)), 4, Palette.Background, Palette.Accent);
         }
 
-        var on = isEnabled ? Palette.Tick.Fill : Faded(Palette.SecondaryText);
+        var (fill, border, mark) = isEnabled ? (Palette.Tick.Fill, Palette.Tick.Fill, Palette.Tick.Mark) : Palette.DisabledTick;
         var off = isEnabled ? Palette.FieldBorder : Faded(Palette.FieldBorder);
-        RoundBox(box, 2, state == TickState.Off ? Palette.Tick.Empty : on, state == TickState.Off ? off : on);
+        RoundBox(box, 2, state == TickState.Off ? Palette.Tick.Empty : fill, state == TickState.Off ? off : border);
         if (state != TickState.Off)
         {
-            Icon(state == TickState.On ? Icons.Tick : Icons.Dash, box, Palette.Tick.Mark, TickSide - 2);
+            Icon(state == TickState.On ? Icons.Tick : Icons.Dash, box, mark, TickSide - 2);
         }
 
         if (text.Length > 0)

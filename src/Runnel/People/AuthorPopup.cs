@@ -39,11 +39,11 @@ internal sealed class AuthorPopup(PopupHost host, Person author, Rectangle pictu
         row = new Rectangle(row.X, row.Bottom + gap, inner, line);
         canvas.Fonts.Text.Draw(canvas.Dc, $"Email: {author.Address}", row, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         row = new Rectangle(row.X, row.Bottom + gap, inner, whereHeight);
-        RichText.Draw(canvas, where, row, palette.Text, palette.Text);
+        RichText.Draw(canvas, where, row, new RichStyle(palette.Text, palette.Text));
         if (!actions.IsLocal)
         {
             row = new Rectangle(row.X, row.Bottom + gap, inner, otherHeight - gap);
-            RichText.Draw(canvas, OtherText, row, palette.SecondaryText, palette.SecondaryText);
+            RichText.Draw(canvas, OtherText, row, new RichStyle(palette.SecondaryText, palette.SecondaryText));
             // It goes on where the text ends, or on the next line.
             var end = RichText.EndOf(canvas, OtherText, inner);
             var linkWidth = canvas.Fonts.Text.Measure(LinkText) + 1;

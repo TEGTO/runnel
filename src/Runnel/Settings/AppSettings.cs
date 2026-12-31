@@ -41,6 +41,14 @@ internal enum ChangesOnSwitch
     Leave,
 }
 
+// Where the list of repositories has the name of the current branch.
+internal enum BranchNames
+{
+    Always,
+    Never,
+    NotDefault,
+}
+
 // In pixels, as Windows counts them for a window that is not maximized, also while it is.
 internal sealed record WindowPlace(int X, int Y, int Width, int Height, bool IsMaximized);
 
@@ -84,7 +92,18 @@ internal sealed record AppSettings
     public bool SortsBranchesByName { get; init; }
 
     // The button for them in the toolbar, also when there is only one.
-    public bool AlwaysShowsWorktrees { get; init; }
+    public bool AlwaysShowsWorktrees { get; init; } = true;
+
+    // In the list of repositories. 0 for none.
+    public int RecentRepositories { get; init; } = 3;
+
+    public BranchNames BranchNames { get; init; } = BranchNames.Always;
+
+    // Instead of a dot.
+    public bool CountsChanges { get; init; }
+
+    // New versions of Runnel are fetched and installed.
+    public bool UpdatesItself { get; init; } = true;
 
     public PictureSource Pictures { get; init; } = PictureSource.All;
 

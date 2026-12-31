@@ -1,3 +1,4 @@
+using Runnel.App;
 using Runnel.Branches;
 using Runnel.Changes;
 using Runnel.Git;
@@ -33,6 +34,15 @@ internal sealed record WindowServices(Action<AppSettings> Save, RepositoryBook B
 
     // Null when no pictures of people are wanted at all.
     public Func<string, string?, PictureSource, byte[]?>? FindPicture { get; init; }
+
+    // Null for a copy that was not installed.
+    public Func<Update?>? FetchUpdate { get; init; }
+
+    // Starts once the window is gone. With whether Runnel is started again.
+    public Action<Update, bool> InstallUpdate { get; init; } = (_, _) => { };
+
+    // Dialogs grow and shrink.
+    public bool IsAnimated { get; init; }
 
     // Where the program that Git asks can find this window.
     public string? QuestionAddress { get; init; }
@@ -131,7 +141,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
     }
 
-    public void Show() => PInvoke.ShowWindow(Handle, _settings.Window is { IsMaximized: true } ? SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED : SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+    public void Show()
+    {
+        _ = PInvoke.ShowWindow(Handle, _settings.Window is { IsMaximized: true } ? SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED : SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+        PlanUpdate(FirstUpdateTime);
+    }
 
     // Runs it on the window's thread. For other threads.
     public void Post(Action action)
@@ -148,7 +162,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _listening?.Cancel();
         _listening?.Dispose();
         CloseQuestion();
-        ClosePopup();
+        while (_popup != null)
+        {
+            ClosePopup();
+        }
+
+        StopMoving();
         foreach (var sync in _syncs.Values)
         {
             sync.Stop();
@@ -173,6 +192,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_TIMER when wParam.Value == FetchTimer => Done(PlanFetch),
         PInvoke.WM_TIMER when wParam.Value == OthersTimer => Done(FetchOthers),
         WmGlide => Done(GlideOn),
+        PInvoke.WM_TIMER when wParam.Value == UpdateTimer => Done(LookForUpdate),
         PInvoke.WM_TIMER when wParam.Value == SpinTimer => Done(RedrawToolbar),
         PInvoke.WM_TIMER when wParam.Value == WaitTimer => Done(() =>
         {
@@ -186,7 +206,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_MENUCHAR when _contextMenu is { } menu => menu.Choose((char)(wParam.Value & 0xFFFF), lParam.Value),
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
-        PInvoke.WM_CLOSE => Done(Close),
+        PInvoke.WM_CLOSE => Done(() => Close(restarts: false)),
         PInvoke.WM_ENDSESSION when wParam.Value != 0 => Done(SaveAll), // Windows ends the process without closing the window
         PInvoke.WM_DESTROY => Done(() => PInvoke.PostQuitMessage(0)),
         _ => null,
@@ -206,22 +226,23 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
     }
 
-    private void Close()
+    private void Close(bool restarts)
     {
         var (syncing, sync) = _syncs.OrderBy(s => s.Value.IsForAll).FirstOrDefault(s => s.Value.MustFinish);
         if ((_writingIn ?? syncing) is not { } busy)
         {
-            CloseNow();
+            CloseNow(restarts);
             return;
         }
 
         var what = _writingIn == null && sync.IsForAll ? "Runnel is still pulling repositories." : $"Git is changing \"{Path.GetFileName(busy)}\" right now.";
-        Ask("Runnel is still working", [new TextLines($"{what} Closing Runnel could stop it halfway.")], "Close anyway", _ => CloseNow(), isDangerous: true);
+        Ask("Runnel is still working", [new TextLines($"{what} Closing Runnel could stop it halfway.")], "Close anyway", _ => CloseNow(restarts), isDangerous: true);
     }
 
-    private void CloseNow()
+    private void CloseNow(bool restarts)
     {
         SaveAll();
+        InstallUpdate(restarts);
         _ = PInvoke.DestroyWindow(Handle);
     }
 
@@ -310,13 +331,18 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 _isStale = true;
             }
 
-            var isPart = !_isStale && _popup == null && _problem == null && _tip == null && DraggedText == null;
+            var isPart = !_isStale && _popup == null && _problem == null && _tip == null && !_history.IsDragging;
             var (isDiffOnly, isToolbarOnly) = (isPart && _isDiffMoved, isPart && _isToolbarMoved);
             var isListOnly = !_isStale && _isListMoved && !_isToolbarMoved && !_isDiffMoved && _popup != null && _tip == null;
+            var isChanged = _isStale || _isDiffMoved || _isToolbarMoved || _isListMoved;
             // Before drawing, which may ask for another frame.
             (_isDiffMoved, _isToolbarMoved, _isListMoved, _isStale) = (false, false, false, false);
-            Compose(_frame, isDiffOnly, isToolbarOnly, isListOnly);
-            _ = PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, _frame.Dc, 0, 0, ROP_CODE.SRCCOPY);
+            if (_motion == null || isChanged)
+            {
+                Compose(_frame, isDiffOnly, isToolbarOnly, isListOnly);
+            }
+
+            _ = PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, DrawMotion(_frame).Dc, 0, 0, ROP_CODE.SRCCOPY);
         }
 
         _ = PInvoke.EndPaint(Handle, paint);
@@ -357,16 +383,31 @@ internal sealed unsafe partial class MainWindow : IDisposable
             }
 
             (_areas, _popupAreas) = (_areasBehind, []);
+            foreach (var list in _below.Where(p => p is not Dialog))
+            {
+                list.Draw(CanvasOn(frame), window);
+            }
+
             if (_popup != null)
             {
                 canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse) { Pictures = _pictures, Held = _held, IsDimmed = isListOnly };
+                if (_motion is { IsOpening: true } motion)
+                {
+                    motion.KeepBehind(frame);
+                }
+
                 _popup.Draw(canvas, window);
+                if (_motion != null && _popup is Dialog dialog)
+                {
+                    DrawEdits(canvas, dialog);
+                }
+
                 _popupAreas = canvas.Areas;
             }
 
-            if (DraggedText is { } dragged && _mouse is { } at)
+            if (_history.IsDragging && _mouse is { } at)
             {
-                _ = TipAt(dragged, at).Draw(canvas, window);
+                _history.DrawCard(canvas, at, (_popup as BranchPopup)?.Target);
             }
 
             (_stops, _stopKeys) = (canvas.Stops, canvas.StopKeys);
@@ -375,7 +416,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             var isCut = false;
             foreach (var field in Fields)
             {
-                isCut |= field.CutOut(tip);
+                isCut |= field.CutOut(_motion == null ? tip : window);
             }
 
             if (isCut)
@@ -446,11 +487,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
             var width = SidebarWidth(window.Width);
             if (_isHistory)
             {
-                _history.Draw(canvas, area, width, _changes.Status?.Files.Count ?? 0, isCovered: _popup != null);
+                _history.Draw(canvas, area, width, _changes.Status?.Files.Count ?? 0, isCovered: _popup != null || _isResizing);
             }
             else
             {
-                _changes.Draw(canvas, area, width, isCovered: _popup != null);
+                _changes.Draw(canvas, area, width, isCovered: _popup != null || _isResizing);
             }
 
             _ = canvas.Area(new HotArea(new Rectangle(canvas.Scaled(width) - canvas.Scaled(3), area.Top, canvas.Scaled(6), area.Height), DragSidebar, IsDivider: true));
@@ -466,7 +507,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void DrawToolbar(Canvas canvas, Rectangle window)
     {
-        var open = _popup switch
+        var open = (_popup is Dialog ? _below.FirstOrDefault(p => p is not Dialog) : _popup) switch
         {
             RepositoryPopup => ToolbarList.Repositories,
             BranchPopup => ToolbarList.Branches,

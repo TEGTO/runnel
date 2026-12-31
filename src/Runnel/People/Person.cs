@@ -31,12 +31,37 @@ internal sealed record Person(string Name, string Address)
 
     public override string ToString() => $"{Name} <{Address}>";
 
-    // "Name <address>", or null for anything else.
+    // "Name <address>", or null for anything else. The address may be missing between the brackets.
     public static Person? Parse(string text)
     {
         var trimmed = text.Trim();
         var start = trimmed.LastIndexOf('<');
-        return start > 0 && trimmed.EndsWith('>') && trimmed[..start].Trim() is { Length: > 0 } name && trimmed[(start + 1)..^1].Trim() is { Length: > 0 } address ? new Person(name, address) : null;
+        return start > 0 && trimmed.EndsWith('>') && trimmed[..start].Trim() is { Length: > 0 } name ? new Person(name, trimmed[(start + 1)..^1].Trim()) : null;
+    }
+
+    // Whatever was typed for somebody who is not in the history, or null for nothing. On GitHub a single word is taken for the name of an account, whose address there is known.
+    public static Person? Typed(string text, string? host)
+    {
+        var typed = text.Trim().TrimStart('@');
+        if (Parse(typed) is { } person)
+        {
+            return person;
+        }
+
+        // An address alone, or one that is still being typed after the name.
+        var name = (typed.IndexOf('<') is > 0 and var start ? typed[..start] : typed.Trim('<', '>')).Trim();
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        if (name.IndexOf('@') is > 0 and var at && !name.Contains(' '))
+        {
+            return new Person(name[..at], name);
+        }
+
+        var isAccount = string.Equals(host, "github.com", StringComparison.OrdinalIgnoreCase) && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
+        return new Person(name, isAccount ? $"{name}@users.noreply.github.com" : string.Empty);
     }
 
     private static string FirstLetter(string word) => word.EnumerateRunes().FirstOrDefault(Rune.IsLetterOrDigit) is { Value: > 0 } letter ? Rune.ToUpperInvariant(letter).ToString() : string.Empty;

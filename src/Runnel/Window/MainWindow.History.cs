@@ -179,8 +179,8 @@ internal sealed partial class MainWindow
         var name = new TextField("Name", string.Empty);
         var message = new TextField("Message (optional)", string.Empty);
         var correction = Corrected(name, RefName.For, "created as");
-        var isTaken = new TextLines(() => IsTaken() ? $"A tag named {RefName.For(name.Value)} already exists." : string.Empty) { IsProblem = true };
-        Ask("Create a tag", [name, correction, isTaken, message, new RichLines($"On *{commit.ShortHash}* {commit.Summary.Replace("*", string.Empty, StringComparison.Ordinal)}")], "Create tag", _ =>
+        var isTaken = new TextLines(() => IsTaken() ? $"A tag named {RichText.Name(RefName.For(name.Value))} already exists." : string.Empty) { IsProblem = true };
+        Ask("Create a tag", [name, correction, isTaken, message, new RichLines($"On {RichText.Name(commit.ShortHash)} {commit.Summary.Replace("*", string.Empty, StringComparison.Ordinal)}")], "Create tag", _ =>
         {
             var (chosen, text, path) = (RefName.For(name.Value), message.Value.Trim(), _path!);
             ClosePopup();
@@ -200,7 +200,7 @@ internal sealed partial class MainWindow
         var isOnlyHere = NewTags.Contains(tag);
         var remote = isOnlyHere ? null : _branches?.Remote;
         var onRemote = new TickField($"Also delete it on {remote}");
-        Ask("Delete tag", [new RichLines($"Are you sure you want to delete the tag *{tag}*?"), .. remote == null ? Array.Empty<DialogField>() : [onRemote]], "Delete", _ =>
+        Ask("Delete tag", [new RichLines($"Are you sure you want to delete the tag {RichText.Name(tag)}?"), .. remote == null ? Array.Empty<DialogField>() : [onRemote]], "Delete", _ =>
         {
             ClosePopup();
             ChangeBranches("Deleting tag", "The tag was not deleted", async writer =>

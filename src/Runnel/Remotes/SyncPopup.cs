@@ -12,44 +12,33 @@ internal sealed record SyncChoice(PointF[][]? Icon, string Title, string Text, A
 }
 
 // What a button with an arrow can do, below it. Sizes are for 96 dpi; the height of the place doesn't count.
-internal sealed class SyncPopup(PopupHost host, IReadOnlyList<SyncChoice> choices, Func<Canvas, Rectangle> place, bool isOverToolbar, int chosen = -1) : Popup
+internal sealed class SyncPopup(PopupHost host, IReadOnlyList<SyncChoice> choices, Func<Canvas, Rectangle> place) : Popup
 {
     private const int Padding = 10;
     private const int TextLeft = 36;
-    private const int SmallTextLeft = 30;
     private const int TitleHeight = 18;
     private const int Gap = 3;
     private const string WarningTitle = "Warning: ";
 
     // With the arrow keys or the mouse, whichever was used last.
-    private int _selected = chosen;
+    private int _selected = -1;
     private Point? _lastMouse;
 
     public IReadOnlyList<SyncChoice> Choices => choices;
 
-    public override bool IsInToolbar => isOverToolbar;
+    public override bool IsInToolbar => true;
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
         var top = Toolbar.Bottom(canvas);
-        if (isOverToolbar)
-        {
-            canvas.Dim(Rectangle.FromLTRB(0, top, window.Right, window.Bottom));
-        }
-
-        _ = canvas.Area(isOverToolbar ? Rectangle.FromLTRB(0, top, window.Right, window.Bottom) : window, host.Close);
-        var left = canvas.Scaled(isOverToolbar ? TextLeft : SmallTextLeft);
+        canvas.Dim(Rectangle.FromLTRB(0, top, window.Right, window.Bottom));
+        _ = canvas.Area(Rectangle.FromLTRB(0, top, window.Right, window.Bottom), host.Close);
+        var left = canvas.Scaled(TextLeft);
         var rows = Rows(canvas, left);
-        var all = Rectangle.Union(rows[0], rows[^1]);
-        if (!isOverToolbar)
-        {
-            canvas.Panel(Rectangle.Inflate(all, canvas.Scaled(1), canvas.Scaled(1)));
-        }
-
         var hovered = Enumerable.Range(0, choices.Count).Where(i => canvas.Area(rows[i], () => Choose(choices[i]))).Cast<int?>().LastOrDefault();
         if (canvas.Mouse != _lastMouse)
         {
-            _selected = hovered ?? (_lastMouse == null ? _selected : -1);
+            _selected = hovered ?? -1;
         }
 
         _lastMouse = canvas.Mouse;
@@ -98,22 +87,19 @@ internal sealed class SyncPopup(PopupHost host, IReadOnlyList<SyncChoice> choice
         return rows;
     }
 
-    private void DrawChoice(Canvas canvas, SyncChoice choice, Rectangle row, int left, bool isSelected)
+    private static void DrawChoice(Canvas canvas, SyncChoice choice, Rectangle row, int left, bool isSelected)
     {
         var palette = canvas.Palette;
-        var isLit = isSelected && !isOverToolbar;
-        var (color, quiet) = isLit ? (Palette.White, Palette.White) : (palette.Text, palette.SecondaryText);
-        var rest = isSelected ? palette.Hover : palette.Background;
-        canvas.Fill(row, isLit ? Palette.Accent : rest);
+        canvas.Fill(row, isSelected ? palette.Hover : palette.Field);
         if (choice.Icon != null)
         {
-            canvas.Icon(choice.Icon, new Rectangle(row.X + canvas.Scaled(Padding), row.Y + canvas.Scaled(Padding), canvas.Scaled(Icons.Side), canvas.Scaled(Icons.Side)), color);
+            canvas.Icon(choice.Icon, new Rectangle(row.X + canvas.Scaled(Padding), row.Y + canvas.Scaled(Padding), canvas.Scaled(Icons.Side), canvas.Scaled(Icons.Side)), palette.Text);
         }
 
         var text = new Rectangle(row.X + left, row.Y + canvas.Scaled(Padding), row.Width - left - canvas.Scaled(Padding), canvas.Scaled(TitleHeight));
-        canvas.Fonts.Bold.Draw(canvas.Dc, choice.Title, text, color, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Bold.Draw(canvas.Dc, choice.Title, text, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         text = Rectangle.FromLTRB(text.Left, text.Bottom + canvas.Scaled(Gap), text.Right, row.Bottom);
-        canvas.Fonts.Text.DrawLines(canvas.Dc, choice.Text, text, quiet, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Text.DrawLines(canvas.Dc, choice.Text, text, palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         if (choice.Warning is { } warning)
         {
             text.Y += canvas.Fonts.Text.HeightOf(choice.Text, text.Width) + canvas.Scaled(Gap);

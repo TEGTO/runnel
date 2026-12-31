@@ -104,7 +104,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => popup.States.Count == 2);
         _ = PixelAt(Client(1, 1));
 
-        Assert.That((popup.States[repository.Root], popup.States[other.Root].Changes), Is.EqualTo((new RepositoryState("main", 0, 0, 0), 3)));
+        Assert.That((popup.States[repository.Root], popup.States[other.Root].Changes), Is.EqualTo((new RepositoryState("main", 0, 0, 0) { IsOnDefault = true }, 3)));
     }
 
     [Test]

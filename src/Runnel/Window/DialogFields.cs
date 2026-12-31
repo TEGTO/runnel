@@ -55,7 +55,7 @@ internal abstract class DialogField : IDisposable
     }
 }
 
-// Words between the other fields, which may follow what is typed there. A path stands in the code font on its own background.
+// Words between the other fields, which may follow what is typed there. Or paths, one on each line.
 internal sealed class TextLines(Func<string> text, bool isPath = false, bool isWarning = false, bool isQuiet = false) : DialogField
 {
     private const int WarningSide = 16;
@@ -76,7 +76,7 @@ internal sealed class TextLines(Func<string> text, bool isPath = false, bool isW
     {
         if (text().Length > 0 && (IsRemark || IsProblem))
         {
-            return Math.Max(canvas.Scaled(WarningSide), canvas.Fonts.Small.HeightOf(text(), width - (IsProblem ? canvas.Scaled(WarningWidth) : 0)));
+            return Math.Max(canvas.Scaled(WarningSide), RichText.HeightOf(canvas, text(), width - (IsProblem ? canvas.Scaled(WarningWidth) : 0), isSmall: true));
         }
 
         if (text().Length == 0)
@@ -86,7 +86,7 @@ internal sealed class TextLines(Func<string> text, bool isPath = false, bool isW
 
         if (isPath)
         {
-            return canvas.Fonts.Code.HeightOf(text(), width - canvas.Scaled(6)) + canvas.Scaled(6);
+            return canvas.Fonts.Path.HeightOf(text(), width);
         }
 
         return isWarning
@@ -109,14 +109,15 @@ internal sealed class TextLines(Func<string> text, bool isPath = false, bool isW
                 bounds = Rectangle.FromLTRB(bounds.X + canvas.Scaled(WarningWidth), bounds.Top, bounds.Right, bounds.Bottom);
             }
 
-            canvas.Fonts.Small.DrawLines(canvas.Dc, text(), bounds, IsProblem ? canvas.Palette.Error : canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+            var color = IsProblem ? canvas.Palette.Error : canvas.Palette.SecondaryText;
+            RichText.Draw(canvas, text(), bounds, new RichStyle(color, color, IsSmall: true));
             return;
         }
 
         if (isPath)
         {
-            canvas.RoundBox(bounds, 6, canvas.Palette.PathBackground, canvas.Palette.PathBackground);
-            bounds.Inflate(-canvas.Scaled(3), -canvas.Scaled(3));
+            DrawPaths(canvas, bounds);
+            return;
         }
 
         if (isWarning)
@@ -127,7 +128,22 @@ internal sealed class TextLines(Func<string> text, bool isPath = false, bool isW
             bounds = new Rectangle(bounds.X + indent, bounds.Y + ((bounds.Height - height) / 2), bounds.Width - indent, height);
         }
 
-        (isPath ? canvas.Fonts.Code : canvas.Fonts.Text).DrawLines(canvas.Dc, text(), bounds, isQuiet ? canvas.Palette.SecondaryText : canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Text.DrawLines(canvas.Dc, text(), bounds, isQuiet ? canvas.Palette.SecondaryText : canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+    }
+
+    // The folder stays behind the name.
+    private void DrawPaths(Canvas canvas, Rectangle bounds)
+    {
+        var font = canvas.Fonts.Path;
+        foreach (var path in text().Split('\n'))
+        {
+            var row = bounds with { Height = font.HeightOf(path, bounds.Width) };
+            var folder = font.Measure(path) <= bounds.Width ? path[..(path.LastIndexOf('\\') + 1)] : string.Empty;
+            var indent = folder.Length == 0 ? 0 : font.Measure(folder);
+            font.DrawLines(canvas.Dc, folder, row, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+            font.DrawLines(canvas.Dc, path[folder.Length..], Rectangle.FromLTRB(row.Left + indent, row.Top, row.Right, row.Bottom), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+            bounds.Y += row.Height;
+        }
     }
 }
 
@@ -521,19 +537,22 @@ internal sealed class OutputField(string text, Action<string> copy, Action<Point
         string.Concat(text.Split("\u001b[").Select((part, i) => i == 0 ? part : part[Math.Min(part.Length, part.AsSpan().IndexOfAnyInRange('@', '~') + 1)..]));
 }
 
-// Sentences with names in bold, see RichText.
+// Sentences with names that stand out, see RichText.
 internal sealed class RichLines(Func<string> text, bool isCentered = false, int minLines = 0) : DialogField
 {
     public RichLines(string text) : this(() => text)
     {
     }
 
+    // Small and quiet, below what it belongs to.
+    public bool IsRemark { get; init; }
+
     public override bool CanFocus => false;
 
-    public override int Height(Canvas canvas, int width) => Math.Max(canvas.Scaled(minLines * LineHeight), text().Length == 0 ? 0 : RichText.HeightOf(canvas, text(), width));
+    public override int Height(Canvas canvas, int width) => Math.Max(canvas.Scaled(minLines * LineHeight), text().Length == 0 ? 0 : RichText.HeightOf(canvas, text(), width, IsRemark));
 
     public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus) =>
-        RichText.Draw(canvas, text(), bounds, isCentered ? canvas.Palette.SecondaryText : canvas.Palette.Text, canvas.Palette.Text, isCentered);
+        RichText.Draw(canvas, text(), bounds, new RichStyle(isCentered || IsRemark ? canvas.Palette.SecondaryText : canvas.Palette.Text, canvas.Palette.Text, IsRemark, isCentered));
 }
 
 // One of several that need a sentence each.
@@ -571,13 +590,13 @@ internal sealed class OptionField(string label, IReadOnlyList<(string Title, str
             });
             if (i == Chosen || isOver)
             {
-                canvas.RoundBox(Rectangle.Inflate(row, -line, -line), 5, palette.Header, palette.Header);
+                canvas.RoundBox(Rectangle.Inflate(row, -line, -line), 5, palette.Hover, palette.Hover);
             }
 
             canvas.Radio(new Point(row.X + canvas.Scaled(16), row.Y + canvas.Scaled(Padding + 4)), i == Chosen, hasFocus && i == Chosen);
             var text = Rectangle.FromLTRB(row.Left + canvas.Scaled(TextLeft), row.Top + canvas.Scaled(Padding), row.Right - canvas.Scaled(Padding), row.Top + canvas.Scaled(Padding + LineHeight));
             canvas.Fonts.Bold.Draw(canvas.Dc, options[i].Title, text, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
-            canvas.Fonts.Text.DrawLines(canvas.Dc, options[i].Text, Rectangle.FromLTRB(text.Left, text.Bottom, text.Right, row.Bottom), i == Chosen ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+            canvas.Fonts.Text.DrawLines(canvas.Dc, options[i].Text, Rectangle.FromLTRB(text.Left, text.Bottom, text.Right, row.Bottom), i == Chosen || isOver ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
             row.Y = row.Bottom;
             if (i < options.Count - 1)
             {

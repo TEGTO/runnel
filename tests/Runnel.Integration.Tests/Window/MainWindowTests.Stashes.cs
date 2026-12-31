@@ -84,6 +84,22 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void Stash_ButtonPressed_RestoresAtOnce()
+    {
+        using var repository = WithBranches();
+        repository.Write("a.txt", "in progress\n");
+        _ = repository.Git("stash");
+        OpenBranches(repository);
+        Shortcut('H', KeyControl);
+        PumpUntil(() => Changes.OpenedStash != null);
+
+        ClickAt(250 + 10 + 69 + 10 + 40, 28 + 50 + 10 + 24 + 10 + 12);
+        PumpUntil(() => Changes.OwnStashes.Count == 0 && Changes.Status!.Files.Count == 1);
+
+        Assert.That(File.ReadAllText(Path.Combine(repository.Root, "a.txt")), Is.EqualTo("in progress\n"));
+    }
+
+    [Test]
     public void Stash_OpenWhileFilesAreListed_KeysDontReachTheFiles()
     {
         using var repository = WithBranches();

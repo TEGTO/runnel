@@ -48,8 +48,10 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
     private const int DescriptionHeight = 118;
     private const int ButtonHeight = 25;
     private const int BarHeight = 32;
-    private const int ChipHeight = 23;
-    private const int ChipRow = 27;
+    private const int ChipHeight = 19;
+    private const int ChipRow = 22;
+    // Above the first row and below the last, so that one is as high as any field.
+    private const int ChipEdge = 3;
     private const int NewWidth = 100;
     // More would leave no room for the list of files.
     private const int MaxChipRows = 4;
@@ -249,7 +251,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
             press();
             return null;
         }, Tip: isOn ? "Remove co-authors" : "Add co-authors"));
-        var (rest, over) = isOn ? (canvas.Palette.Link, Palette.AccentHover) : (canvas.Palette.SecondaryText, canvas.Palette.Text);
+        var (rest, over) = isOn ? (canvas.Palette.Link, canvas.Palette.LinkHover) : (canvas.Palette.SecondaryText, canvas.Palette.Text);
         canvas.Icon(Icons.AddPerson, button, isOver ? over : rest);
 
         void RemoveAll()
@@ -259,7 +261,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
         }
     }
 
-    private int HeightOfChips(Canvas canvas, int width) => !_isWithCoAuthors ? 0 : PlaceChips(canvas, new Rectangle(0, 0, width, 0))[^1].Bottom + canvas.Scaled((ChipRow - ChipHeight + Padding) / 2f);
+    private int HeightOfChips(Canvas canvas, int width) => !_isWithCoAuthors ? 0 : PlaceChips(canvas, new Rectangle(0, 0, width, 0))[^1].Bottom + canvas.Scaled(ChipEdge);
 
     // As many as fit, then how many more there are, if any, and at last the place for typing another one.
     private List<Rectangle> PlaceChips(Canvas canvas, Rectangle area)
@@ -278,7 +280,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
     {
         var (gap, height) = (canvas.Scaled(4), canvas.Scaled(ChipHeight));
         var left = area.X + canvas.Scaled(TextPadding);
-        var at = new Point(left + canvas.Fonts.Text.Measure(ChipsLabel) + (2 * gap), area.Y + canvas.Scaled(TextPadding));
+        var at = new Point(left + canvas.Fonts.Text.Measure(ChipsLabel) + (2 * gap), area.Y + canvas.Scaled(ChipEdge));
         var places = new List<Rectangle>();
         foreach (var wanted in CoAuthors.Take(shown).Select(p => canvas.Fonts.Text.Measure(p.Name) + canvas.Scaled(4 + Icons.Side)).Concat(shown < CoAuthors.Count ? [canvas.Fonts.Text.Measure(MoreText(CoAuthors.Count - shown))] : Array.Empty<int>()).Append(canvas.Scaled(NewWidth)))
         {
@@ -309,7 +311,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
         var places = PlaceChips(canvas, area);
         // First, so that the names keep their own.
         _ = canvas.Area(area, actions.AddCoAuthor);
-        canvas.Fonts.Text.Draw(canvas.Dc, ChipsLabel, new Rectangle(area.X + canvas.Scaled(TextPadding), area.Y + canvas.Scaled(TextPadding), area.Width, canvas.Scaled(ChipHeight)), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Text.Draw(canvas.Dc, ChipsLabel, new Rectangle(area.X + canvas.Scaled(TextPadding), area.Y + canvas.Scaled(ChipEdge), area.Width, canvas.Scaled(ChipHeight)), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         var shown = Math.Min(CoAuthors.Count, places.Count - 1);
         if (shown < CoAuthors.Count)
         {
@@ -326,12 +328,12 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
             canvas.Fonts.Text.Draw(canvas.Dc, person.Name, Rectangle.FromLTRB(chip.Left + canvas.Scaled(3), chip.Top, cross.Left, chip.Bottom), palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
             _ = canvas.Area(new HotArea(chip, Tip: person.ToString()));
             canvas.FocusStop(cross, Remove);
-            var isOver = canvas.Area(new HotArea(cross, _ =>
+            _ = canvas.Area(new HotArea(cross, _ =>
             {
                 Remove();
                 return null;
             }, Tip: $"Remove {person.Name}"));
-            canvas.Icon(Icons.Cross, cross, isOver ? palette.SecondaryText : palette.Text, 12);
+            canvas.Icon(Icons.Cross, cross, palette.Text, 12);
 
             void Remove()
             {
@@ -434,7 +436,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
         }, isEnabled: !_state.IsBusy);
         var text = Rectangle.FromLTRB(row.Left + padding, row.Top + canvas.Scaled(6), button.Left - (padding / 2), row.Top + canvas.Scaled(6 + SmallLine));
         canvas.Fonts.Small.Draw(canvas.Dc, $"Committed {Ago.Text(last.At, DateTimeOffset.Now)}", text, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
-        _ = canvas.Area(new HotArea(text, Tip: last.At.LocalDateTime.ToString("f", CultureInfo.CurrentCulture)));
+        _ = canvas.Area(new HotArea(text, Tip: Ago.Exact(last.At)));
         canvas.Fonts.Small.Draw(canvas.Dc, last.Summary, text with { Y = text.Bottom }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 }

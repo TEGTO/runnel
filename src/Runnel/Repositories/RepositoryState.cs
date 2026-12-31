@@ -9,7 +9,12 @@ internal sealed record RepositoryState(string? Branch, int Changes, int Ahead, i
     private const int AtOnce = 4;
     private const int ShortHash = 7;
 
-    public static RepositoryState Of(RepositoryStatus status) => new(status.Branch ?? status.Head?[..ShortHash], status.Files.Count, status.Ahead, status.Behind);
+    public bool IsOnDefault { get; init; }
+
+    public static RepositoryState Of(RepositoryStatus status, string root) => new(status.Branch ?? status.Head?[..ShortHash], status.Files.Count, status.Ahead, status.Behind)
+    {
+        IsOnDefault = status.Branch != null && RepositoryFiles.GitFolders(root) is var (_, shared) && GitFiles.IsDefault(shared, status.Branch),
+    };
 
     // From what is on disk: nothing is fetched. One that can't be read is left out.
     public static async Task ReadAllAsync(GitRunner git, IEnumerable<string> paths, Action<string, RepositoryState> report, CancellationToken cancel)
@@ -20,7 +25,7 @@ internal sealed record RepositoryState(string? Branch, int Changes, int Ahead, i
             {
                 try
                 {
-                    report(path, Of(await new RepositoryReader(git, path).ReadStatusAsync(stop)));
+                    report(path, Of(await new RepositoryReader(git, path).ReadStatusAsync(stop), path));
                 }
                 catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
                 {

@@ -1,4 +1,5 @@
 using Runnel.Git;
+using Runnel.People;
 using Runnel.Window;
 using System.Drawing;
 using Windows.Win32.Graphics.Gdi;
@@ -10,9 +11,17 @@ internal sealed partial class HistoryView
 {
     // How far the mouse has to go before a click becomes dragging.
     private const int DragDistance = 5;
-    private const int MarkHeight = 3;
+    private const int MarkHeight = 2;
+    private const int MarkCircle = 10;
+    private const int CardWidth = 300;
+    // Below the mouse.
+    private const int CardTop = 15;
+    private const int CountSide = 18;
+    private const uint CountColor = 0xFFD33241;
 
     private IReadOnlyList<Commit> _moved = [];
+    // The one of them that the mouse has taken.
+    private Commit? _grabbed;
     private bool _isByKeyboard;
     // Between the row before and this one. -1 for none.
     private int _place = -1;
@@ -23,6 +32,19 @@ internal sealed partial class HistoryView
     public bool IsDragging => _moved.Count > 0 && !_isByKeyboard;
 
     public IReadOnlyList<Commit> Moved => _moved;
+
+    // What letting go does, or null for nothing.
+    public string? DragHint
+    {
+        get
+        {
+            var move = _moved.Count == 1 ? "Move commit here" : "Move commits here";
+            var none = _place >= 0 ? move : null;
+            return _target >= 0 ? $"Squash {_moved.Count + 1} commits" : none;
+        }
+    }
+
+    public bool IsOverList(Point at) => _listArea.Contains(at);
 
     // The place is chosen with the arrow keys afterwards.
     public void StartMoving(IReadOnlyList<Commit> commits)
@@ -53,7 +75,7 @@ internal sealed partial class HistoryView
         }
 
         _actions.Redraw();
-        var selected = Selected;
+        var (selected, grabbed) = (Selected, _commits[row]);
         return to =>
         {
             if (_moved.Count == 0 && Math.Abs(to.X - from.X) < distance && Math.Abs(to.Y - from.Y) < distance)
@@ -61,7 +83,7 @@ internal sealed partial class HistoryView
                 return;
             }
 
-            _moved = selected;
+            (_moved, _grabbed) = (selected, grabbed);
             Aim(to);
             _actions.Dragged(to);
             _actions.Redraw();
@@ -101,21 +123,16 @@ internal sealed partial class HistoryView
         }
 
         // Towards what is not on screen.
-        var edge = Rows.RowHeight / 2;
-        if (at.Y < _listArea.Top + edge || at.Y > _listArea.Bottom - edge)
-        {
-            Rows.ScrollTo(Rows.Y + (at.Y < _listArea.Top + edge ? -edge : edge));
-            ReadMore();
-        }
-
+        Rows.ScrollNear(_listArea, at.Y, Rows.RowHeight * 3 / 5);
+        ReadMore();
         var y = at.Y - _listArea.Y + (int)Rows.Y;
         var row = Math.Min(y / Rows.RowHeight, _commits.Count - 1);
         var within = y - (row * Rows.RowHeight);
-        if (within < Rows.RowHeight / 4)
+        if (within < Rows.RowHeight * 3 / 10)
         {
             _place = row;
         }
-        else if (within > Rows.RowHeight * 3 / 4)
+        else if (within >= Rows.RowHeight * 7 / 10)
         {
             _place = row + 1;
         }
@@ -152,20 +169,16 @@ internal sealed partial class HistoryView
     // Over the rows.
     private void DrawPlace(Canvas canvas)
     {
-        if (_target >= 0)
-        {
-            var row = Rectangle.Intersect(BoundsOf(_target), _listArea);
-            var line = canvas.Scaled(2);
-            canvas.Fill(row with { Height = line }, Palette.Accent);
-            canvas.Fill(row with { Y = row.Bottom - line, Height = line }, Palette.Accent);
-            canvas.Fill(row with { Width = line }, Palette.Accent);
-            canvas.Fill(row with { X = row.Right - line, Width = line }, Palette.Accent);
-        }
-        else if (_place >= 0)
+        if (_place >= 0)
         {
             var height = canvas.Scaled(MarkHeight);
-            var y = Math.Clamp(_listArea.Y + Rows.Top(_place) - (height / 2), _listArea.Top, _listArea.Bottom - height);
-            canvas.Fill(new Rectangle(_listArea.X, y, _listArea.Width, height), Palette.Accent);
+            var circle = canvas.Scaled(MarkCircle);
+            var middle = Math.Clamp(_listArea.Y + Rows.Top(_place), _listArea.Top + (circle / 2), _listArea.Bottom - (circle / 2));
+            var y = middle - (height / 2);
+            canvas.Fill(Rectangle.FromLTRB(_listArea.X + circle, y, _listArea.Right, y + height), Palette.Accent);
+            var ring = new Rectangle(_listArea.X, middle - (circle / 2), circle, circle);
+            canvas.RoundBox(ring, MarkCircle / 2f, Palette.Accent, Palette.Accent);
+            canvas.RoundBox(Rectangle.Inflate(ring, -height, -height), (MarkCircle / 2f) - MarkHeight, canvas.Palette.Background, canvas.Palette.Background);
             if (_isByKeyboard)
             {
                 const string Hint = "Enter: move here";
@@ -175,6 +188,57 @@ internal sealed partial class HistoryView
                 canvas.RoundBox(box, 6, Palette.Accent, Palette.Accent);
                 canvas.Fonts.Text.Draw(canvas.Dc, Hint, box, Palette.White, DRAW_TEXT_FORMAT.DT_CENTER);
             }
+        }
+    }
+
+    // The dragged commit beside the mouse. Branch is the one they would be copied to.
+    public void DrawCard(Canvas canvas, Point at, string? branch)
+    {
+        if (_grabbed is not { } commit)
+        {
+            return;
+        }
+
+        var (palette, fonts, line) = (canvas.Palette, canvas.Fonts, canvas.Scaled(1));
+        var card = new Rectangle(at.X, at.Y + canvas.Scaled(CardTop), canvas.Scaled(CardWidth), canvas.Scaled(RowHeight));
+        if (_moved.Count > 1)
+        {
+            Box(card with { X = card.X + canvas.Scaled(7), Y = card.Y + canvas.Scaled(5) });
+        }
+
+        Box(card);
+        var isEmpty = commit.Summary.Length == 0;
+        var inner = Rectangle.Inflate(card, -canvas.Scaled(Padding), 0);
+        fonts.Bold.Draw(canvas.Dc, isEmpty ? "Empty commit message" : commit.Summary, inner with { Y = card.Y + canvas.Scaled(5), Height = canvas.Scaled(18) }, isEmpty ? palette.SecondaryText : palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        var people = PeopleIn(canvas, card);
+        Avatars.DrawStack(canvas, commit.People, people, textOnly: false);
+        Avatars.DrawStack(canvas, commit.People, people, textOnly: true);
+        fonts.Small.Draw(canvas.Dc, LineOf(commit), Rectangle.FromLTRB(people.X + canvas.Scaled(Avatars.WidthOf(commit.People.Count)), people.Y, inner.Right, people.Y + canvas.Scaled(Avatars.Side)), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        var count = new Rectangle(card.X + canvas.Scaled(20), card.Y - canvas.Scaled(22), canvas.Scaled(CountSide), canvas.Scaled(CountSide));
+        canvas.RoundBox(count, CountSide / 2f, CountColor, CountColor);
+        fonts.SmallBold.Draw(canvas.Dc, $"{_moved.Count}", count, Palette.White, DRAW_TEXT_FORMAT.DT_CENTER);
+        if ((branch ?? DragHint) is not { } hint)
+        {
+            return;
+        }
+
+        const string Before = "Copy to ";
+        var before = branch == null ? 0 : canvas.Scaled(Icons.Side) + fonts.Text.Measure(Before);
+        var side = canvas.Scaled(5);
+        var box = new Rectangle(card.X, card.Bottom + canvas.Scaled(9), before + fonts.Text.Measure(hint) + 1 + (2 * side), canvas.Scaled(26));
+        Box(box);
+        if (branch != null)
+        {
+            canvas.Icon(Icons.Plus, box with { X = box.X + side, Width = canvas.Scaled(Icons.Side) }, palette.Link);
+            fonts.Text.Draw(canvas.Dc, Before, Rectangle.FromLTRB(box.X + side + canvas.Scaled(Icons.Side), box.Top, box.Right, box.Bottom), palette.Link, DRAW_TEXT_FORMAT.DT_LEFT);
+        }
+
+        fonts.Text.Draw(canvas.Dc, hint, Rectangle.FromLTRB(box.X + side + before, box.Top, box.Right, box.Bottom), palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+
+        void Box(Rectangle bounds)
+        {
+            canvas.Fill(bounds, palette.Line);
+            canvas.Fill(Rectangle.Inflate(bounds, -line, -line), palette.Background);
         }
     }
 }

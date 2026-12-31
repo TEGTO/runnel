@@ -162,11 +162,11 @@ internal sealed class WorktreePopup : ListPopup
         }
 
         var seen = Rectangle.Intersect(row, area);
-        var isOver = canvas.Area(new HotArea(seen, _ =>
+        var isOver = canvas.Row(seen, () =>
         {
-            _actions.Open(worktree);
-            return null;
-        }, at => _actions.ShowMenu(worktree, at), Tip: $"{worktree.Path}\n{worktree.Branch ?? "Detached HEAD"}"));
+            _index = index;
+            _host.Redraw();
+        }, () => _actions.Open(worktree), at => _actions.ShowMenu(worktree, at), $"{worktree.Path}\n{worktree.Branch ?? "Detached HEAD"}");
         if (index == _index || isOver)
         {
             canvas.Fill(seen, index == _index ? palette.Selected : palette.Hover);
@@ -174,11 +174,11 @@ internal sealed class WorktreePopup : ListPopup
 
         var icon = new Rectangle(row.X + canvas.Scaled(Padding), row.Y, canvas.Scaled(Icons.Side), row.Height);
         var other = worktree.IsMissing ? Icons.Warning : Icons.Worktree;
-        canvas.Icon(worktree.IsAt(_current) ? Icons.Tick : other, icon, palette.SecondaryText);
+        canvas.Icon(worktree.IsAt(_current) ? Icons.Tick : other, icon, worktree.IsAt(_current) || index == _index ? palette.Text : palette.SecondaryText);
         var where = worktree.IsMissing ? "(missing)" : worktree.Branch ?? worktree.Head?[..Math.Min(7, worktree.Head.Length)] ?? string.Empty;
         var right = row.Right - canvas.Scaled(Padding);
         var whereLeft = right - Math.Min(canvas.Fonts.Small.Measure(where) + 1, row.Width / 2);
-        canvas.Fonts.Small.Draw(canvas.Dc, where, Rectangle.FromLTRB(whereLeft, row.Top, right, row.Bottom), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Small.Draw(canvas.Dc, where, Rectangle.FromLTRB(whereLeft, row.Top, right, row.Bottom), index == _index ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         NameFilter.Draw(canvas, worktree.Name, Edit.Text, Rectangle.FromLTRB(icon.Right + canvas.Scaled(5), row.Top, whereLeft - canvas.Scaled(Padding), row.Bottom), worktree.IsMissing ? palette.SecondaryText : palette.Text);
     }
 }

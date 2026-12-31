@@ -5,27 +5,30 @@ using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.People;
 
-// Who else has made the next commit: the authors of the history who match what is typed, above the field for that. Place is where that is in the panel. Sizes are for 96 dpi.
+// Who else has made the next commit: the authors of the history who match what is typed, and that itself as somebody new, above the field for that. Place is where that is in the panel. Sizes are for 96 dpi.
 internal sealed class CoAuthorPopup : Popup
 {
     private const int Width = 330;
     private const int MostHeight = 300;
     private const int Padding = 10;
     private const int Edge = 6;
-    private const int HelpHeight = 74;
+    private const int HelpHeight = 56;
     private const int RowHeight = 30;
     public const string Hint = "Name or email";
 
     private readonly PopupHost _host;
     private readonly Func<Rectangle> _place;
     private readonly Action<Person> _choose;
+    // The host of the repository.
+    private readonly string? _server;
     private readonly RowList _list = new();
     private IReadOnlyList<Person> _people;
     private int _index;
+    private bool _hasNew;
 
-    public CoAuthorPopup(PopupHost host, IReadOnlyList<Person> people, Func<Rectangle> place, Action<Person> choose)
+    public CoAuthorPopup(PopupHost host, IReadOnlyList<Person> people, Func<Rectangle> place, Action<Person> choose, string? server)
     {
-        (_host, _people, _place, _choose) = (host, people, place, choose);
+        (_host, _people, _place, _choose, _server) = (host, people, place, choose, server);
         Edit = new InlineEdit(host.Window, Hint, Key);
         Rows = people;
         Edit.Focus();
@@ -91,7 +94,7 @@ internal sealed class CoAuthorPopup : Popup
         var rows = Rectangle.FromLTRB(box.Left + line, box.Top + canvas.Scaled(Edge), box.Right - line, box.Bottom - canvas.Scaled(Edge));
         if (Rows.Count == 0)
         {
-            canvas.Fonts.Text.DrawLines(canvas.Dc, _people.Count == 0 && Edit.Text.Length == 0 ? "Nobody else was found in the history.\nType a name and an address:\nName <name@example.com>" : "Nobody found.\nAdd somebody new with name and address:\nName <name@example.com>", Rectangle.Inflate(rows, -padding, 0), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+            canvas.Fonts.Text.DrawLines(canvas.Dc, "Nobody else was found in the history.\nType a name, or Name <name@example.com>", Rectangle.Inflate(rows, -padding, 0), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
             return;
         }
 
@@ -137,15 +140,19 @@ internal sealed class CoAuthorPopup : Popup
         canvas.Fonts.Text.Draw(canvas.Dc, person.Name, name, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         var address = name with { X = name.X + canvas.Fonts.Text.Measure(person.Name) + canvas.Scaled(8) };
         address.Width = Math.Max(0, name.Right - address.X);
-        canvas.Fonts.Small.Draw(canvas.Dc, person.Address, address, index == _index ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Small.Draw(canvas.Dc, IsNew(index) && person.Address.Length == 0 ? "Not in the history" : person.Address, address, index == _index ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 
-    // Somebody who isn't in the history can be typed as Git writes it.
+    private bool IsNew(int index) => _hasNew && index == Rows.Count - 1;
+
+    // What was typed comes last, so that Enter takes somebody known first.
     private void Filter()
     {
         var text = Edit.Text.Trim();
-        var isNew = Person.Parse(text) is { } typed && typed.Address.Contains('@') && !_people.Any(p => string.Equals(p.Address, typed.Address, StringComparison.OrdinalIgnoreCase));
-        Rows = isNew ? [Person.Parse(text)!] : [.. _people.Where(p => p.ToString().Contains(text, StringComparison.OrdinalIgnoreCase))];
+        var typed = Person.Typed(text, _server);
+        Person[] found = [.. _people.Where(p => p.ToString().Contains(text, StringComparison.OrdinalIgnoreCase))];
+        _hasNew = typed != null && !_people.Any(p => string.Equals(p.Name, typed.Name, StringComparison.OrdinalIgnoreCase) || (typed.Address.Length > 0 && string.Equals(p.Address, typed.Address, StringComparison.OrdinalIgnoreCase)));
+        Rows = _hasNew ? [.. found, typed!] : found;
         _index = Math.Clamp(_index, 0, Math.Max(0, Rows.Count - 1));
     }
 

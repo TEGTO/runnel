@@ -249,7 +249,7 @@ internal sealed partial class MainWindow
     private void ShowState(string path, RepositoryState state)
     {
         _states[path] = state;
-        (_popup as RepositoryPopup)?.ShowStates(_states);
+        Opened<RepositoryPopup>()?.ShowStates(_states);
     }
 
     // As long as the list is open. Those at the top come first.
@@ -261,7 +261,7 @@ internal sealed partial class MainWindow
         _ = Task.Run(async () =>
         {
             var there = paths.Where(RepositoryFiles.IsRoot).ToList();
-            Post(() => (_popup as RepositoryPopup)?.ShowMissing(paths.Except(there).ToHashSet()));
+            Post(() => Opened<RepositoryPopup>()?.ShowMissing(paths.Except(there).ToHashSet()));
             if (git != null)
             {
                 await RepositoryState.ReadAllAsync(git, there, (path, state) => Post(() => ShowState(path, state)), closed);

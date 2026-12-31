@@ -4,7 +4,7 @@
 # Usage: ./publish.sh --version 1.0.0 [--skip-tests]
 #
 # Output: artifacts/releases/Runnel-win-Setup.exe (and what Velopack puts beside it).
-# There is no updater in the app: a newer Setup.exe replaces an installed version.
+# Installed copies read releases.win.json from the latest GitHub release and take the .nupkg from there, so both have to be published.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 

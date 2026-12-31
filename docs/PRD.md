@@ -8,7 +8,7 @@ Runnel is a small, fast Git client for Windows. It looks and behaves like Deskto
 
 - Platform: Windows 10 1903+ / Windows 11, x64.
 - Works through the Git that is installed. Hooks, LFS, credentials and configuration behave as in the terminal.
-- No accounts, telemetry or update check. The only network traffic is Git's own and that for pictures of authors (FR-A2), which can be turned off.
+- No accounts or telemetry. The only network traffic is Git's own, that for pictures of authors (FR-A2) and that for updates (FR-U1); the last two can be turned off.
 - Licence: MIT.
 
 ## 2. Goals and non-goals
@@ -36,7 +36,7 @@ Runnel must beat SourceGit and Desktop Plus on launch, memory and size. Results 
 
 ### Non-goals (v1)
 
-Merge request and pipeline status, sign-in to hosting services, a built-in merge editor, tabs, several windows, submodule management, SVG preview, commit message generation, spell checking, an in-app updater, other platforms, localization (English only).
+Merge request and pipeline status, sign-in to hosting services, a built-in merge editor, tabs, several windows, submodule management, SVG preview, commit message generation, spell checking, other platforms, localization (English only).
 
 ## 3. Technical constraints
 
@@ -62,15 +62,15 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 - FR-R3: **Add all repositories in a folder** searches a folder and its subfolders and lists what it found to choose from.
 - FR-R4: Clone by URL, with progress and Cancel. A cancelled clone removes only the folder it created itself.
 - FR-R5: Create a new repository.
-- FR-R6: Repositories can be pinned and put into named groups. Without a group they stand under their owner on GitHub, or under "Other", as in Desktop Plus. "Recent" is above them when there are more than seven.
-- FR-R7: Each row shows whether files have changed and whether there is something to pull or push; the tooltip has the branch and the numbers. This is read when the list opens, a few repositories at a time, from what is on disk, so "behind" is as old as the last fetch (FR-N5).
+- FR-R6: Repositories can be pinned and put into named groups. Without a group they stand under their owner on GitHub, or under "Other", as in Desktop Plus. "Recent" is above them when there are more than seven, with as many as wanted (§4.14). The list is as wide as the sidebar, and dragging its edge makes both wider.
+- FR-R7: Each row shows the branch, whether files have changed (or how many) and whether there is something to pull or push; the tooltip has the numbers. This is read when the list opens, a few repositories at a time, from what is on disk, so "behind" is as old as the last fetch (FR-N5).
 - FR-R8: **Pull all** fetches every repository and fast-forwards those without local changes or commits of their own. A summary lists what was pulled, skipped and why.
 - FR-R9: Remove from the list, with the option to move the folder to the Recycle Bin. A repository that is no longer there offers Locate and Remove.
 - FR-R10: Runnel starts with the repository that was open last. A second start hands its folder to the running window.
 
 ### 4.2 Worktrees
 
-- FR-W1: When a repository has more than one worktree, the toolbar shows a worktree dropdown; it opens any of them. An option shows it always.
+- FR-W1: When a repository has more than one worktree, the toolbar shows a worktree dropdown; it opens any of them. By default it is always there; an option leaves it out for repositories with only one.
 - FR-W2: Create a worktree for a new or existing branch, choosing the folder.
 - FR-W3: Remove a worktree. With changes in it, Runnel lists them and always asks first.
 - FR-W4: A branch that is checked out in another worktree says so, and choosing it opens that worktree.
@@ -110,7 +110,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 
 ### 4.6 History
 
-- FR-H1: Commits of the current branch with title, author, time, tags, and a mark on those not pushed. Loaded while scrolling.
+- FR-H1: Commits of the current branch with title, author, time, tags, and a mark on those not pushed. Loaded while scrolling. The mouse over picture, name or time shows who it was, with address and date.
 - FR-H2: **Graph**: lines of branches and merges beside the commits, for the current or all branches.
 - FR-H3: **Search** by title, message, tag, hash or author, in all of the history and not only in what is loaded.
 - FR-H4: A selected commit shows its message, author, hash, files and their diffs. Several selected commits show their combined diff.
@@ -120,7 +120,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 
 - FR-E1: **Undo** the last commit, **revert** any commit, **reset** to a commit.
 - FR-E2: **Cherry-pick** one or more commits to another branch, by menu or by dragging them onto it.
-- FR-E3: **Squash** and **reorder** by dragging in the list, or by menu.
+- FR-E3: **Squash** and **reorder** by dragging in the list, or by menu. As in Desktop Plus a card of the commit goes with the mouse and says what letting go does.
 - FR-E4: Rewriting pushed commits warns that a force push will be needed.
 - FR-E5: After a cherry-pick, revert, reset, squash or reorder a notice offers **Undo**, which returns the branch to where it was, as long as nothing else changed it.
 
@@ -184,10 +184,14 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 | Sort branches by (last changed / name) | last changed |
 | Pictures of authors (host and Gravatar / only the host / only initials) | host and Gravatar |
 | Name and email for commits | from Git's configuration |
-| Worktree button always there | off |
+| Worktree button always there | on |
+| Repository list: recent repositories (0 to 50) | 3 |
+| Repository list: name of the branch (always / never / when it is not the default one) | always |
+| Repository list: number of changed files instead of a dot | off |
 | Confirmations, each on its own (FR-O4) | all on |
 | Changes when switching branches (ask / bring / stash and leave) | ask |
 | Warning for long summaries | on |
+| New versions are installed automatically | on |
 
 - FR-O1: Editors are found as in Desktop Plus, through the installed programs in the registry: Zed, Visual Studio Code, Cursor, JetBrains Rider and others. Visual Studio is found too.
 - FR-O2: The editor can be set per repository.
@@ -199,14 +203,21 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 - FR-A1: Authors have a circle with a picture, or with their initials on a colour made from their name. Initials are there at once; pictures replace them in the background.
 - FR-A2: Pictures are looked up by email without signing in: first where the repository is hosted (GitHub, GitLab, also self-hosted), then at Gravatar. No password or token is ever sent. Those found, and that there is none, are kept on disk for some days.
 - FR-A3: A setting: all sources, only the host of the repository, or only initials. The README says what is sent and where.
-- FR-A4: Co-authors can be added in a field below the commit message, which its button opens and which stays; they are suggested from the authors in the history. They become `Co-Authored-By` lines. The history shows them with their commit.
+- FR-A4: Co-authors can be added in a field below the commit message, which its button opens and which stays; they are suggested from the authors in the history, and any other name can be typed. A single word is taken for an account on GitHub when the repository is there; otherwise a name without an address stays without one. They become `Co-Authored-By` lines. The history shows them with their commit.
+
+### 4.16 Updates
+
+- FR-U1: An installed copy looks for a newer version in the releases on GitHub, 10 s after the start and every 4 hours. It sends nothing but the request, and nothing at all when the option is off.
+- FR-U2: A newer version is downloaded in the background and compared with the checksum in the release. A damaged one is thrown away.
+- FR-U3: A notice says that it is there and offers to restart. Otherwise it is installed when the window is closed. A running operation of Git is never interrupted for it (FR-Y5).
+- FR-U4: When GitHub can't be reached, only the log says so.
 
 ## 5. UI
 
 The look is that of Desktop Plus. Where this document says nothing, Desktop Plus decides.
 
 - **Title bar** 28 px, dark in both themes, with the menus File, Edit, View, Repository, Branch, Help.
-- **Toolbar** 50 px: repository, worktree (if there are several), branch, fetch/pull/push.
+- **Toolbar** 50 px: repository, worktree, branch, fetch/pull/push.
 - **Left side**, its width can be changed: tabs Changes and History (29 px), filter, list, and the commit fields at the bottom.
 - **Right side**: the diff; in History the commit's details and files above it.
 - Text 12 px Segoe UI, code Consolas, spacing 10 px, buttons 25 px.
@@ -214,6 +225,9 @@ The look is that of Desktop Plus. Where this document says nothing, Desktop Plus
 - Dark: background `#24292E`, toolbar `#1D2125`, text `#F6F8FA`, accent `#0366D6`. Light: background white, toolbar and text `#24292E`.
 - Icons are drawn by Runnel. GitHub's logo is not used.
 - Notices are one line below the toolbar. Dialogs are only for input and for questions that could lose work.
+- Dialogs grow into their place in 0.25 s and shrink away in 0.1 s, unless animations are off in Windows. Everything else changes at once.
+- A dialog about something in the list of repositories or branches leaves the list open below it. Creating, merging, rebasing and opening close it.
+- Names of branches and tags, and paths, have a background of their own within a sentence.
 - Everything can be reached with the keyboard.
 
 ## 6. Keyboard map
@@ -292,9 +306,9 @@ As in Desktop Plus.
 
 ## 10. Packaging
 
-- Velopack as installer only: per user, no admin, Start menu shortcut. Uninstalling leaves the settings.
+- Velopack as installer: per user, no admin, Start menu shortcut. Uninstalling leaves the settings.
 - `./publish.sh --version X.Y.Z` tests, builds and packs. Releases come from GitHub Actions on push to `main`.
-- Update = run a newer Setup.exe.
+- Update = by itself (§4.16), or run a newer Setup.exe. Velopack's Update.exe replaces the files; its library is not in the exe, because it would double its size.
 - The release carries the MIT text and the notices of Desktop Plus and .NET.
 
 ## 11. Milestones
@@ -537,7 +551,7 @@ The final comparison, medians of 5 runs of `tools/compare-clients.ps1`, `git sta
 | G9 | 4.6 MB | 4.4 MB |
 
 - Text is measured on a picture of the same kind as that of the window. Without one GDI gives other widths than it draws with.
-- Lists glide in step with the screen instead of a timer. In the list of repositories only the list is drawn again: 5 ms for 95% of the frames instead of 11 ms.
+- Lists glide in step with the screen instead of a timer, as Pagelet does: at once, and softly to the end. In the list of repositories only the list is drawn again: 5 ms for 95% of the frames instead of 11 ms.
 
 ## 13. Open questions
 

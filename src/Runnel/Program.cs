@@ -62,10 +62,15 @@ internal static class Program
         }
 
         var book = new RepositoryBook(repositories, all => Try(() => JsonFile.Save(AppPaths.RepositoriesFile, RepositoryBook.Serialize(all)), log));
-        var web = new Lazy<Web>();
+        var web = new Lazy<Web>(() => new Web(Web.ForPictures));
         var pictures = new PictureFinder(AppPaths.PictureDirectory, page => web.Value.Get(page));
+        var updater = Updater.ForThisCopy(Version.Parse(AppInfo.Version), (address, target) =>
+        {
+            using var releases = new Web(Web.ForUpdates);
+            return releases.Get(address, target);
+        });
         // As warnings, because those are written in every build.
-        var services = new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git) { Log = log.Warning, QuestionAddress = questions, FindPicture = pictures.Find };
+        var services = new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git) { Log = log.Warning, QuestionAddress = questions, FindPicture = pictures.Find, IsAnimated = MainWindow.IsAnimatedInWindows, FetchUpdate = updater == null ? null : updater.Fetch, InstallUpdate = (update, restarts) => updater!.Install(update, restarts) };
         using var window = new MainWindow(settings, services);
         if (problem != null)
         {

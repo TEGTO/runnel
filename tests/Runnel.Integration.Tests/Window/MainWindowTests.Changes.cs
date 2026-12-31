@@ -96,7 +96,7 @@ public sealed partial class MainWindowTests
         Press(KeyHome);
         Wheel(-120, 600, 300);
 
-        Assert.That((page, last, rows.Y), Is.EqualTo(((double)rows.View, 200, (double)(int)(100 * Scale))));
+        Assert.That((page, last, rows.Y), Is.EqualTo(((double)rows.View, 200, (double)_window.PixelsPerNotch)));
     }
 
     [Test]

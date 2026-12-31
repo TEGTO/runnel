@@ -20,7 +20,7 @@ internal sealed partial class MainWindow
     private static readonly string[] Secrets = ["password", "passphrase", "PIN for"];
     private CancellationTokenSource? _listening;
     // What a question of Git lies over.
-    private Popup? _below;
+    private readonly Stack<Popup> _below = [];
 
     // MustFinish: closing Runnel would stop it halfway.
     private sealed class Sync(string name, bool mustFinish) : IDisposable
@@ -105,12 +105,12 @@ internal sealed partial class MainWindow
             };
             return action switch
             {
-                SyncAction.PublishBranch => Next("Publish your branch", $"The current branch (*{branch.Name}*) hasn't been published to the remote yet. By publishing it you can share it, and collaborate with others.", "Ctrl+P", "Publish branch"),
+                SyncAction.PublishBranch => Next("Publish your branch", $"The current branch ({RichText.Name(branch.Name)}) hasn't been published to the remote yet. By publishing it you can share it, and collaborate with others.", "Ctrl+P", "Publish branch"),
                 SyncAction.Push => Next($"Push {what} to the {branch.Remote} remote", $"You have {waiting} waiting to be pushed to the remote.", "Ctrl+P", step.Title),
-                SyncAction.Pull => Next($"Pull {Count(behind, "commit")} from the {branch.Remote} remote", $"The current branch (*{branch.Name}*) has {(behind == 1 ? "a commit on the remote that does" : "commits on the remote that do")} not exist on your machine.", "Ctrl+Shift+P", step.Title),
+                SyncAction.Pull => Next($"Pull {Count(behind, "commit")} from the {branch.Remote} remote", $"The current branch ({RichText.Name(branch.Name)}) has {(behind == 1 ? "a commit on the remote that does" : "commits on the remote that do")} not exist on your machine.", "Ctrl+Shift+P", step.Title),
                 SyncAction.Fetch when OpenRequest is { } open => new Suggestion($"Create a {Pages!.RequestName} from your current branch", null, "Branch", "Ctrl+R", Icons.Merge, $"Create {Pages.RequestName}", open)
                 {
-                    Text = $"The current branch (*{branch.Name}*) is already published to {Pages.HostName}. Create a {Pages.RequestName} to propose and collaborate on your changes.",
+                    Text = $"The current branch ({RichText.Name(branch.Name)}) is already published to {Pages.HostName}. Create a {Pages.RequestName} to propose and collaborate on your changes.",
                 },
                 _ => null,
             };
@@ -203,7 +203,7 @@ internal sealed partial class MainWindow
             SyncAction.ResetAndPull => $"Discard your local commits and pull from {remote}",
             _ => $"Overwrite any changes on {remote} with your local changes",
         }, () => Run(o)) { Warning = o == SyncAction.ResetAndPull ? "This will permanently discard your local commits on this branch." : null }).ToList();
-        OpenPopup(() => new SyncPopup(_host, choices, canvas => new Rectangle(canvas.Scaled(ToolbarPlaces.Sync), Toolbar.Bottom(canvas), canvas.Scaled(ToolbarPlaces.Width), 0), isOverToolbar: true));
+        OpenPopup(() => new SyncPopup(_host, choices, canvas => new Rectangle(canvas.Scaled(ToolbarPlaces.Sync), Toolbar.Bottom(canvas), canvas.Scaled(ToolbarPlaces.Width), 0)));
     }
 
     private void Fetch(Action? then = null)
@@ -263,7 +263,7 @@ internal sealed partial class MainWindow
         }
 
         var path = _path!;
-        Confirm(Prompts.ForcePush, "Are you sure you want to force push?", [new RichLines($"A force push will rewrite history on *{upstream.Name}*. Any collaborators working on this branch will need to reset their own local branch to match the history of the remote.")], "I'm sure", () =>
+        Confirm(Prompts.ForcePush, "Are you sure you want to force push?", [new RichLines($"A force push will rewrite history on {RichText.Name(upstream.Name)}. Any collaborators working on this branch will need to reset their own local branch to match the history of the remote.")], "I'm sure", () =>
         {
             _services.Log($"Before force push, {upstream.Name} of {path} was at {upstream.Tip}");
             StartSync($"Force pushing {upstream.Remote}", "Force push failed", client => client.PushAsync(new PushRequest(upstream.Remote!, branch.Name, upstream.RemoteName!, Expected: upstream.Tip)),
@@ -371,7 +371,7 @@ internal sealed partial class MainWindow
     {
         if (_branches!.UpstreamOf(branch) is not { } upstream)
         {
-            Ask("Publish branch?", [new RichLines($"*{branch.Name}* has to be on the remote before there can be a {pages.RequestName} for it.")], "Publish branch", _ =>
+            Ask("Publish branch?", [new RichLines($"{RichText.Name(branch.Name)} has to be on the remote before there can be a {pages.RequestName} for it.")], "Publish branch", _ =>
             {
                 ClosePopup();
                 Push(() => _services.OpenPage(pages.NewRequest(branch.Name)));
@@ -452,7 +452,7 @@ internal sealed partial class MainWindow
     {
         ListenForQuestions();
         var sync = new Sync("Clone", mustFinish: false);
-        var dialog = Ask($"Cloning {Path.GetFileName(folder)}", [new TextLines(folder, isPath: true), new ProgressField(() => sync.Progress)], "Cancel", _ => ClosePopup());
+        var dialog = Ask($"Cloning {Path.GetFileName(folder)}", [new RichLines(RichText.Name(folder)), new ProgressField(() => sync.Progress)], "Cancel", _ => ClosePopup());
         (dialog.HasCancel, dialog.IsWaiting) = (false, true);
         var isOver = false;
         dialog.Closed = () =>
@@ -534,7 +534,8 @@ internal sealed partial class MainWindow
         var (text, answer) = _questions.Dequeue();
         if (_popup is Dialog waiting)
         {
-            (_below, _popup) = (waiting, null);
+            _below.Push(waiting);
+            _popup = null;
         }
 
         text = text.Trim().TrimEnd(':');
@@ -557,7 +558,7 @@ internal sealed partial class MainWindow
     // When nothing is running any more, nobody waits for the answers.
     private void ForgetQuestions()
     {
-        if (_syncs.Count > 0 || _popup is Dialog { IsWaiting: true } || _below != null)
+        if (_syncs.Count > 0 || _popup is Dialog { IsWaiting: true } || _below.Any(p => p is Dialog))
         {
             return;
         }

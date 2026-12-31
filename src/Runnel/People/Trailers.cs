@@ -33,7 +33,7 @@ internal static class Trailers
         return $"{text}{(start > 0 && AreTrailers(text[start..]) ? "\n" : "\n\n")}{string.Join('\n', coAuthors.Select(p => CoAuthor + p))}";
     }
 
-    public static IReadOnlyList<Person> Distinct(IEnumerable<Person> people) => [.. people.DistinctBy(p => p.Address, StringComparer.OrdinalIgnoreCase)];
+    public static IReadOnlyList<Person> Distinct(IEnumerable<Person> people) => [.. people.DistinctBy(p => p.Address.Length > 0 ? p.Address : p.Name, StringComparer.OrdinalIgnoreCase)];
 
     private static int LastParagraph(string text) => text.LastIndexOf("\n\n", StringComparison.Ordinal) is >= 0 and var end ? end + 2 : 0;
 

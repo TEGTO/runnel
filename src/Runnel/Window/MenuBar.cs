@@ -38,7 +38,8 @@ internal static class MenuBar
                 canvas.Fill(bounds[i], isOpen ? canvas.Palette.Menu : Palette.TitleBarHover);
             }
 
-            canvas.Fonts.Text.DrawMenuText(canvas.Dc, Titles[i], bounds[i] with { X = bounds[i].X + canvas.Scaled(Padding) }, isOpen ? canvas.Palette.Text : Strokes.Mix(Palette.TitleBar, canvas.Palette.ToolbarText, strength), showKeys);
+            var usual = isOver ? Palette.White : canvas.Palette.ToolbarText;
+            canvas.Fonts.Text.DrawMenuText(canvas.Dc, Titles[i], bounds[i] with { X = bounds[i].X + canvas.Scaled(Padding) }, isOpen ? canvas.Palette.Text : Strokes.Mix(Palette.TitleBar, usual, strength), showKeys);
         }
     }
 }

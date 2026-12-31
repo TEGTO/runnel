@@ -59,8 +59,8 @@ internal sealed partial class DiffView
         _drawnTools = Tools;
         var width = canvas.Scaled(ToolWidth);
         var gear = new Rectangle(right - width, header.Y, width, header.Height);
-        _ = Tool(gear, () => actions.ShowOptions(gear), "Diff options");
-        var color = canvas.Palette.Text;
+        var palette = canvas.Palette;
+        var color = Tool(gear, () => actions.ShowOptions(gear), "Diff options") ? palette.SecondaryText : palette.Text;
         var side = canvas.Scaled(Icons.Side);
         canvas.Icon(Icons.Gear, gear with { Width = side }, color);
         canvas.Icon(Icons.Down, gear with { X = gear.X + side - canvas.Scaled(1), Width = side }, color, 14);
@@ -73,9 +73,15 @@ internal sealed partial class DiffView
         var whole = new Rectangle(gear.X - width + canvas.Scaled(5), header.Y, side, header.Height);
         // Of a new file everything is there already.
         var hasMore = _drawnTools.HasMore;
-        if (hasMore)
+        color = (hasMore, IsWholeFile) switch
         {
-            _ = Tool(whole, ToggleWholeFile, IsWholeFile ? "Show compact diff" : "Show whole file");
+            (false, _) => Strokes.Mix(palette.Header, palette.SecondaryText, 140),
+            (_, true) => palette.Tick.Fill,
+            _ => palette.Text,
+        };
+        if (hasMore && Tool(whole, ToggleWholeFile, IsWholeFile ? "Show compact diff" : "Show whole file"))
+        {
+            color = palette.SecondaryText;
         }
 
         canvas.Icon(IsWholeFile ? Icons.Fold : Icons.Unfold, whole, color);
@@ -191,7 +197,11 @@ internal sealed partial class DiffView
         Fill(canvas, bounds, colors.Background);
         Fill(canvas, button, isHovered ? canvas.Palette.Chosen.Hover : colors.Gutter);
         var line = canvas.Scaled(1);
-        Fill(canvas, new Rectangle(button.Right - line, bounds.Y, line, bounds.Height), colors.Edge);
+        if (!isHovered)
+        {
+            Fill(canvas, new Rectangle(button.Right - line, bounds.Y, line, bounds.Height), colors.Edge);
+        }
+
         var icon = ExpanderIn(row, visualRow) switch
         {
             Expander.Up => Icons.ExpandUp,
@@ -201,7 +211,7 @@ internal sealed partial class DiffView
         };
         if (icon != null && CanExpand)
         {
-            canvas.Icon(icon, button, isHovered ? Palette.White : canvas.Palette.BlockText, 14);
+            canvas.Icon(icon, button, isHovered ? canvas.Palette.Chosen.Text : canvas.Palette.BlockText, 14);
         }
     }
 
@@ -222,9 +232,9 @@ internal sealed partial class DiffView
         var isLit = line.Index >= lit.First && line.Index <= lit.Last;
         var (gutter, edge) = (isChosen, isLit) switch
         {
-            (true, true) => (palette.Chosen.Hover, palette.Chosen.Edge),
+            (true, true) => (palette.Chosen.Hover, Palette.ChosenHoverEdge),
             (true, false) => (palette.Chosen.Gutter, palette.Chosen.Edge),
-            (false, true) => (colors.Hover, colors.Edge),
+            (false, true) => (colors.Hover, colors.HoverEdge),
             _ => (colors.Gutter, colors.Edge),
         };
         var one = canvas.Scaled(1);

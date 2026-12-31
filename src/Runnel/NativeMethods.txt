@@ -21,6 +21,7 @@ CreatePipe
 CreatePopupMenu
 CreateProcess
 CreateRectRgn
+CreateRoundRectRgn
 CreateSolidBrush
 CreateWindowEx
 CW_USEDEFAULT
@@ -29,12 +30,14 @@ DefWindowProc
 DeleteDC
 DeleteObject
 DeleteProcThreadAttributeList
+DestroyIcon
 DestroyMenu
 DestroyWindow
 DispatchMessage
 DragAcceptFiles
 DragFinish
 DragQueryFile
+DrawIconEx
 DRAWITEMSTRUCT
 DrawText
 DWM_WINDOW_CORNER_PREFERENCE
@@ -71,9 +74,11 @@ FileOpenDialog
 FILEOPERATION_FLAGS
 FillRect
 FindWindow
+FindWindowEx
 FO_DELETE
 GdiFlush
 GetClientRect
+GetCurrentThreadId
 GetDC
 GetDoubleClickTime
 GetDpiForWindow
@@ -111,6 +116,7 @@ HTTOPRIGHT
 IDC_ARROW
 IDC_HAND
 IDC_IBEAM
+IDC_NO
 IDC_SIZEWE
 IFileOpenDialog
 InitializeProcThreadAttributeList
@@ -130,8 +136,6 @@ KillTimer
 LoadCursor
 LoadIcon
 LoadImage
-DrawIconEx
-DestroyIcon
 LoadLibraryEx
 MEASUREITEMSTRUCT
 MENUINFO
@@ -155,6 +159,7 @@ SC_MAXIMIZE
 SC_MINIMIZE
 SC_RESTORE
 ScreenToClient
+SelectClipRgn
 SelectObject
 SendMessage
 SendMessageTimeout
@@ -166,6 +171,7 @@ SetCursor
 SetFocus
 SetForegroundWindow
 SetMenuInfo
+SetStretchBltMode
 SetTextAlign
 SetTextColor
 SetTimer
@@ -180,6 +186,8 @@ SHFileOperation
 ShowCaret
 ShowWindow
 STARTUPINFOEXW
+StretchBlt
+SystemParametersInfo
 TerminateJobObject
 TerminateProcess
 TRACK_POPUP_MENU_FLAGS
@@ -192,7 +200,6 @@ UpdateWindow
 WA_INACTIVE
 WaitForSingleObject
 WINDOW_STYLE
-WindowFromDC
 WINHTTP_DISABLE_AUTHENTICATION
 WINHTTP_DISABLE_COOKIES
 WINHTTP_DISABLE_REDIRECTS

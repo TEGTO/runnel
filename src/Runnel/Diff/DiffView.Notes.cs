@@ -118,7 +118,7 @@ internal sealed partial class DiffView
             canvas.Fill(Rectangle.Inflate(box, 1, 1), color);
             DrawPicture(canvas, picture, box);
             var about = $"*W:* {picture.Size.Width}px | *H:* {picture.Size.Height}px{(bytes is { } count ? $" | *Size:* {SizeText(count)}" : string.Empty)}";
-            RichText.Draw(canvas, about, new Rectangle(left, top + line + height + (gap / 2), width, line), palette.SecondaryText, palette.SecondaryText, isCentered: true, isOneLine: true);
+            RichText.Draw(canvas, about, new Rectangle(left, top + line + height + (gap / 2), width, line), new RichStyle(palette.SecondaryText, palette.SecondaryText, IsCentered: true, IsOneLine: true));
         }
     }
 

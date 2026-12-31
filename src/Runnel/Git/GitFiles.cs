@@ -23,6 +23,10 @@ internal static class GitFiles
             .SelectMany(names => names.Reverse()).Distinct(StringComparer.Ordinal);
     }
 
+    // Without asking Git, for the list of repositories.
+    public static bool IsDefault(string shared, string branch) =>
+        Text(Path.Combine(shared, "refs", "remotes", "origin", "HEAD")) is { } head ? head == $"ref: refs/remotes/origin/{branch}" : branch is "main" or "master";
+
     // The newest one first. "<before> <commit> <name> <<address>> <time> <zone> TAB <message>"
     public static IReadOnlyList<Stash> Stashes(string shared) =>
         [.. (from line in Lines(Path.Combine(shared, "logs", "refs", "stash"))

@@ -26,7 +26,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => _window.Notice != null);
         var moved = Subjects(repository);
         _window.Notice!.Link!.Value.Click();
-        PumpUntil(() => _window.Notice?.Text == "Reorder of *1 commit* undone.");
+        PumpUntil(() => _window.Notice?.Text == "Reorder of 1 commit undone.");
 
         Assert.That((moved, Subjects(repository)), Is.EqualTo(("c2 c3 c1 c0", before)));
     }
@@ -78,7 +78,7 @@ public sealed partial class MainWindowTests
         SendToField(Dialog.Edit!, KeyEnter);
         PumpUntil(() => _window.Notice != null);
 
-        Assert.That((summary, description, Subjects(repository), _window.Notice!.Text), Is.EqualTo(("c1", "c3", "c2 both c0", "Successfully squashed *2 commits*")));
+        Assert.That((summary, description, Subjects(repository), _window.Notice!.Text), Is.EqualTo(("c1", "c3", "c2 both c0", "Successfully squashed 2 commits")));
     }
 
     [Test]
@@ -151,7 +151,7 @@ public sealed partial class MainWindowTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(isReady, Is.False);
-            Assert.That((text, subjects), Is.EqualTo(("Successfully copied *1 commit* to *other*", "change 2 change 0")));
+            Assert.That((text, subjects), Is.EqualTo(("Successfully copied 1 commit to *other*", "change 2 change 0")));
             Assert.That(repository.Git("log", "--format=%s", "other").Trim(), Is.EqualTo("change 0"));
         }
     }
@@ -182,10 +182,10 @@ public sealed partial class MainWindowTests
         OpenHistory(repository);
 
         _ = SendMessageW(Handle, WmLeftDown, 1, Packed(100, FirstCommit + 25));
-        _ = SendMessageW(Handle, WmMouseMove, 1, Packed(350, 50));
+        _ = SendMessageW(Handle, WmMouseMove, 1, Packed(580, 50));
         _ = PixelAt(Client(1, 1));
         var rows = ((BranchPopup)_window.Popup!).Picker.Rows.Select(r => r.Title).ToList();
-        var row = Packed(350, 28 + 50 + 45 + (rows.IndexOf("other") * 30) + 15);
+        var row = Packed(580, 28 + 50 + 35 + (rows.IndexOf("other") * 30) + 15);
         _ = SendMessageW(Handle, WmMouseMove, 1, row);
         _ = PixelAt(Client(1, 1));
         _ = SendMessageW(Handle, WmLeftUp, 0, row);
@@ -255,7 +255,7 @@ public sealed partial class MainWindowTests
         OpenBranches(repository);
         PumpUntil(() => _window.NextStep?.Others.Contains(SyncAction.ResetAndPull) == true);
 
-        ClickAt(250 + 230 + 210, 50);
+        ClickAt(250 + (2 * 230) + 210, 50);
         ((SyncPopup)_window.Popup!).Choices.Single(c => c.Title == "Reset and pull").Run();
         AnswerDangerous();
         PumpUntil(() => _window.Notice != null);
@@ -370,7 +370,7 @@ public sealed partial class MainWindowTests
         Press(KeyTab);
         SendToField(History.Search!, KeyTab);
         Press(KeyEnter);
-        PumpUntil(() => _window.Notice?.Text == "Reorder of *1 commit* undone.");
+        PumpUntil(() => _window.Notice?.Text == "Reorder of 1 commit undone.");
 
         Assert.That(Subjects(repository), Is.EqualTo(before));
     }
@@ -396,6 +396,47 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Changes.Status!.Branch == "main");
 
         Assert.That(_window.Popup, Is.Null);
+    }
+
+    [Test]
+    public void Drag_OverTheListAndTheBranches_SaysWhatLettingGoDoes()
+    {
+        using var repository = WithOwnFiles(4);
+        OpenHistory(repository);
+        _ = SendMessageW(Handle, WmLeftDown, 1, Packed(100, FirstCommit + 25));
+
+        var hints = new List<string?>();
+        foreach (var y in new[] { 125, 150, 25 })
+        {
+            _ = SendMessageW(Handle, WmMouseMove, 1, Packed(100, FirstCommit + y));
+            hints.Add(History.DragHint);
+        }
+
+        _ = SendMessageW(Handle, WmMouseMove, 1, Packed(580, 50));
+        _ = SendMessageW(Handle, WmMouseMove, 1, Packed(580, 28 + 50 + 20));
+        _ = PixelAt(Client(1, 1));
+        var popup = (BranchPopup)_window.Popup!;
+        var target = popup.Target;
+        Press(KeyEscape);
+
+        Assert.That((string.Join(',', hints), target, _window.Popup, History.IsDragging), Is.EqualTo(("Squash 2 commits,Move commit here,", "a new branch", (Popup?)null, false)));
+    }
+
+    [Test]
+    public void Drag_RestsAtTheBottom_GoesOnScrolling()
+    {
+        using var repository = WithCommits(60);
+        OpenHistory(repository);
+        _ = PixelAt(Client(1, 1));
+        var bottom = Enumerable.Range(0, 2000).Last(y => History.IsOverList(Client(100, y)));
+        _ = SendMessageW(Handle, WmLeftDown, 1, Packed(100, FirstCommit + 25));
+        _ = SendMessageW(Handle, WmMouseMove, 1, Packed(100, bottom - 10));
+        var before = History.Rows.Y;
+
+        PumpUntil(() => History.Rows.Y > before + 100);
+        Press(KeyEscape);
+
+        Assert.That(History.IsDragging, Is.False);
     }
 
     private void DragCommit(float from, float x, float to)

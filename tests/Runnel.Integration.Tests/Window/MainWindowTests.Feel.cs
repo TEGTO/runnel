@@ -149,7 +149,7 @@ public sealed partial class MainWindowTests
         _ = SendMessageW(Handle, WmActivateApp, 1, 0);
         PumpUntil(() => History.Commits.Count == 101);
 
-        Assert.That((before, History.Rows.Y), Is.EqualTo(((double)(5 * (int)(100 * Scale)), before)));
+        Assert.That((before, History.Rows.Y), Is.EqualTo(((double)(5 * _window.PixelsPerNotch), before)));
     }
 
     [Test]

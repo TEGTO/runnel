@@ -27,6 +27,20 @@ internal sealed class RowList
 
     public void ScrollTo(double y) => Y = Math.Clamp(y, 0, Math.Max(0, Content - View));
 
+    // While something is dragged near its top or bottom: the closer, the faster.
+    public void ScrollNear(Rectangle area, int y, int reach)
+    {
+        var (above, below) = (y - area.Top, area.Bottom - y);
+        if (above > 0 && above < reach)
+        {
+            ScrollTo(Y - ((double)reach * reach / (5 * above)));
+        }
+        else if (below > 0 && below < reach)
+        {
+            ScrollTo(Y + ((double)reach * reach / (5 * below)));
+        }
+    }
+
     // Where a key moves from a row, or null when it doesn't. Headings can't be chosen.
     public int? Step(int key, int from, int count, Func<int, bool>? canChoose = null)
     {

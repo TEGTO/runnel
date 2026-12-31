@@ -1,3 +1,4 @@
+using Runnel.App;
 using Runnel.Git;
 using Runnel.Native;
 using Runnel.Repositories;
@@ -8,9 +9,6 @@ namespace Runnel.Window;
 
 internal sealed partial class MainWindow
 {
-    private static string Version => typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? string.Empty;
-
-    private const string HomePage = "https://github.com/TEGTO/runnel";
 
     private IReadOnlyList<(PointF[][] Icon, string Text, Action Click)> StartCards =>
     [
@@ -23,7 +21,7 @@ internal sealed partial class MainWindow
     private Dialog Ask(string title, IReadOnlyList<DialogField> fields, string answer, Action<Dialog> submit, int width = 400, bool isDangerous = false)
     {
         Dialog dialog = null!;
-        OpenPopup(() => dialog = new Dialog(_host, title, fields, answer, () => submit(dialog), width, isDangerous));
+        OpenPopup(() => dialog = new Dialog(_host, title, fields, answer, () => submit(dialog), width, isDangerous), isDialog: true);
         return dialog;
     }
 
@@ -57,7 +55,7 @@ internal sealed partial class MainWindow
 
     // What the name becomes, when it can't stay as it was typed.
     private static TextLines Corrected(TextField name, Func<string, string> allowed, string what) =>
-        new(() => allowed(name.Value) is { Length: > 0 } possible && possible != name.Value.Trim() ? $"Will be {what} {possible}" : string.Empty) { IsRemark = true };
+        new(() => allowed(name.Value) is { Length: > 0 } possible && possible != name.Value.Trim() ? $"Will be {what} {RichText.Name(possible)}" : string.Empty) { IsRemark = true };
 
     // Explorer copies paths in quotes.
     private static string PathIn(TextField field) => field.Value.Trim().Trim('"');
@@ -121,12 +119,11 @@ internal sealed partial class MainWindow
         var name = new TextField("Name", target == null ? string.Empty : Path.GetFileName(Path.TrimEndingDirectorySeparator(target)), "repository name");
         var folder = new TextField("Local path", parent ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Git"), "repository path", () => Shell.AskForFolder(Handle, "Create a new repository"));
         var correction = Corrected(name, NewRepository.NameFor, "created as");
-        var preview = new TextLines(() => IsReady() ? "The repository will be created at" : string.Empty);
-        var place = new TextLines(() => IsReady() ? Target() : string.Empty, isPath: true);
+        var place = new RichLines(() => IsReady() ? $"The repository will be created at {RichText.Name(Target())}." : string.Empty);
         var description = new TextField("Description", string.Empty);
         var readme = new TickField("Initialize this repository with a README");
         Dialog dialog = null!;
-        dialog = Ask("Create a new repository", [name, correction, folder, description, readme, preview, place], "Create repository", _ =>
+        dialog = Ask("Create a new repository", [name, correction, folder, description, readme, place], "Create repository", _ =>
         {
             var (git, target) = (_services.Git!, Target());
             if (RepositoryFiles.IsRoot(target))
@@ -201,7 +198,7 @@ internal sealed partial class MainWindow
     public void AskToAddAll(string folder)
     {
         var found = new TickList("Searching…");
-        Ask("Add all repositories in a folder", [new TextLines(folder, isPath: true), found], "Add repositories", _ =>
+        Ask("Add all repositories in a folder", [new RichLines(RichText.Name(folder)), found], "Add repositories", _ =>
         {
             var paths = found.Chosen;
             ClosePopup();
@@ -229,6 +226,7 @@ internal sealed partial class MainWindow
         Post(() =>
         {
             _services.Book.Add(repositories);
+            Opened<RepositoryPopup>()?.Refresh();
             if (_path == null && repositories.Count > 0)
             {
                 Open(repositories[0].Path, Read(repositories[0].Path));
@@ -250,7 +248,7 @@ internal sealed partial class MainWindow
         var name = Path.GetFileName(path);
         var recycle = new TickField("Also move this repository to Recycle Bin");
         IReadOnlyList<DialogField> fields = Directory.Exists(path) ? [recycle] : [];
-        Ask("Remove repository", [new TextLines($"Are you sure you want to remove the repository \"{name}\" from Runnel?"), new TextLines("The repository will be removed from Runnel:", isQuiet: true), new TextLines(path, isPath: true, isQuiet: true), .. fields], "Remove", dialog =>
+        Ask("Remove repository", [new TextLines($"Are you sure you want to remove the repository \"{name}\" from Runnel?"), new TextLines("The repository will be removed from Runnel:", isQuiet: true), new RichLines(RichText.Name(path)) { IsRemark = true }, .. fields], "Remove", dialog =>
         {
             if (!recycle.IsOn)
             {
@@ -301,16 +299,19 @@ internal sealed partial class MainWindow
         {
             _services.Book.Replace(repository.Path, repository with { Group = group.Value.Trim() });
             ClosePopup();
-            OpenRepositoryList();
+            if (_popup is not RepositoryPopup)
+            {
+                OpenRepositoryList();
+            }
         }).IsReady = () => group.Value.Trim().Length > 0;
     }
 
     private void ShowAbout()
     {
         var notices = Path.Combine(AppContext.BaseDirectory, "THIRD-PARTY-NOTICES.txt");
-        var dialog = Ask(string.Empty, [new AboutField(Version, () => _services.OpenPage($"{HomePage}/releases/tag/v{Version}"),
+        var dialog = Ask(string.Empty, [new AboutField(AppInfo.Version, () => _services.OpenPage($"{AppInfo.HomePage}/releases/tag/v{AppInfo.Version}"),
         [
-            ("Runnel on GitHub", () => _services.OpenPage(HomePage)),
+            ("Runnel on GitHub", () => _services.OpenPage(AppInfo.HomePage)),
             ("License and Open Source Notices", () =>
             {
                 if (File.Exists(notices))
@@ -319,7 +320,7 @@ internal sealed partial class MainWindow
                 }
                 else
                 {
-                    _services.OpenPage($"{HomePage}/blob/main/THIRD-PARTY-NOTICES.txt");
+                    _services.OpenPage($"{AppInfo.HomePage}/blob/main/THIRD-PARTY-NOTICES.txt");
                 }
             }),
         ])], "Close", _ => ClosePopup(), width: 450);

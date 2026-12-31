@@ -25,7 +25,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => _window.Popup is CoAuthorPopup { Rows.Count: 1 });
         var popup = (CoAuthorPopup)_window.Popup!;
         popup.Edit.Text = "LOVE";
-        var offered = popup.Rows.Single();
+        var offered = popup.Rows[0];
         SendToField(popup.Edit, KeyEnter);
         _ = PixelAt(Client(1, 1));
         Panel.Summary.Text = "together";
@@ -49,11 +49,17 @@ public sealed partial class MainWindowTests
         var popup = (CoAuthorPopup)_window.Popup!;
         popup.Edit.Text = "nobody";
         SendToField(popup.Edit, KeyEnter);
-        var isOpen = _window.Popup == popup;
+        _window.AskForCoAuthor();
+        popup = (CoAuthorPopup)_window.Popup!;
         popup.Edit.Text = "New One <new@example.com>";
         SendToField(popup.Edit, KeyEnter);
 
-        Assert.That((isOpen, _window.Popup, Panel.CoAuthors.Single()), Is.EqualTo((true, (Popup?)null, new Person("New One", "new@example.com"))));
+        _ = PixelAt(Client(1, 1));
+        Panel.Summary.Text = "together";
+        Press(KeyEnter, KeyControl);
+        PumpUntil(() => Changes.Last?.Summary == "together" && !Changes.IsBusy);
+
+        Assert.That(repository.Git("log", "-1", "--format=%b").Trim(), Is.EqualTo("Co-Authored-By: nobody <>\nCo-Authored-By: New One <new@example.com>"));
     }
 
     [Test]

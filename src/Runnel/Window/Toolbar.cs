@@ -113,7 +113,8 @@ internal static class Toolbar
         }
 
         AddStop(canvas, bounds, area.Press);
-        var (text, secondary) = isOpen ? (palette.Text, palette.SecondaryText) : (palette.ToolbarText, palette.ToolbarSecondaryText);
+        var usual = isOver ? Palette.White : palette.ToolbarText;
+        var (text, secondary) = isOpen ? (palette.Text, palette.SecondaryText) : (usual, palette.ToolbarSecondaryText);
         DrawButton(canvas, bounds, icon, lines, (text, secondary));
         canvas.Icon(isOpen ? Icons.Up : Icons.Down, Rectangle.FromLTRB(bounds.Right - canvas.Scaled(27), bounds.Top, bounds.Right - canvas.Scaled(11), bounds.Bottom), text);
         canvas.Fill(new Rectangle(bounds.Right - canvas.Scaled(1), bounds.Y, canvas.Scaled(1), bounds.Height), palette.ToolbarLine);
@@ -128,19 +129,20 @@ internal static class Toolbar
         var main = hasArrow ? bounds with { Width = bounds.Width - canvas.Scaled(ArrowWidth) } : bounds;
         var room = main.Width - canvas.Scaled(TextLeft + 11);
         var isCut = canvas.Fonts.Bold.Measure(sync.Title) > room || canvas.Fonts.Small.Measure(sync.Text) > room;
-        if (canvas.Area(new HotArea(main, sync.Run == null ? null : Pressing(sync.Run), Tip: isCut ? $"{sync.Title}\n{sync.Text}" : null)) && sync.Run != null)
+        var isOverMain = canvas.Area(new HotArea(main, sync.Run == null ? null : Pressing(sync.Run), Tip: isCut ? $"{sync.Title}\n{sync.Text}" : null));
+        if (isOverMain)
         {
-            canvas.Fill(main, Palette.TitleBarHover);
+            canvas.Fill(main, Faded(Palette.TitleBarHover));
         }
 
         AddStop(canvas, main, sync.Run == null ? null : Pressing(sync.Run));
         if (sync.Share is { } share)
         {
-            canvas.Fill(main with { Width = (int)(main.Width * share) }, Palette.TitleBarHover);
+            canvas.Fill(main with { Width = (int)(main.Width * share) }, Faded(isOverMain ? Palette.Dark.Selected : Palette.TitleBarHover));
         }
 
         // What can't be pressed is seen through.
-        var (color, quiet) = (Faded(palette.ToolbarText), Faded(palette.ToolbarSecondaryText));
+        var (color, quiet) = (Faded(isOverMain ? Palette.White : palette.ToolbarText), Faded(palette.ToolbarSecondaryText));
         var icon = sync.Share == null ? sync.Icon : Icons.Turning;
         canvas.Icon(icon, new Rectangle(main.X + canvas.Scaled(Padding), main.Y, canvas.Scaled(Icons.Side), main.Height), color);
         var right = main.Right - canvas.Scaled(11);

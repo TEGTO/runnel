@@ -5,7 +5,7 @@ using Runnel.Syntax;
 namespace Runnel.Window;
 
 // Behind the text of a diff line, and behind its line numbers. Edge is around the numbers. Inner is behind the words that have changed. Without a colour of its own, the text has the usual one.
-internal readonly record struct LineColors(uint Background, uint Gutter, uint Edge, uint Hover = 0, uint Inner = 0, uint InnerText = 0, uint Text = 0);
+internal readonly record struct LineColors(uint Background, uint Gutter, uint Edge, uint Hover = 0, uint HoverEdge = 0, uint Inner = 0, uint InnerText = 0, uint Text = 0);
 
 // The numbers of a line that will be committed.
 internal readonly record struct ChosenColors(uint Gutter, uint Hover, uint Edge, uint Text);
@@ -32,6 +32,7 @@ internal sealed record Palette
     public const uint ToolTipText = 0xFFF6F8FA;
     public const uint Accent = 0xFF0366D6;
     public const uint AccentHover = 0xFF0372EF;
+    public const uint ChosenHoverEdge = 0xFF2188FF;
 
     // Of the lines in the graph, one after another. Readable on both backgrounds.
     public static IReadOnlyList<uint> Lanes { get; } = [0xFFAE3EC9, 0xFF2F9E44, 0xFF1C7ED6, 0xFFE8590C, 0xFF0C8599, 0xFFC2255C, 0xFF997404, 0xFF5F6FDB];
@@ -49,6 +50,9 @@ internal sealed record Palette
     public uint Text { get; init; }
 
     public uint SecondaryText { get; init; }
+
+    // Of marks that only stand out with the mouse over them.
+    public uint QuietIcon { get; init; }
 
     public uint Line { get; init; }
 
@@ -75,6 +79,8 @@ internal sealed record Palette
 
     public uint Link { get; init; }
 
+    public uint LinkHover { get; init; }
+
     public uint LineNumber { get; init; }
 
     public uint Field { get; init; }
@@ -82,6 +88,8 @@ internal sealed record Palette
     public uint FieldBorder { get; init; }
 
     public (uint Fill, uint Mark, uint Empty) Tick { get; init; }
+
+    public (uint Fill, uint Border, uint Mark) DisabledTick { get; init; }
 
     public uint Toolbar { get; init; }
 
@@ -99,6 +107,9 @@ internal sealed record Palette
     public (uint Background, uint Selected, uint Line, uint Text, uint QuietText) ContextMenu { get; init; }
 
     public uint CountBadge { get; init; }
+
+    // Behind the name of a branch in the list of repositories.
+    public uint BranchPill { get; init; }
 
     public uint PathBackground { get; init; }
 
@@ -172,6 +183,7 @@ internal sealed record Palette
         Background = 0xFF24292E,
         Text = 0xFFF6F8FA,
         SecondaryText = 0xFF959DA5,
+        QuietIcon = 0xFF535A61,
         Line = 0xFF141414,
         Header = 0xFF2B3137,
         Hover = 0xFF2F363D,
@@ -183,10 +195,12 @@ internal sealed record Palette
         Shadow = (0xFF000000, 0.5f),
         ToolTipShadow = (0xFF1B1F23, 1),
         Link = 0xFF2E8FFF,
+        LinkHover = 0xFF3D97FF,
         LineNumber = 0xFF959DA5,
         Field = 0xFF1D2125,
         FieldBorder = 0xFF717B85,
-        Tick = (0xFFC8E1FF, 0xFF24292E, 0xFF3B3B3B),
+        Tick = (0xFFC8E1FF, 0xFF3B3B3B, 0xFF3B3B3B),
+        DisabledTick = (0xFFA3A4A5, 0xFF8C8E90, 0xFFDADADB),
         Toolbar = 0xFF1D2125,
         ToolbarLine = 0xFF141414,
         ToolbarText = 0xFFF6F8FA,
@@ -195,6 +209,7 @@ internal sealed record Palette
         MenuLine = 0xFF586069,
         ContextMenu = (0xFF1F1F1F, 0xFF363635, 0xFF5E5E5E, 0xFFE3E3E3, 0xFF9AA0A6),
         CountBadge = 0xFF444D56,
+        BranchPill = 0xFF2F363D,
         PathBackground = 0xFF444D56,
         Error = 0xFFF97583,
         New = 0xFF28A745,
@@ -205,8 +220,8 @@ internal sealed record Palette
         OnlyHere = 0xFFF9C513,
         ToolbarBadge = 0xFF444D56,
         Unchanged = new(0xFF24292E, 0xFF1D2125, 0xFF2F363D),
-        Added = new(0xFF113A1B, 0xFF0B2611, 0xFF123E1C, 0xFF144620, 0xFF22863A, 0xFFF6F8FA),
-        Deleted = new(0xFF450C0F, 0xFF2F090A, 0xFF5B1014, 0xFF9E1C23, 0xFFB31D28, 0xFFFFDCE0, 0xFFFFDCE0),
+        Added = new(0xFF113A1B, 0xFF0B2611, 0xFF123E1C, 0xFF144620, 0xFF176F2C, 0xFF22863A, 0xFFF6F8FA),
+        Deleted = new(0xFF450C0F, 0xFF2F090A, 0xFF5B1014, 0xFF9E1C23, 0xFFB31D28, 0xFFB31D28, 0xFFFFDCE0, 0xFFFFDCE0),
         Block = new(0xFF1D2125, 0xFF171A1D, 0xFF2B3137),
         Chosen = new(0xFF044289, 0xFF0366D6, 0xFF005CC5, 0xFFF6F8FA),
         EmptyHandle = 0xFF444D56,
@@ -231,6 +246,7 @@ internal sealed record Palette
         Background = White,
         Text = 0xFF24292E,
         SecondaryText = 0xFF6A737D,
+        QuietIcon = 0xFFBBC0C5,
         Line = 0xFFE1E4E8,
         Header = 0xFFF6F8FA,
         Hover = 0xFFF6F8FA,
@@ -242,10 +258,12 @@ internal sealed record Palette
         Shadow = (0xFF47535F, 0.19f),
         ToolTipShadow = (0xFF24292E, 0.65f),
         Link = 0xFF0372EF,
+        LinkHover = 0xFF005CC5,
         LineNumber = 0xFF444D56,
         Field = White,
         FieldBorder = 0xFF879099,
         Tick = (0xFF2188FF, White, White),
+        DisabledTick = (0xFFD0D0D1, 0xFFCECFCF, 0xFFECECED),
         Toolbar = 0xFF24292E,
         ToolbarLine = 0xFF000000,
         ToolbarText = White,
@@ -254,6 +272,7 @@ internal sealed record Palette
         MenuLine = 0xFFE1E4E8,
         ContextMenu = (White, 0xFFF2F2F2, 0xFFD3E3FD, 0xFF1F1F1F, 0xFF5F6368),
         CountBadge = 0xFFE1E4E8,
+        BranchPill = 0xFFF6F8FA,
         PathBackground = 0xFFF1F8FF,
         Error = 0xFF9E1C23,
         New = 0xFF22863A,
@@ -264,8 +283,8 @@ internal sealed record Palette
         OnlyHere = 0xFF735C0F,
         ToolbarBadge = 0xFF586069,
         Unchanged = new(White, White, 0xFFE1E4E8),
-        Added = new(0xFFE6FFED, 0xFFCDFFD8, 0xFF85E89D, 0xFF85E89D, 0xFFACF2BD, 0xFF24292E),
-        Deleted = new(0xFFFFEEF0, 0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7, 0xFFFDB8C0, 0xFF24292E),
+        Added = new(0xFFE6FFED, 0xFFCDFFD8, 0xFF85E89D, 0xFF85E89D, 0xFF34D058, 0xFFACF2BD, 0xFF24292E),
+        Deleted = new(0xFFFFEEF0, 0xFFFFDCE0, 0xFFFDAEB7, 0xFFFDAEB7, 0xFFF97583, 0xFFFDB8C0, 0xFF24292E),
         Block = new(0xFFF1F8FF, 0xFFDBEDFF, 0xFFDBEDFF),
         Chosen = new(0xFF2188FF, 0xFF79B8FF, 0xFF005CC5, White),
         EmptyHandle = 0xFFD1D5DA,

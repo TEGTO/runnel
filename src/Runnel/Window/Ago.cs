@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Runnel.Window;
 
 // How long something is past, in words.
@@ -23,6 +25,9 @@ internal static class Ago
             _ => Count(Rounded(months / 12.0), "year"),
         };
     }
+
+    // The same words everywhere, whatever language Windows has: the rest of Runnel is in English too.
+    public static string Exact(DateTimeOffset at) => at.LocalDateTime.ToString("MMM d, yyyy HH:mm", CultureInfo.InvariantCulture);
 
     private static int Rounded(double number) => (int)Math.Round(number, MidpointRounding.AwayFromZero);
 

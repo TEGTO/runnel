@@ -30,7 +30,7 @@ internal sealed partial class MainWindow
         {
             if (_path == null || _problem != null)
             {
-                return _pulled;
+                return _pulled ?? UpdateNotice;
             }
 
             if (Stopped is { } operation && _writingIn != _path)
@@ -43,7 +43,7 @@ internal sealed partial class MainWindow
                 return new Notice("Your changes will modify the *last commit*.", IsWarning: true, ("Stop amending", ToggleAmend));
             }
 
-            return _news ?? _pulled;
+            return _news ?? _pulled ?? UpdateNotice;
         }
     }
 
@@ -102,7 +102,7 @@ internal sealed partial class MainWindow
             _ = _resolved.Remove(path);
         }
 
-        (_popup as Branches.BranchPopup)?.Picker.Refresh(read.Branches);
+        Opened<Branches.BranchPopup>()?.Picker.Refresh(read.Branches);
         ReadHistory();
         PlanFetch();
         if (Stopped == null)

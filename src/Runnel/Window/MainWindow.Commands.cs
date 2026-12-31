@@ -25,7 +25,7 @@ internal sealed partial class MainWindow
         new("&Options…", "Ctrl+,", ShowOptions),
         new("Repository options…", "Ctrl+Shift+,", ListedPath is { } listed && _services.Book.Find(listed) is { } open ? () => ShowRepositoryOptions(open) : null),
         null,
-        new("E&xit", "Alt+F4", Close),
+        new("E&xit", "Alt+F4", () => Close(restarts: false)),
     ]);
 
     // For the text field that had the keyboard before the menu was opened.

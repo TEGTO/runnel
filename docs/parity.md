@@ -29,11 +29,16 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Create repository | No choice of Git ignore and licence | Not in the PRD |
 | Options | Three pages: Integrations, Git, Appearance. The options of the diff and the folder tree are only where they are used | One place for each |
 | Options | "Shell" and "Editor" are lists; any program can be chosen as the editor, without arguments of its own | PRD §4.14 |
-| Repository list | The branch is in the tooltip, and there is no option to show it in the row | One line less to read |
+| Repository list | The name of the branch is shown unless switched off; in Desktop Plus it has to be switched on | Wanted by the user |
+| History | One popup for the picture, the name and the date of a commit instead of two | They are about the same |
+| Stashes | "Restore Changes" always restores; the arrow opens a small menu that does what is chosen at once | In Desktop Plus it only changes the button |
+| Stashes | The title is as large as that of a commit | The room is for the diff |
+| Lists, diffs | A notch of the wheel scrolls as far as Windows is set to, 48 px by default instead of 100, and at once | As in Pagelet |
+| Dragging commits | Starts after 5 px, not after a tenth of a second; the tooltip of a branch does not get in the way | A quick drag works too |
 | Pull all | Leaves repositories with local changes or commits of their own alone, and tells afterwards what it did; can be stopped | PRD FR-R8 |
 | Full screen | The title bar stays | It has the menus |
 | Above the list of changes | Only a filter by name, no button with more filters | PRD FR-C3 |
-| Commit message | Co-authors are chosen from the authors in the history, or typed as "Name <address>" | PRD FR-A4, no accounts |
+| Commit message | Co-authors are chosen from the authors in the history, or typed. A name is taken as it is, without looking for an account | PRD FR-A4, no accounts |
 | Commit message | Co-authors can be added in every repository, not only in those on GitHub | They are plain text in the message |
 | Commit message | Co-authors are gone after the commit instead of staying for the next one | Nobody is named by mistake |
 | Prompts | None for undoing a commit, which loses nothing here, for checking out a commit, or for generated messages | Not in Runnel |
@@ -139,12 +144,15 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Pictures of authors | A single one in the graph is 7 px further left; dependabot and other bots have the pattern of GitHub instead of their logo |
 | Commit message | The icon for co-authors is 2 px narrower; long names of co-authors end in "…" and have a tooltip instead of more lines |
 | Create repository | The path it will get is above the line of the buttons, not below |
+| Highlighted names and paths | Where a long one goes on in the next line, its corners are round there too |
+| Moving parts | Only dialogs move: the buttons of the window, the switch between list and folders, notices and stacked pictures change at once |
+| Repository list | No buttons on the heading of a group to pull or delete all of it |
+| Tooltips of repositories and branches | "Full name:" and "Path:" are not bold |
 | Start | "Let's get started!" is 2% narrower: GDI has no sizes between two pixels |
 | Repository list, nothing found | No drawing, and the keys are not in boxes |
 | Missing repository | "Check again." is on a line of its own, not behind the path |
 | Bar about line endings | No link to the page of Git about them |
 | A hook fails | The title does not name the hook; its output is only as high as its text |
-| Discard dialog | File names are in a coloured box |
 | A repository is locked | No icon |
 | Branch list, nothing found | No drawing and no tip about Ctrl+Shift+N |
 | Merge, rebase | No icon above the result; matched letters are not bold; the chosen row is grey and as wide as the text |
@@ -153,10 +161,8 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Newer commits on remote | No warning triangle |
 | Empty repository | No drawing beside the empty history |
 | Menu of a file in a commit | Another order, and no item for its page on the host |
-| Dialogs, cards | Names of branches are bold instead of in a coloured box |
 | Stashes without a name | All are called "Stashed changes", not after their files |
 | Stashes made in Runnel | Desktop Plus does not list the new files in them |
-| Dragging commits | No card of the commit and no hints beside it |
 | Cherry-pick, squash | Dialogs are laid out differently, and there is none with the progress |
 | Squash | A commit in between that becomes empty is folded in, and its title is not in the message |
 | Diff, keyboard | Where there is nothing to choose or open, nothing shows that the diff has the keyboard |
@@ -186,3 +192,4 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M10 | Feedback of the user, and eight reviews of single parts: sharper text than in Desktop Plus, and white text a fifth too thin; text measured with other widths than drawn; no way to see who commits; blue button to expand; leftovers after making the sidebar wider; nothing said that a hash was copied; scrolling in steps; black borders and hints that vanished with the focus; a cross on the button that fetches, without a movement; two highlighted items in a menu; options only applied by Save; dialogs that stayed open after a click beside them; buttons above the diff that stayed after another file was shown; the tooltip of a toolbar button over its open list |
 | M10 | Review of all of it: the text of a scrolled description jumped by a line when a menu opened; a long summary stayed scrolled out after the sidebar was made wider; names of files were cut in the middle in the list of a commit; labels in the graph took the room of the titles |
 | M10 | Second feedback of the user: the list of repositories scrolled unevenly, by a timer out of step with the screen and drawing the whole window each time; a question before stashing; co-authors chosen in a list over the message instead of a field below it; no way to always have the worktree button; a drawn sign instead of the icon in "About"; the list of repositories opened at the current one, with the recent ones out of sight; confirmations could not be switched off; Ctrl+F searched the commits instead of the diff |
+| M10 | Third feedback of the user: text fields flickered while the sidebar was made wider; the tick above an empty list was too dark; dates written in three ways, and none beside the time in the history; the list of repositories could not be made wider; pressing a repository, a branch or a worktree opened it before the button was released; a dragged commit was only a number, its target a frame, and the list stood still at its edge; the menu to restore a stash took a second click; only known people or whole addresses as co-authors, in a field that was too high; no options for the list of repositories; letters left behind where the window had grown; a file opened by a double click also opened the menu File in some editors; menus with a grey frame and square corners; a dialog closed the list it was opened from; names and paths in dialogs did not stand out; other colours below the mouse; dialogs that appeared at once |

@@ -19,6 +19,7 @@ internal sealed record MenuLook(TextPainter Font, float Scale, bool IsDark, uint
 // Sizes are those of the menus of Desktop Plus, for 96 dpi.
 internal sealed unsafe class ContextMenu(MenuLook look)
 {
+    private const string MenuClass = "#32768";
     private const int SetPreferredAppMode = 135;
     private const int FlushMenuThemes = 136;
     private const int ForceDark = 2;
@@ -69,7 +70,7 @@ internal sealed unsafe class ContextMenu(MenuLook look)
         var dc = place->hDC;
         if (isFirst)
         {
-            RoundFrame(PInvoke.WindowFromDC(dc));
+            RoundFrames();
         }
 
         var all = Rectangle.FromLTRB(place->rcItem.left, place->rcItem.top, place->rcItem.right, place->rcItem.bottom);
@@ -114,6 +115,21 @@ internal sealed unsafe class ContextMenu(MenuLook look)
     private static bool IsEnabled(MenuItem? item) => item is { Run: not null } or { Items: not null };
 
     // Windows gives menus whose rows it doesn't draw the square grey frame of old programs. Windows 10 knows neither of the two and keeps it.
+    // All menus are looked for: while one fades in, its rows are drawn into a picture that belongs to no window.
+    private void RoundFrames()
+    {
+        for (var window = Next(HWND.Null); !window.IsNull; window = Next(window))
+        {
+            uint process;
+            if (PInvoke.GetWindowThreadProcessId(window, &process) == PInvoke.GetCurrentThreadId())
+            {
+                RoundFrame(window);
+            }
+        }
+
+        static HWND Next(HWND before) => PInvoke.FindWindowEx(HWND.Null, before, MenuClass, null);
+    }
+
     private void RoundFrame(HWND window)
     {
         var corners = DWM_WINDOW_CORNER_PREFERENCE.DWMWCP_ROUND;

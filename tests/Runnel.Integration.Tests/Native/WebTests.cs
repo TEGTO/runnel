@@ -23,7 +23,7 @@ public sealed class WebTests
         _host.Prefixes.Add(_address.AbsoluteUri);
         _host.Start();
         _ = AnswerAsync(_host);
-        _web = new Web();
+        _web = new Web(Web.ForPictures);
     }
 
     [TearDown]
@@ -58,6 +58,18 @@ public sealed class WebTests
         var answer = _web.Get(new Uri(_address, "status/302"))!;
 
         Assert.That((answer.Status, _seen.Count), Is.EqualTo((302, 1)));
+    }
+
+    [Test]
+    public void Get_LimitsForUpdates_FollowsAndReadsMore()
+    {
+        using var web = new Web(Web.ForUpdates);
+        using var target = new MemoryStream();
+
+        var moved = web.Get(new Uri(_address, "status/302"))!;
+        var status = web.Get(new Uri(_address, "size/3000000"), target);
+
+        Assert.That((moved.Status, moved.Body.Length, status, target.Length), Is.EqualTo((200, 1, 200, 3_000_000)));
     }
 
     [Test]

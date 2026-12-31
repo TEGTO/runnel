@@ -52,7 +52,7 @@ public sealed partial class MainWindowTests
         Post(KeyDown, KeyDown, KeyEnter);
         ClickAt(210, 100);
 
-        Assert.That(((Dialog)_window.Popup!).Fields, Has.Count.EqualTo(7));
+        Assert.That(((Dialog)_window.Popup!).Fields, Has.Count.EqualTo(6));
     }
 
     [Test]
@@ -98,10 +98,33 @@ public sealed partial class MainWindowTests
         var view = ((MenuPopup)_window.Popup!).Open;
         _ = SendMessageW(Handle, WmSysChar, 'v', 0);
         Press(KeyEscape);
-        _ = SendMessageW(Handle, WmSysKeyDown, KeyAlt, 0);
-        _ = SendMessageW(Handle, WmSysKeyUp, KeyAlt, 0);
+        _ = SendMessageW(Handle, WmSysKeyDown, KeyAlt, 0x380001);
+        _ = SendMessageW(Handle, WmSysKeyUp, KeyAlt, 0x380001);
 
         Assert.That((view, ((MenuPopup)_window.Popup!).Open), Is.EqualTo((2, 0)));
+    }
+
+    [Test]
+    public void File_ClickBesideTheList_StaysSelectedInGrey()
+    {
+        using var repository = WithFiles(2);
+        Open(repository);
+        ClickAt(50, FirstFile + 10);
+        var pressed = PixelAt(Client(5, FirstFile + 5));
+        var file = Changes.Selected;
+
+        ClickAt(100, FirstFile + 150);
+
+        Assert.That((pressed, PixelAt(Client(5, FirstFile + 5)), Changes.Selected), Is.EqualTo((Palette.Accent & 0xFFFFFF, Palette.Dark.Selected & 0xFFFFFF, file)));
+    }
+
+    [Test]
+    public void AltAlone_SentByAnotherProgram_OpensNoMenu()
+    {
+        _ = SendMessageW(Handle, WmSysKeyDown, KeyAlt, 1);
+        _ = SendMessageW(Handle, WmSysKeyUp, KeyAlt, 1);
+
+        Assert.That(_window.Popup, Is.Null);
     }
 
     [Test]
@@ -185,7 +208,7 @@ public sealed partial class MainWindowTests
 
         Wheel(-240, 60, 400);
 
-        Assert.That(Changes.Files.Y, Is.EqualTo(2.0 * (int)(100 * Scale)));
+        Assert.That(Changes.Files.Y, Is.EqualTo(2.0 * _window.PixelsPerNotch));
     }
 
     [Test]

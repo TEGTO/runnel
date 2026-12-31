@@ -12,10 +12,9 @@ internal static class RepositoryRows
     private const string Other = "Other";
     // As in Desktop Plus: with fewer, the recent ones are in sight anyway.
     private const int ManyRepositories = 7;
-    private const int MaxRecent = 3;
     private const string GitHub = "github.com/";
 
-    public static IReadOnlyList<RepositoryRow> Build(IReadOnlyList<Repository> all, string filter, string? current, IReadOnlySet<string>? closed = null)
+    public static IReadOnlyList<RepositoryRow> Build(IReadOnlyList<Repository> all, string filter, string? current, IReadOnlySet<string>? closed = null, int recent = 3)
     {
         all = [.. all.Where(r => !r.IsWorktree)];
         var matching = NameFilter.Matching(all, filter.Trim(), r => r.Name);
@@ -25,7 +24,7 @@ internal static class RepositoryRows
         };
         if (all.Count > ManyRepositories && filter.Length == 0)
         {
-            groups.Add((Recent, matching.Where(r => r.OpenedAt > 0 && r.Path != current).OrderByDescending(r => r.OpenedAt).Take(MaxRecent)));
+            groups.Add((Recent, matching.Where(r => r.OpenedAt > 0 && r.Path != current).OrderByDescending(r => r.OpenedAt).Take(recent)));
         }
 
         var rest = matching.Where(r => !r.IsPinned).ToList();

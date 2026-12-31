@@ -36,6 +36,12 @@ internal sealed class BranchPicker : IDisposable
 
     public InlineEdit Filter { get; }
 
+    // For commits that are dragged onto one.
+    public bool IsForDrop { get; init; }
+
+    // Below the mouse in the last frame.
+    public Branch? Over { get; private set; }
+
     public IReadOnlyList<BranchRow> Rows { get; private set; }
 
     // -1 for none, never a heading.
@@ -101,17 +107,20 @@ internal sealed class BranchPicker : IDisposable
         var clear = Rectangle.FromLTRB(field.Right - canvas.Scaled(22), field.Top, field.Right, field.Bottom);
         if (Filter.Text.Length > 0)
         {
-            var isOver = canvas.Area(clear, Filter.Clear);
-            canvas.Icon(Icons.Cross, clear, isOver ? canvas.Palette.Text : canvas.Palette.SecondaryText);
+            _ = canvas.Area(clear, Filter.Clear);
+            canvas.Icon(Icons.Cross, clear, canvas.Palette.Text);
         }
 
         Filter.Place(Rectangle.FromLTRB(glass.Right, field.Top, clear.Left, field.Bottom), canvas.Fonts.Text);
+        Filter.Show(canvas, isCovered: false);
     }
+
+    public void DragOver(Point at) => _list.ScrollNear(_area, at.Y, _list.RowHeight);
 
     // Side is what stays free to the left and right of the texts.
     public void DrawRows(Canvas canvas, Rectangle area, int side)
     {
-        _area = area;
+        (_area, Over) = (area, null);
         _list.Layout(Rows.Count, canvas.Scaled(RowHeight), area.Height);
         if (!_isPlaced && Index >= 0)
         {
@@ -145,14 +154,19 @@ internal sealed class BranchPicker : IDisposable
     {
         var palette = canvas.Palette;
         var seen = Rectangle.Intersect(row, area);
-        var isOver = canvas.Area(new HotArea(seen, _ =>
+        var isOver = canvas.Row(seen, () =>
         {
             Index = index;
             _actions.Selected();
-            _actions.Choose(branch);
-            return null;
-        }, at => _actions.ShowMenu?.Invoke(branch, at), Tip: $"Full name: {branch.Name}\nLast modified: {branch.At.LocalDateTime.ToString("MMM d, yyyy HH:mm", CultureInfo.InvariantCulture)}{(_branches.WorktreeOf(branch) is { } user ? $"\nChecked out in: {user.Path}" : string.Empty)}"));
-        if (index == Index || isOver)
+            _host.Redraw();
+        }, () => _actions.Choose(branch), at => _actions.ShowMenu?.Invoke(branch, at), $"Full name: {branch.Name}\nLast modified: {Ago.Exact(branch.At)}{(_branches.WorktreeOf(branch) is { } user ? $"\nChecked out in: {user.Path}" : string.Empty)}");
+        Over = isOver ? branch : Over;
+        var isAim = IsForDrop && isOver && index != Index;
+        if (isAim)
+        {
+            canvas.Fill(seen, Palette.Accent);
+        }
+        else if (index == Index || isOver)
         {
             canvas.Fill(seen, index == Index ? palette.Selected : palette.Hover);
         }
@@ -161,7 +175,8 @@ internal sealed class BranchPicker : IDisposable
         var isOnlyHere = !branch.IsRemote && _branches.Remote != null && _branches.UpstreamOf(branch) == null;
         var elsewhere = _branches.WorktreeOf(branch);
         var isCurrent = !branch.IsRemote && branch.Name == _current;
-        var color = isOnlyHere ? palette.OnlyHere : palette.Text;
+        var usual = isOnlyHere ? palette.OnlyHere : palette.Text;
+        var color = isAim ? Palette.White : usual;
         var icon = new Rectangle(row.X + canvas.Scaled(side), row.Y, canvas.Scaled(Icons.Side), row.Height);
         canvas.Clip = area;
         canvas.Icon((isCurrent, isOnlyHere) switch
@@ -176,7 +191,8 @@ internal sealed class BranchPicker : IDisposable
         var time = elsewhere == null ? Ago.Text(branch.At, DateTimeOffset.Now) : $"in {elsewhere.Name}";
         var right = row.Right - canvas.Scaled(side + Gap);
         var timeLeft = right - Math.Min(canvas.Fonts.Small.Measure(time) + 1, row.Width / 2);
-        canvas.Fonts.Small.Draw(canvas.Dc, time, Rectangle.FromLTRB(timeLeft, row.Top, right, row.Bottom), index == Index ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        var quiet = index == Index ? palette.Text : palette.SecondaryText;
+        canvas.Fonts.Small.Draw(canvas.Dc, time, Rectangle.FromLTRB(timeLeft, row.Top, right, row.Bottom), isAim ? Palette.White : quiet, DRAW_TEXT_FORMAT.DT_LEFT);
         NameFilter.Draw(canvas, branch.Name, Filter.Text, Rectangle.FromLTRB(icon.Right + canvas.Scaled(Gap), row.Top, timeLeft - canvas.Scaled(Padding), row.Bottom), color, isOnlyHere);
     }
 

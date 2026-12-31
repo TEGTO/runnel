@@ -46,7 +46,7 @@ internal static class BlankView
         var width = canvas.Scaled(MaxWidth);
         var line = canvas.Scaled(LineHeight);
         var center = area.X + (area.Width / 2);
-        var codeHeight = problem.Code == null ? 0 : fonts.Code.HeightOf(problem.Code, width - canvas.Scaled(Gap)) + canvas.Scaled(8);
+        var codeHeight = problem.Code == null ? 0 : fonts.Path.HeightOf(problem.Code, width - canvas.Scaled(Gap)) + canvas.Scaled(8);
         var linkHeight = problem.Link == null ? 0 : line + canvas.Scaled(5);
         // A little above the middle.
         var top = area.Y + ((area.Height - canvas.Scaled(170) - codeHeight - linkHeight) / 2);
@@ -58,9 +58,9 @@ internal static class BlankView
         {
             // Several lines are as wide as they can be.
             var isShort = !problem.Code.Contains('\n', StringComparison.Ordinal);
-            var code = Centered(top, isShort ? Math.Min(width, fonts.Code.Measure(problem.Code) + canvas.Scaled(Gap)) : width, codeHeight);
+            var code = Centered(top, isShort ? Math.Min(width, fonts.Path.Measure(problem.Code) + canvas.Scaled(Gap)) : width, codeHeight);
             canvas.RoundBox(code, 6, canvas.Palette.PathBackground, canvas.Palette.PathBackground);
-            fonts.Code.DrawLines(canvas.Dc, problem.Code, Rectangle.Inflate(code, -canvas.Scaled(5), -canvas.Scaled(4)), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
+            fonts.Path.DrawLines(canvas.Dc, problem.Code, Rectangle.Inflate(code, -canvas.Scaled(5), -canvas.Scaled(4)), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
             top += codeHeight;
         }
 

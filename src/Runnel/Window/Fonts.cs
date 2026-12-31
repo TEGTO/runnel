@@ -35,6 +35,9 @@ internal sealed class Fonts(float scale) : IDisposable
 
     public TextPainter Code { get; } = new(scale, TextPainter.Code, 11);
 
+    // Of names and places within other text.
+    public TextPainter Path { get; } = new(scale, TextPainter.Code, 12);
+
     // For a circle that is so many pixels wide.
     public TextPainter Initials(int width)
     {
@@ -64,7 +67,7 @@ internal sealed class Fonts(float scale) : IDisposable
 
     public void Dispose()
     {
-        foreach (var font in new[] { Text, Bold, Italic, Small, SmallBold, Count, Heading, Large, Huge, Code }.Concat(_initials.Values))
+        foreach (var font in new[] { Text, Bold, Italic, Small, SmallBold, Count, Heading, Large, Huge, Code, Path }.Concat(_initials.Values))
         {
             font.Dispose();
         }

@@ -5,28 +5,42 @@ namespace Runnel.Native;
 
 internal sealed record WebAnswer(int Status, byte[] Body);
 
-// Reads small files from the web, through WinHTTP: the client of .NET would make the program several MB larger. Neither cookies nor passwords are sent, also not those of Windows, and nobody can pass a question on to another host.
-internal sealed unsafe class Web : IDisposable
+// An answer that is longer, or takes longer, is none.
+internal readonly record struct WebLimits(int MaxBytes, TimeSpan MostTime, bool FollowsRedirects = false);
+
+// Reads files from the web, through WinHTTP: the client of .NET would make the program several MB larger. Neither cookies nor passwords are sent, also not those of Windows, and nobody can pass a question on to another host unless that is wanted.
+internal sealed unsafe class Web(WebLimits limits) : IDisposable
 {
-    private const int MaxBytes = 1 << 20;
     private const int PartBytes = 16 << 10;
     private const int Patience = 5000;
-    private static readonly TimeSpan MostTime = TimeSpan.FromSeconds(15);
 
-    private readonly void* _session;
+    public static readonly WebLimits ForPictures = new(1 << 20, TimeSpan.FromSeconds(15));
+    // GitHub keeps the files of releases on another host.
+    public static readonly WebLimits ForUpdates = new(64 << 20, TimeSpan.FromMinutes(10), FollowsRedirects: true);
 
-    public Web()
+    private readonly void* _session = Open();
+
+    private static void* Open()
     {
+        void* session;
         fixed (char* name = "Runnel")
         {
-            _session = PInvoke.WinHttpOpen(name, WINHTTP_ACCESS_TYPE.WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null, null, 0);
+            session = PInvoke.WinHttpOpen(name, WINHTTP_ACCESS_TYPE.WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null, null, 0);
         }
 
-        _ = PInvoke.WinHttpSetTimeouts(_session, Patience, Patience, Patience, Patience);
+        _ = PInvoke.WinHttpSetTimeouts(session, Patience, Patience, Patience, Patience);
+        return session;
     }
 
     // Waits for the answer. Null when there was none, or a very long one.
     public WebAnswer? Get(Uri address)
+    {
+        using var body = new MemoryStream();
+        return Get(address, body) is { } status ? new WebAnswer(status, body.ToArray()) : null;
+    }
+
+    // Returns the status.
+    public int? Get(Uri address, Stream target)
     {
         void* connection = null;
         void* request = null;
@@ -39,13 +53,13 @@ internal sealed unsafe class Web : IDisposable
                 request = PInvoke.WinHttpOpenRequest(connection, null, path, null, null, null, how);
             }
 
-            var off = PInvoke.WINHTTP_DISABLE_COOKIES | PInvoke.WINHTTP_DISABLE_AUTHENTICATION | PInvoke.WINHTTP_DISABLE_REDIRECTS;
+            var off = PInvoke.WINHTTP_DISABLE_COOKIES | PInvoke.WINHTTP_DISABLE_AUTHENTICATION | (limits.FollowsRedirects ? 0 : PInvoke.WINHTTP_DISABLE_REDIRECTS);
             return request != null
                 && PInvoke.WinHttpSetOption(request, PInvoke.WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof(uint))
                 && PInvoke.WinHttpSendRequest(request, null, 0, null, 0, 0, 0)
                 && PInvoke.WinHttpReceiveResponse(request, null)
-                && Read(request) is { } body
-                    ? new WebAnswer(StatusOf(request), body)
+                && Read(request, target)
+                    ? StatusOf(request)
                     : null;
         }
         finally
@@ -64,30 +78,31 @@ internal sealed unsafe class Web : IDisposable
         return PInvoke.WinHttpQueryHeaders(request, PInvoke.WINHTTP_QUERY_STATUS_CODE | PInvoke.WINHTTP_QUERY_FLAG_NUMBER, null, &status, &size, null) ? (int)status : 0;
     }
 
-    private static byte[]? Read(void* request)
+    private bool Read(void* request, Stream target)
     {
-        using var body = new MemoryStream();
+        var length = 0;
         var part = new byte[PartBytes];
-        var until = Environment.TickCount64 + (long)MostTime.TotalMilliseconds;
-        while (body.Length <= MaxBytes && Environment.TickCount64 < until)
+        var until = Environment.TickCount64 + (long)limits.MostTime.TotalMilliseconds;
+        while (length <= limits.MaxBytes && Environment.TickCount64 < until)
         {
             uint count;
             fixed (byte* start = part)
             {
                 if (!PInvoke.WinHttpReadData(request, start, PartBytes, &count))
                 {
-                    return null;
+                    return false;
                 }
             }
 
             if (count == 0)
             {
-                return body.ToArray();
+                return true;
             }
 
-            body.Write(part, 0, (int)count);
+            target.Write(part, 0, (int)count);
+            length += (int)count;
         }
 
-        return null;
+        return false;
     }
 }

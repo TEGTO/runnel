@@ -267,7 +267,7 @@ internal sealed partial class MainWindow
                 AskForIdentity(again);
                 break;
             case LockedException when again != null:
-                Ask("The repository is locked", [new TextLines("Another Git is working in this repository. Wait until it has finished and try again.\n\nIf none is running, one has crashed and left this file. Only then delete it:"), new TextLines(@".git\index.lock", isPath: true)], "Try again", _ =>
+                Ask("The repository is locked", [new TextLines("Another Git is working in this repository. Wait until it has finished and try again.\n\nIf none is running, one has crashed and left this file. Only then delete it:"), new RichLines(RichText.Name(@".git\index.lock"))], "Try again", _ =>
                 {
                     ClosePopup();
                     again();
@@ -338,7 +338,7 @@ internal sealed partial class MainWindow
 
     private void AskToDiscardForGood(List<ChangedFile> files)
     {
-        Confirm(Prompts.DiscardForGood, "Discard without Recycle Bin?", [new TextLines("These files could not be moved to the Recycle Bin, so nothing was done to them:"), new TextLines(Listed(files), isPath: true), new TextLines("Changes CANNOT be restored after deletion!")], "Discard for good", () =>
+        Confirm(Prompts.DiscardForGood, "Discard without Recycle Bin?", [new TextLines("These files could not be moved to the Recycle Bin, so nothing was done to them:"), new TextLines(Listed(files), isPath: true), new RichLines("*Changes CANNOT be restored after deletion!*")], "Discard for good", () =>
         {
             var paths = files.Where(f => f.Kind is ChangeKind.New or ChangeKind.Renamed).Select(FullPath).ToList();
             Write("Not everything was discarded", async writer =>

@@ -179,7 +179,7 @@ internal sealed unsafe class TextPainter : IDisposable
     }
 
     // How many letters.
-    private int Fitting(string text, int width)
+    public int Fitting(string text, int width)
     {
         var count = 0;
         SIZE size;

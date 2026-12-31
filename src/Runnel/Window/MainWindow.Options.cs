@@ -31,6 +31,8 @@ internal sealed partial class MainWindow
     private const int GitPage = 1;
     private static readonly string[] IdentityNames = ["user.name", "user.email"];
 
+    private static readonly int[] RecentCounts = [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50];
+
     // Seen before it is saved, as long as the options are open.
     private Theme? _triedTheme;
 
@@ -53,6 +55,11 @@ internal sealed partial class MainWindow
             ApplyTheme();
         });
         var order = new ChoiceField("Sort branches", ["Alphabetical", "Last modified"], _settings.SortsBranchesByName ? 0 : 1);
+        int[] counts = [.. RecentCounts.Append(_settings.RecentRepositories).Distinct().Order()];
+        var recent = new SelectField("Number of recent repositories to show", [.. counts.Select(NameOfCount)], Array.IndexOf(counts, _settings.RecentRepositories), Choose);
+        // In the order of the BranchNames enumeration.
+        var branchNames = new SelectField("Show current branch name next to repository name", ["Always", "Never", "When it's not the default branch"], (int)_settings.BranchNames, Choose);
+        var changes = new TickField("Show changed file count in repository list indicators", _settings.CountsChanges);
         var worktrees = new TickField("Always show the worktree button in the toolbar", _settings.AlwaysShowsWorktrees);
         // In the order of the PictureSource enumeration.
         var pictures = new ChoiceField("Pictures of authors", ["From the host of the repository, Gravatar and GitHub", "Only from the host of the repository", "None, only initials"], (int)_settings.Pictures);
@@ -60,12 +67,17 @@ internal sealed partial class MainWindow
         // In the order of the ChangesOnSwitch enumeration.
         var onSwitch = new ChoiceField("If I have changes and I switch branches…", ["Ask me where I want the changes to go", "Always bring my changes to my new branch", "Always stash and leave my changes on the current branch"], (int)_settings.OnSwitch);
         var length = new TickField("Show commit length warning", _settings.WarnsOfLongSummary);
+        var updates = new TickField("Install new versions from GitHub automatically", _settings.UpdatesItself);
+        var aboutUpdates = new TextLines(_services.FetchUpdate == null
+            ? "This copy was not installed with Setup.exe, so it can't be updated."
+            : $"This is version {AppInfo.Version}. A newer one is downloaded in the background and installed when you close Runnel.", isQuiet: true);
         var tabs = new PageTabs(
         [
             new("Integrations", Icons.Person, [editor, terminal]),
             new("Git", Icons.Commit, [new HeadingField("Commit name and email"), name, address, fetch, update]),
-            new("Appearance", Icons.Brush, [theme, order, pictures, new HeadingField("Worktrees"), worktrees]),
+            new("Appearance", Icons.Brush, [theme, order, new HeadingField("Repository list"), recent, branchNames, changes, worktrees, pictures]),
             new("Prompts", Icons.Question, [new HeadingField("Show a confirmation dialog before…"), .. prompts.Select(p => p.Field), onSwitch, new HeadingField("Commit length"), length]),
+            new("Updates", Icons.Sync, [updates, aboutUpdates]),
         ], page);
         // Null until Git has answered.
         (string Name, string Address)? before = null;
@@ -83,13 +95,18 @@ internal sealed partial class MainWindow
                 SortsBranchesByName = order.Chosen == 0,
                 Pictures = (PictureSource)pictures.Chosen,
                 AlwaysShowsWorktrees = worktrees.IsOn,
+                RecentRepositories = counts[recent.Chosen],
+                BranchNames = (BranchNames)branchNames.Chosen,
+                CountsChanges = changes.IsOn,
                 Skipped = prompts.Where(p => !p.Field.IsOn).Aggregate(Prompts.None, (all, p) => all | p.Prompt),
                 OnSwitch = (ChangesOnSwitch)onSwitch.Chosen,
                 WarnsOfLongSummary = length.IsOn,
+                UpdatesItself = updates.IsOn,
             });
             UsePictures();
             ApplyTheme();
             PlanFetch();
+            PlanUpdate(FirstUpdateTime);
             // Also when Git has not answered yet: then what was typed counts.
             if (identity != (before ?? (string.Empty, string.Empty)))
             {
@@ -121,6 +138,13 @@ internal sealed partial class MainWindow
             }
         });
     }
+
+    private static string NameOfCount(int count) => count switch
+    {
+        0 => "0 (hide section)",
+        3 => "3 (default)",
+        _ => $"{count}",
+    };
 
     // In a repository of its own, or of the user. Empty where nothing is set.
     private static async Task<(string Name, string Address)> ReadIdentityAsync(GitRunner git, string? root) =>
@@ -235,7 +259,7 @@ internal sealed partial class MainWindow
     {
         if (editor.Program.Length > 0 && !File.Exists(editor.Program))
         {
-            Ask("The editor was not found", [new TextLines("This program is not there any more. Another one can be chosen in the options."), new TextLines(editor.Program, isPath: true)], "Open options", _ => ShowOptions());
+            Ask("The editor was not found", [new TextLines("This program is not there any more. Another one can be chosen in the options."), new RichLines(RichText.Name(editor.Program))], "Open options", _ => ShowOptions());
             return;
         }
 

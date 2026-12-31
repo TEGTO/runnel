@@ -111,17 +111,24 @@ internal sealed unsafe class InlineEdit : IDisposable
             SetShown(false);
         }
 
-        if (!_isShown)
+        if (!_isShown || !_cutOut.IsEmpty)
         {
-            var (text, color) = _isEmpty ? (_hint, canvas.Palette.SecondaryText) : (SeenText, canvas.Palette.Text);
-            if (_isMultiLine && !_isEmpty)
-            {
-                canvas.Fonts.Text.DrawLikeEdit(canvas.Dc, text, _place, color, DRAW_TEXT_FORMAT.DT_LEFT);
-            }
-            else
-            {
-                canvas.Fonts.Text.Draw(canvas.Dc, text, _place with { Height = canvas.Fonts.Text.LineHeight }, color, DRAW_TEXT_FORMAT.DT_LEFT);
-            }
+            DrawText(canvas);
+        }
+    }
+
+    public bool IsShown => _isShown;
+
+    public void DrawText(Canvas canvas)
+    {
+        var (text, color) = _isEmpty ? (_hint, canvas.Palette.SecondaryText) : (SeenText, canvas.Palette.Text);
+        if (_isMultiLine && !_isEmpty)
+        {
+            canvas.Fonts.Text.DrawLikeEdit(canvas.Dc, text, _place, color, DRAW_TEXT_FORMAT.DT_LEFT);
+        }
+        else
+        {
+            canvas.Fonts.Text.Draw(canvas.Dc, text, _place with { Height = canvas.Fonts.Text.LineHeight }, color, DRAW_TEXT_FORMAT.DT_LEFT);
         }
     }
 

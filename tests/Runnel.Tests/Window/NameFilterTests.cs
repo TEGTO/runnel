@@ -11,4 +11,10 @@ public sealed class NameFilterTests
     [TestCase("xb", "")]
     public void Marks_LettersThatMatch_AreFound(string filter, string expected) =>
         Assert.That(string.Join(' ', NameFilter.Marks("branch-fix", filter)), Is.EqualTo(expected));
+
+    [TestCase(0, 7, "4..7")]
+    [TestCase(7, 10, "0..2")]
+    [TestCase(9, 10, "")]
+    public void Within_PartOfTheName_HasItsShareOfTheMarks(int start, int end, string expected) =>
+        Assert.That(string.Join(' ', NameFilter.Within([4..9], start, end)), Is.EqualTo(expected));
 }

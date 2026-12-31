@@ -260,11 +260,12 @@ public sealed partial class MainWindowTests
         var popup = (RepositoryPopup)_window.Popup!;
         _ = PixelAt(Client(1, 1));
 
+        var selected = popup.Selected;
         // The first one, below its heading.
         ClickAt(100, 163);
         PumpUntil(() => _saved!.Repository == first.Root);
 
-        Assert.That((popup.Selected > 90, _window.Popup, _saved!.Repository), Is.EqualTo((true, (Popup?)null, first.Root)));
+        Assert.That((selected > 90, _window.Popup, _saved!.Repository), Is.EqualTo((true, (Popup?)null, first.Root)));
     }
 
     [Test]
@@ -457,6 +458,116 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void RepositoryList_PressedAndReleasedElsewhere_OnlySelects()
+    {
+        using var repository = WithFiles(1);
+        using var other = WithFiles(2);
+        Open(repository);
+        _book.Add([new Repository(other.Root)]);
+        Shortcut('T', KeyControl);
+        _ = PixelAt(Client(1, 1));
+        var popup = (RepositoryPopup)_window.Popup!;
+        var row = popup.Rows.ToList().FindIndex(r => r.Repository?.Path == other.Root);
+        // Whichever height it has: down the list until it is the one.
+        var y = Enumerable.Range(0, 60).Select(i => 170 + (i * 6)).First(y =>
+        {
+            PressAt(100, y);
+            return popup.Selected == row;
+        });
+
+        var whilePressed = _window.Popup;
+        ReleaseAt(600, 400);
+        var afterwards = (_window.Popup, popup.Selected);
+        ClickAt(100, y);
+        PumpUntil(() => Changes.Status?.Files.Count == 2);
+
+        Assert.That((whilePressed, afterwards, _window.Popup), Is.EqualTo(((Popup?)popup, ((Popup?)popup, row), (Popup?)null)));
+
+        void PressAt(float x, float at) => _ = SendMessageW(Handle, WmLeftDown, 1, Packed(x, at));
+
+        void ReleaseAt(float x, float at) => _ = SendMessageW(Handle, WmLeftUp, 0, Packed(x, at));
+    }
+
+    [TestCase(nameof(BranchNames.Always), true)]
+    [TestCase(nameof(BranchNames.NotDefault), false)]
+    [TestCase(nameof(BranchNames.Never), false)]
+    public void RepositoryList_BranchNames_AreThereWhenWanted(string wanted, bool isThere)
+    {
+        using var repository = WithBranches();
+        _window.Dispose();
+        _window = new MainWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place, BranchNames = Enum.Parse<BranchNames>(wanted), CountsChanges = true }, new WindowServices(_ => { }, new RepositoryBook([], _ => { }), new GitRunner(GitExecutable.Find()!)));
+        _window.Show();
+        repository.Write("new.txt", "x");
+        OpenBranches(repository);
+        ClickAt(100, 50);
+        var popup = (RepositoryPopup)_window.Popup!;
+        PumpUntil(() => popup.States.Count == 1);
+        _ = PixelAt(Client(1, 1));
+
+        var row = Enumerable.Range(40, 150).Select(x => PixelAt(Client(x, 160))).ToList();
+
+        Assert.That(row.Contains(Palette.Dark.SelectedBadge & 0xFFFFFF), Is.EqualTo(isThere));
+    }
+
+    [Test]
+    public void RepositoryList_EdgeDragged_IsWiderAndStillTakesLetters()
+    {
+        using var repository = WithFiles(1);
+        Open(repository);
+        Shortcut('T', KeyControl);
+        _ = PixelAt(Client(1, 1));
+        var popup = (RepositoryPopup)_window.Popup!;
+
+        _ = SendMessageW(Handle, WmLeftDown, 1, Packed(250, 400));
+        MoveTo(340, 400);
+        _ = PixelAt(Client(1, 1));
+        _ = SendMessageW(Handle, WmLeftUp, 0, Packed(340, 400));
+        _ = PixelAt(Client(1, 1));
+
+        Assert.That((popup.Width(), popup.Edit.HasFocus, IsWindowVisible(HandleOf(popup.Edit)), _window.Popup), Is.EqualTo((340, true, true, (Popup?)popup)));
+    }
+
+    [Test]
+    public void ToolTip_AnywhereOnTheAuthorAndTheDate_IsTheSame()
+    {
+        using var repository = WithCommits(3);
+        OpenHistory(repository);
+
+        // The picture, then the time.
+        uint[] shown = [Tip(16), Tip(75)];
+
+        Assert.That(shown, Is.All.EqualTo(Palette.Dark.ToolTip & 0xFFFFFF));
+
+        uint Tip(float x)
+        {
+            MoveTo(600, 300);
+            MoveTo(x, FirstCommit + 34);
+            _ = PixelAt(Client(1, 1));
+            _ = SendMessageW(Handle, WmTimer, 1, 0);
+            return PixelAt(Client(5, FirstCommit + 34 + 35));
+        }
+    }
+
+    [Test]
+    public void Divider_WhileDragged_TextFieldsArePartOfTheFrame()
+    {
+        using var repository = WithFiles(1);
+        Open(repository);
+        _ = PixelAt(Client(1, 1));
+        var summary = HandleOf(Panel.Summary);
+        var from = Client(250, 300);
+
+        _ = SendMessageW(Handle, WmLeftDown, 1, (from.Y << 16) | from.X);
+        MoveTo(310, 300);
+        _ = PixelAt(Client(1, 1));
+        var whileDragged = IsWindowVisible(summary);
+        _ = SendMessageW(Handle, WmLeftUp, 0, 0);
+        PumpUntil(() => IsWindowVisible(summary));
+
+        Assert.That(whileDragged, Is.False);
+    }
+
+    [Test]
     public void Divider_Dragged_MakesTheListWiderAndIsSaved()
     {
         using var repository = WithFiles(1);
@@ -508,5 +619,24 @@ public sealed partial class MainWindowTests
         Point at = Client(x, y);
         _ = SendMessageW(Handle, WmMouseMove, 0, (at.Y << 16) | at.X);
         _ = PixelAt(new Point(1, 1));
+    }
+
+    [Test]
+    public void Dialog_Animated_GrowsAndLeavesNothingBehind()
+    {
+        _window.Dispose();
+        _window = new MainWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place }, Services() with { IsAnimated = true });
+        _window.Show();
+        _ = PixelAt(Client(1, 1));
+        var before = PixelAt(Client(600, 400));
+
+        Shortcut((char)0xBC, KeyControl);
+        var first = Row(400);
+        PumpUntil(() => !Row(400).SequenceEqual(first));
+        Press(KeyEscape);
+        var closed = _window.Popup;
+        PumpUntil(() => PixelAt(Client(600, 400)) == before);
+
+        Assert.That(closed, Is.Null);
     }
 }

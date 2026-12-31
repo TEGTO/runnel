@@ -28,6 +28,15 @@ public sealed class RepositoryRowsTests
         Assert.That(Titles(all, current: @"C:\r\r7").Take(5), Is.EqualTo(["Recent", "-r6", "-r5", "-r4", "Other"]));
     }
 
+    [TestCase(0, new[] { "Other" })]
+    [TestCase(1, new[] { "Recent", "-r7", "Other" })]
+    public void Build_OtherNumberOfRecentOnes_ShowsThatMany(int recent, string[] expected)
+    {
+        var all = Enumerable.Range(0, 8).Select(i => new Repository($@"C:\r\r{i}", OpenedAt: i + 1)).ToArray();
+
+        Assert.That(RepositoryRows.Build(all, string.Empty, null, recent: recent).Take(expected.Length).Select(r => (r.Repository == null ? string.Empty : "-") + r.Title), Is.EqualTo(expected));
+    }
+
     [TestCase("app", new[] { "Other", "-MyApp" })]
     [TestCase("mya", new[] { "Other", "-MyApp" })]
     [TestCase("mpp", new[] { "Other", "-MyApp" })]

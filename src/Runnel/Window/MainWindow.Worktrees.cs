@@ -103,20 +103,22 @@ internal sealed partial class MainWindow
             return;
         }
 
+        CloseList();
+
         var branches = _branches!;
         var start = branch is { IsRemote: true } ? branch.RemoteName! : branch?.Name ?? string.Empty;
         var name = new TextField("Worktree name", (typed.Length > 0 ? typed : start).Trim().Replace('/', '-'));
         var folder = new TextField("Local path", Path.GetDirectoryName(main) ?? main, browse: () => Shell.AskForFolder(Handle, "Where should the worktree be?"));
         var branchName = new TextField("Branch name", start, "The same as the worktree");
-        var place = new TextLines(() => name.Value.Trim().Length == 0 ? string.Empty : $"Worktree will be created at {Target()}.");
+        var place = new RichLines(() => name.Value.Trim().Length == 0 ? string.Empty : $"Worktree will be created at {RichText.Name(Target())}.");
         var about = new RichLines(() => (Wanted(), Existing()) switch
         {
             ({ Length: 0 }, _) => string.Empty,
             _ when Problem().Length > 0 => string.Empty,
-            (var wanted, null) => $"Will create the branch *{wanted}* from the current commit.",
-            (_, { IsRemote: true } found) => $"Will check out remote branch *{found.Name}*.",
-            (_, var found) => $"Will check out existing branch *{found.Name}*.",
-        });
+            (var wanted, null) => $"Will create the branch {RichText.Name(wanted)} from the current commit.",
+            (_, { IsRemote: true } found) => $"Will check out remote branch {RichText.Name(found.Name)}.",
+            (_, var found) => $"Will check out existing branch {RichText.Name(found.Name)}.",
+        }) { IsRemark = true };
         Ask("Add worktree", [name, folder, branchName, about, place, new TextLines(Problem) { IsProblem = true }], "Create worktree", _ =>
         {
             var (path, wanted, existing) = (Target(), Wanted(), Existing());
@@ -143,7 +145,7 @@ internal sealed partial class MainWindow
 
             if (branches.Worktrees.FirstOrDefault(w => w.Branch == Wanted()) is { } user)
             {
-                return $"{user.Branch} is already checked out in {user.Path}.";
+                return $"{RichText.Name(user.Branch!)} is already checked out in {RichText.Name(user.Path)}.";
             }
 
             return name.Value.Trim().Length > 0 && Path.Exists(Target()) ? "There is already something at this place." : string.Empty;
@@ -154,7 +156,7 @@ internal sealed partial class MainWindow
     {
         if (worktree.IsMissing)
         {
-            Ask("Remove missing worktree", [new RichLines($"The folder for the worktree *{Plain(worktree.Name)}* no longer exists. Remove it from this repository?")], "Remove", _ =>
+            Ask("Remove missing worktree", [new RichLines($"The folder for the worktree {RichText.Name(worktree.Name)} no longer exists. Remove it from this repository?")], "Remove", _ =>
             {
                 ClosePopup();
                 Delete(worktree, isForced: false);
@@ -177,7 +179,7 @@ internal sealed partial class MainWindow
                 return;
             }
 
-            List<DialogField> fields = [new RichLines($"Are you sure you want to delete the worktree *{Plain(worktree.Name)}*? This deletes the folder with everything in it, also what Git ignores:"), new TextLines(worktree.Path, isPath: true)];
+            List<DialogField> fields = [new RichLines($"Are you sure you want to delete the worktree {RichText.Name(worktree.Name)}? This deletes the folder with everything in it, also what Git ignores:"), new RichLines(RichText.Name(worktree.Path))];
             if (files.Count > 0)
             {
                 fields.AddRange([new TextLines("These changes are not committed and will be lost:", isWarning: true), new TextLines(Listed(files), isPath: true)]);

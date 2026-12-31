@@ -63,6 +63,11 @@ internal sealed partial class HistoryView
         if (Selected is { Count: > 0 } selected)
         {
             DrawCommit(canvas, selected, Rectangle.FromLTRB(side.Right + line, area.Top, area.Right, area.Bottom));
+            if (IsDragging)
+            {
+                // Nothing can be let go there.
+                canvas.Dim(Rectangle.FromLTRB(side.Right + line, area.Top, area.Right, area.Bottom));
+            }
         }
         else if (!_isLoading)
         {
@@ -130,7 +135,8 @@ internal sealed partial class HistoryView
 
     private Rectangle BoundsOf(int row) => new(_listArea.X, _listArea.Y + Rows.Top(row), _listArea.Width, Rows.RowHeight);
 
-    private bool IsLit(Commit commit) => _marked.Contains(commit.Hash) && _hasFocus && !_isInFiles;
+    // While commits are dragged only the one they would become a part of.
+    private bool IsLit(Commit commit) => IsDragging ? _target >= 0 && _commits[_target].Hash == commit.Hash : _marked.Contains(commit.Hash) && _hasFocus && !_isInFiles;
 
     private void DrawBack(Canvas canvas, int index, Rectangle row)
     {
@@ -139,7 +145,7 @@ internal sealed partial class HistoryView
         var isMarked = _marked.Contains(commit.Hash);
         // Known only once the marks at the right are drawn.
         var summary = Rectangle.Empty;
-        var isOver = canvas.Area(new HotArea(seen, at => Grab(index, at, canvas.Scaled(DragDistance)), at =>
+        _ = canvas.Area(new HotArea(seen, at => Grab(index, at, canvas.Scaled(DragDistance)), at =>
         {
             if (!_marked.Contains(commit.Hash))
             {
@@ -151,14 +157,18 @@ internal sealed partial class HistoryView
         })
         {
             TipAt = at => TipIn(at)?.Tip,
+            MadeByAt = at => PeopleArea(canvas, commit, row).Contains(at) ? new MadeBy(commit.People, commit.At) : null,
             TipFor = at => TipIn(at)?.Place ?? seen,
             Part = at => TipIn(at) is { } tip ? tip.Place.X + 1 : 0,
             Drop = at => Release(index, at),
         });
-        if (isMarked || isOver)
+        if (IsLit(commit))
         {
-            var chosen = IsLit(commit) ? Palette.Accent : palette.Selected;
-            canvas.Frame.Fill(seen, isMarked ? chosen : palette.Hover);
+            canvas.Frame.Fill(seen, Palette.Accent);
+        }
+        else if (isMarked)
+        {
+            canvas.Frame.Fill(seen, palette.Selected);
         }
 
         var line = canvas.Scaled(1);
@@ -186,7 +196,7 @@ internal sealed partial class HistoryView
             var people = PeopleArea(canvas, commit, row);
             if (people.Contains(at))
             {
-                return (MadeBy(commit), people);
+                return (string.Empty, people);
             }
 
             // Their names may be cut, or only their colours be there.
@@ -206,13 +216,18 @@ internal sealed partial class HistoryView
         ? new Rectangle(row.Right - canvas.Scaled(15 + 26), row.Y + ((row.Height - canvas.Scaled(PillHeight)) / 2), canvas.Scaled(26), canvas.Scaled(PillHeight))
         : null;
 
-    // With the names, where they are written.
+    // With the names and the time, where they are written: all of it is about the same.
     private Rectangle PeopleArea(Canvas canvas, Commit commit, Rectangle row)
     {
         var (width, side) = (canvas.Scaled(Avatars.WidthOf(commit.People.Count)), canvas.Scaled(Avatars.Side));
-        return IsGraph
-            ? new Rectangle((PushMark(canvas, commit, row)?.Left - canvas.Scaled(5) ?? row.Right - canvas.Scaled(15)) - width, row.Y + ((row.Height - side) / 2), width, side)
-            : new Rectangle(PeopleIn(canvas, row), new Size(width + canvas.Fonts.Small.Measure(Avatars.Names(commit.People)), side));
+        if (!IsGraph)
+        {
+            return new Rectangle(PeopleIn(canvas, row), new Size(width + canvas.Fonts.Small.Measure(LineOf(commit)), side));
+        }
+
+        width += row.Width > canvas.Scaled(LeastForTime) ? canvas.Fonts.Small.Measure(Ago.Text(commit.At, DateTimeOffset.Now)) + 1 + canvas.Scaled(5) : 0;
+        var right = PushMark(canvas, commit, row)?.Left - canvas.Scaled(5) ?? row.Right - canvas.Scaled(15);
+        return new Rectangle(right - width, row.Y + ((row.Height - side) / 2), width, side);
     }
 
     private Rectangle SummaryIn(Canvas canvas, int index, Rectangle row, int right)
@@ -276,7 +291,7 @@ internal sealed partial class HistoryView
         void Skip(int by) => place = Rectangle.FromLTRB(Math.Min(place.X + by, place.Right), place.Top, place.Right, place.Bottom);
     }
 
-    private static string MadeBy(Commit commit) => $"{string.Join('\n', commit.People)}\n{commit.At.LocalDateTime:yyyy-MM-dd HH:mm}";
+    private static string LineOf(Commit commit) => $"{Avatars.Names(commit.People)} • {Ago.Text(commit.At, DateTimeOffset.Now)}";
 
     // Beside the time, in the list.
     private static Point PeopleIn(Canvas canvas, Rectangle row) => new(row.X + canvas.Scaled(Padding), row.Y + canvas.Scaled(26));
@@ -477,14 +492,15 @@ internal sealed partial class HistoryView
         var (palette, commit) = (canvas.Palette, _commits[index]);
         var isLit = IsLit(commit);
         var right = DrawPills(canvas, index, row, textOnly: true);
-        var quiet = isLit ? Palette.White : palette.SecondaryText;
+        var quiet = _marked.Contains(commit.Hash) ? palette.Text : palette.SecondaryText;
+        quiet = isLit ? Palette.White : quiet;
         DrawSummary(canvas, commit, SummaryIn(canvas, index, row, right), textOnly: true);
         if (!IsGraph)
         {
             var people = PeopleIn(canvas, row);
             Avatars.DrawStack(canvas, commit.People, people, textOnly: true);
             var line = Rectangle.FromLTRB(people.X + canvas.Scaled(Avatars.WidthOf(commit.People.Count)), people.Y, right, people.Y + canvas.Scaled(Avatars.Side));
-            canvas.Fonts.Small.Draw(canvas.Dc, $"{Avatars.Names(commit.People)} • {Ago.Text(commit.At, DateTimeOffset.Now)}", line, quiet, DRAW_TEXT_FORMAT.DT_LEFT);
+            canvas.Fonts.Small.Draw(canvas.Dc, LineOf(commit), line, quiet, DRAW_TEXT_FORMAT.DT_LEFT);
         }
     }
 
@@ -581,8 +597,9 @@ internal sealed partial class HistoryView
         var circles = new Point(row.X, row.Y + ((row.Height - canvas.Scaled(Avatars.Side)) / 2));
         Avatars.DrawStack(canvas, commit.People, circles, textOnly: false);
         Avatars.DrawStack(canvas, commit.People, circles, textOnly: true);
-        _ = canvas.Area(new HotArea(row with { Width = canvas.Scaled(Avatars.WidthOf(commit.People.Count)) }, Tip: MadeBy(commit)));
-        var x = Write(row.X + canvas.Scaled(Avatars.WidthOf(commit.People.Count)), Avatars.Names(commit.People), MadeBy(commit)) + canvas.Scaled(Padding);
+        var x = Write(row.X + canvas.Scaled(Avatars.WidthOf(commit.People.Count)), Avatars.Names(commit.People), null);
+        _ = canvas.Area(new HotArea(row with { Width = x - row.X }) { MadeByAt = _ => new MadeBy(commit.People, commit.At) });
+        x += canvas.Scaled(Padding);
         canvas.Icon(Icons.Commit, row with { X = x, Width = side }, palette.Text, 14);
         x = Write(x + side + canvas.Scaled(3), commit.ShortHash, commit.Hash) + canvas.Scaled(5);
         var copy = row with { X = x, Width = side };

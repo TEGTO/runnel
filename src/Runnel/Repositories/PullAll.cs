@@ -48,12 +48,12 @@ internal static class PullAll
         var before = await reader.ReadStatusAsync(cancel);
         if (RemoteFor(before.Upstream, [.. RepositoryFiles.ReadRemotes(root).Keys]) is not { } remote)
         {
-            return new PullResult(root, PullOutcome.Skipped, "it has no remote", RepositoryState.Of(before));
+            return new PullResult(root, PullOutcome.Skipped, "it has no remote", RepositoryState.Of(before, root));
         }
 
         await new RemoteClient(git, root, report, cancel).FetchAsync(remote);
         var status = await reader.ReadStatusAsync(cancel);
-        var state = RepositoryState.Of(status);
+        var state = RepositoryState.Of(status, root);
         if (ReasonToSkip(status) is { } reason)
         {
             return new PullResult(root, PullOutcome.Skipped, reason, state);

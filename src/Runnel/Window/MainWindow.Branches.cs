@@ -161,6 +161,7 @@ internal sealed partial class MainWindow
             return;
         }
 
+        CloseList();
         var name = new TextField("Name", typed);
         var correction = Corrected(name, RefName.For, "created as");
         var isTaken = new TextLines(() => Taken()) { IsProblem = true };
@@ -174,7 +175,7 @@ internal sealed partial class MainWindow
             : null;
         var about = status.Head == null
             ? "Your current branch is unborn (does not contain any commits). Creating a new branch will rename the current branch."
-            : $"Your new branch will be based on your currently checked out branch (*{current}*).";
+            : $"Your new branch will be based on your currently checked out branch ({RichText.Name(current)}).";
         about = commit == null ? about : $"Your new branch will be based on the commit '{commit.Summary.Replace("*", string.Empty, StringComparison.Ordinal)}' (*{commit.ShortHash}*).";
         DialogField basis = from == null ? new RichLines(about) : from;
         Ask("Create a branch", [name, correction, isTaken, basis], "Create branch", _ =>
@@ -203,10 +204,10 @@ internal sealed partial class MainWindow
             var wanted = RefName.For(name.Value);
             if (IsTaken())
             {
-                return $"A branch named {wanted} already exists.";
+                return $"A branch named {RichText.Name(wanted)} already exists.";
             }
 
-            return branches.OfRemote.Any(b => b.RemoteName == wanted) ? $"A branch named {wanted} already exists on the remote." : string.Empty;
+            return branches.OfRemote.Any(b => b.RemoteName == wanted) ? $"A branch named {RichText.Name(wanted)} already exists on the remote." : string.Empty;
         }
     }
 
@@ -216,7 +217,7 @@ internal sealed partial class MainWindow
         var name = new TextField("Name", branch.Name);
         var correction = Corrected(name, RefName.For, "renamed to");
         var onRemote = new TickField($"Also rename it on {upstream?.Remote}");
-        var isTaken = new TextLines(() => RefName.For(name.Value) is var wanted && wanted != branch.Name && _branches?.Find(wanted) != null ? $"A branch named {wanted} already exists." : string.Empty) { IsProblem = true };
+        var isTaken = new TextLines(() => RefName.For(name.Value) is var wanted && wanted != branch.Name && _branches?.Find(wanted) != null ? $"A branch named {RichText.Name(wanted)} already exists." : string.Empty) { IsProblem = true };
         Ask("Rename branch", [name, correction, isTaken, .. upstream == null ? Array.Empty<DialogField>() : [onRemote]], "Rename branch", _ =>
         {
             var chosen = RefName.For(name.Value);
@@ -270,7 +271,7 @@ internal sealed partial class MainWindow
                 1 => "1 commit is found nowhere else and will be lost.",
                 var count => $"{count} commits are found nowhere else and will be lost.",
             }, isWarning: true);
-            List<DialogField> fields = [new RichLines($"Delete branch *{branch.Name}*?"), new TextLines("This action cannot be undone."), lost];
+            List<DialogField> fields = [new RichLines($"Delete branch {RichText.Name(branch.Name)}?"), new TextLines("This action cannot be undone."), lost];
             if (upstream != null && !branch.IsRemote)
             {
                 fields.AddRange([new RichLines("*The branch also exists on the remote, do you wish to delete it there as well?*"), onRemote]);
@@ -312,6 +313,7 @@ internal sealed partial class MainWindow
     // For a merge into the current branch, or to rebase it.
     private void AskForBranch(bool isRebase, string? selected = null)
     {
+        CloseList();
         var (path, git, branches, current) = (_path!, _services.Git!, _branches!, CurrentBranch!);
         var (preview, isLoading) = ((Preview?)null, false);
         CancellationTokenSource? reading = null;

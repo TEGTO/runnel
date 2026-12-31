@@ -110,7 +110,7 @@ internal sealed partial class MainWindow
         }
 
         // Cloning goes on, and Git may still wait for an answer.
-        if (_popup != null && _popup != _question && _popup is not Dialog { IsWaiting: true })
+        while (_popup != null && _popup != _question && _popup is not Dialog { IsWaiting: true })
         {
             ClosePopup();
         }
@@ -315,6 +315,7 @@ internal sealed partial class MainWindow
         _ = _known.Remove(path);
         _ = _knownBranches.Remove(path);
         _ = _states.Remove(path);
+        Opened<RepositoryPopup>()?.Refresh();
         if (!string.Equals(path, _path, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -362,8 +363,9 @@ internal sealed partial class MainWindow
             PullAll = () => (_pulling == null ? PullEverything : StopPulling)?.Invoke(),
             Pulling = () => _pulling,
             Closed = _closedGroups,
+            Settings = _settings,
         };
-        OpenPopup(() => new RepositoryPopup(_host, _services.Book, ListedPath, actions, Shortcut) { Width = SidebarWidth(ClientSize.Width) });
+        OpenPopup(() => new RepositoryPopup(_host, _services.Book, ListedPath, actions, Shortcut) { Width = () => SidebarWidth(ClientSize.Width), Resize = DragSidebar, IsResizing = () => _isResizing });
         ReadStates((RepositoryPopup)_popup!);
     }
 

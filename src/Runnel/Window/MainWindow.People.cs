@@ -55,7 +55,7 @@ internal sealed partial class MainWindow
         var panel = _changes.Panel!;
         panel.ShowCoAuthors();
         CoAuthorPopup popup = null!;
-        OpenPopup(() => popup = new CoAuthorPopup(_host, Others(), () => panel.CoAuthorPlace, person => panel.AddCoAuthors([person])));
+        OpenPopup(() => popup = new CoAuthorPopup(_host, Others(), () => panel.CoAuthorPlace, person => panel.AddCoAuthors([person]), Pages?.Address.Host));
         IReadOnlyList<Person> found = [];
         // Without a commit there are none, which is no error here.
         Do(async () => found = await new HistoryReader(git, path).ReadPeopleAsync(), _ =>

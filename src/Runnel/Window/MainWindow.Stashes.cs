@@ -1,6 +1,6 @@
 using Runnel.Changes;
 using Runnel.Git;
-using Runnel.Remotes;
+using Runnel.Native;
 using Runnel.Settings;
 using System.Drawing;
 
@@ -9,10 +9,6 @@ namespace Runnel.Window;
 // Putting changes aside and bringing them back.
 internal sealed partial class MainWindow
 {
-    private const int RestoreListWidth = 320;
-
-    private bool _keepsStash;
-
     private Suggestion? StashSuggestion
     {
         get
@@ -24,12 +20,6 @@ internal sealed partial class MainWindow
         }
     }
 
-    private void ChooseKeeps(Rectangle button) => OpenPopup(() => new SyncPopup(_host,
-    [
-        new(_keepsStash ? null : Icons.Tick, "Restore Changes", "Move the changes to the working directory and delete the stash.", () => _keepsStash = false),
-        new(_keepsStash ? Icons.Tick : null, "Apply Changes", "Copy the changes to the working directory, keeping the stash.", () => _keepsStash = true),
-    ], canvas => new Rectangle(button.X, button.Bottom, canvas.Scaled(RestoreListWidth), 0), isOverToolbar: false, chosen: _keepsStash ? 1 : 0));
-
     private StashActions CreateStashActions() => new()
     {
         All = () => _branches?.Stashes ?? [],
@@ -37,17 +27,21 @@ internal sealed partial class MainWindow
         Restore = Restore,
         Rename = AskToRename,
         Drop = AskToDrop,
-        Keeps = () => _keepsStash,
-        ChooseKeeps = ChooseKeeps,
+        ShowRestoreMenu = (stash, at) => Choose(at, [.. RestoreItems(stash)]),
         ShowMenu = (stash, at) => Choose(at,
         [
-            new("Restore changes", string.Empty, ForBranches(() => Restore(stash, isKept: false))),
-            new("Apply changes and keep the stash", string.Empty, ForBranches(() => Restore(stash, isKept: true))),
+            .. RestoreItems(stash),
             null,
             new("Rename stash…", string.Empty, ForBranches(() => AskToRename(stash))),
             new($"Discard stash{Dots(Prompts.DropStash)}", string.Empty, ForBranches(() => AskToDrop(stash))),
         ]),
     };
+
+    private MenuItem[] RestoreItems(Stash stash) =>
+    [
+        new("Restore changes", string.Empty, ForBranches(() => Restore(stash, isKept: false))),
+        new("Apply changes and keep the stash", string.Empty, ForBranches(() => Restore(stash, isKept: true))),
+    ];
 
     // Of these files, or of all.
     private Action? ForStash(IReadOnlyList<ChangedFile>? files = null) => _changes.Status is { Files.Count: > 0, Branch: { } branch } status ? ForBranches(() => PutAside(branch, files == null || files.Count == status.Files.Count ? null : files)) : null;
