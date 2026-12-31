@@ -44,7 +44,13 @@ internal sealed partial class HistoryView
     private string? _expanded;
 
     // For a frame in which nothing else has changed.
-    public void DrawDiff(Canvas canvas) => _files.DrawDiff(canvas);
+    public void DrawDiff(Canvas canvas, bool isScrolled) => _files.DrawDiff(canvas, isScrolled);
+
+    public void DrawList(Canvas canvas)
+    {
+        canvas.Fill(_listArea, canvas.Palette.Background);
+        DrawRows(canvas);
+    }
 
     // Changes is the number of changed files, for the tab.
     public void Draw(Canvas canvas, Rectangle area, int sidebarWidth, int changes, bool isCovered)

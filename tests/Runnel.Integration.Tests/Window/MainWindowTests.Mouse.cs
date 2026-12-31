@@ -1,7 +1,10 @@
+using Runnel.Diff;
 using Runnel.Integration.Tests.Git;
 using Runnel.Repositories;
+using Runnel.Settings;
 using Runnel.Tests.Shared;
 using Runnel.Window;
+using System.Drawing;
 using System.Runtime.InteropServices;
 
 namespace Runnel.Integration.Tests.Window;
@@ -209,6 +212,67 @@ public sealed partial class MainWindowTests
         Wheel(-240, 60, 400);
 
         Assert.That(Changes.Files.Y, Is.EqualTo(2.0 * _window.PixelsPerNotch));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Wheel_OverTheDiff_LooksLikeDrawnAnew(bool wraps)
+    {
+        using var repository = new TestRepository();
+        repository.Write("a.cs", string.Join('\n', Enumerable.Range(0, 300).Select(i => $"public int Number{i} => {i}; // {new string('x', i % 7 * 40)}")));
+        UseWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place, Diff = new DiffOptions { WrapsLines = wraps } });
+        Open(repository);
+        PumpUntil(() => Changes.Diff.Rows.Count > 200);
+        _ = PixelAt(Client(1, 1));
+
+        foreach (var notches in new[] { -3, -2, 1, -9, 4 })
+        {
+            Wheel(notches * 120, 700, 400);
+            var scrolled = Picture();
+            _ = SendMessageW(Handle, WmActivate, 0, 0);
+            _ = SendMessageW(Handle, WmActivate, 1, 0);
+            _ = PixelAt(Client(1, 1));
+
+            Assert.That(scrolled.SequenceEqual(Picture()));
+        }
+
+        uint[] Picture() => Shown(from side in new[] { 15, 120, 260, Changes.DiffArea.Width - 5 }
+                                  from y in Enumerable.Range(0, Changes.DiffArea.Height)
+                                  select new Point(Changes.DiffArea.Left + side, Changes.DiffArea.Top + y));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Wheel_OverAList_DrawsItAndMovesWhatCanBeClicked(bool isHistory)
+    {
+        using var repository = isHistory ? WithCommits(60) : WithFiles(60);
+        if (isHistory)
+        {
+            OpenHistory(repository);
+        }
+        else
+        {
+            Open(repository);
+        }
+
+        _ = PixelAt(Client(1, 1));
+        Wheel(-240, 60, 400);
+        var scrolled = Column();
+        _ = SendMessageW(Handle, WmActivate, 0, 0);
+        _ = SendMessageW(Handle, WmActivate, 1, 0);
+        _ = PixelAt(Client(1, 1));
+        var anew = Column();
+        ClickAt(100, 400);
+
+        var rows = isHistory ? History.Rows : Changes.Files;
+        var row = rows.RowAt(Client(100, 400).Y - (isHistory ? History.ListArea : Changes.ListArea).Top)!.Value;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(scrolled, Is.EqualTo(anew));
+            Assert.That(isHistory ? History.Selected![0].Hash : Changes.Selected!.Path, Is.EqualTo(isHistory ? History.Commits[row].Hash : Changes.Status!.Files[row].Path));
+        }
+
+        uint[] Column() => Shown(Enumerable.Range(170, 250).Select(y => Client(40, y)));
     }
 
     [Test]

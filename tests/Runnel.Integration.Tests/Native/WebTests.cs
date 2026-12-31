@@ -39,8 +39,11 @@ public sealed class WebTests
         var found = _web.Get(new Uri(_address, "size/100000?a=b%40c"))!;
         var missing = _web.Get(new Uri(_address, "status/404"))!;
 
-        Assert.That((found.Status, found.Body.Length, missing.Status), Is.EqualTo((200, 100_000, 404)));
-        Assert.That(_seen[0], Is.EqualTo("/size/100000?a=b%40c Runnel - -"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((found.Status, found.Body.Length, missing.Status), Is.EqualTo((200, 100_000, 404)));
+            Assert.That(_seen[0], Is.EqualTo("/size/100000?a=b%40c Runnel - -"));
+        }
     }
 
     [Test]

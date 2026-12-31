@@ -292,6 +292,8 @@ internal sealed partial class HistoryView : IDisposable
     }
 
     // Whether only the diff moved.
+    public Rectangle ListArea => _listArea;
+
     public bool Scroll(Point at, int pixels)
     {
         if (_messageArea.Contains(at))

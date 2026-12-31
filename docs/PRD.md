@@ -186,7 +186,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 | Name and email for commits | from Git's configuration |
 | Worktree button always there | on |
 | Repository list: recent repositories (0 to 50) | 3 |
-| Repository list: name of the branch (always / never / when it is not the default one) | always |
+| Repository list: name of the branch (always / never / when it is not the default one) | never |
 | Repository list: number of changed files instead of a dot | off |
 | Confirmations, each on its own (FR-O4) | all on |
 | Changes when switching branches (ask / bring / stash and leave) | ask |
@@ -202,7 +202,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 
 - FR-A1: Authors have a circle with a picture, or with their initials on a colour made from their name. Initials are there at once; pictures replace them in the background.
 - FR-A2: Pictures are looked up by email without signing in: first where the repository is hosted (GitHub, GitLab, also self-hosted), then at Gravatar. No password or token is ever sent. Those found, and that there is none, are kept on disk for some days.
-- FR-A3: A setting: all sources, only the host of the repository, or only initials. The README says what is sent and where.
+- FR-A3: A setting: all sources, only the host of the repository, or only initials.
 - FR-A4: Co-authors can be added in a field below the commit message, which its button opens and which stays; they are suggested from the authors in the history, and any other name can be typed. A single word is taken for an account on GitHub when the repository is there; otherwise a name without an address stays without one. They become `Co-Authored-By` lines. The history shows them with their commit.
 
 ### 4.16 Updates
@@ -533,7 +533,7 @@ The final comparison, medians of 5 runs of `tools/compare-clients.ps1`, `git sta
 | SourceGit 2026.26 | 0.64 s | 0.56 to 0.76 s | 148 MB | 47 ms | 1 | 70 MB |
 | Desktop Plus 4.0.2 | 1.73 s | 1.67 to 1.82 s | 369 MB | 16 ms | 4 | 639 MB |
 
-- Runnel beats both on launch, memory and size. What they can do and Runnel can't is in the README.
+- Runnel beats both on launch, memory and size.
 - The installer was tested with the released versions 0.2.0 and 0.3.0: install, start, update while Runnel is open, uninstall. Every update emptied the folder with the logs and the pictures of authors, so they moved to `runnel-data`.
 
 ### M10

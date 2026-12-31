@@ -45,8 +45,11 @@ public sealed class PictureFinderTests
         _answers["email="] = new WebAnswer(200, Unknown);
         _answers["gravatar.com"] = new WebAnswer(200, Picture);
 
-        Assert.That(_finder.Find(Ada, "github.com", PictureSource.All), Is.EqualTo(Picture));
-        Assert.That(_asked[^1].AbsoluteUri, Is.EqualTo($"https://gravatar.com/avatar/{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Ada)))}?d=404&s=64"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_finder.Find(Ada, "github.com", PictureSource.All), Is.EqualTo(Picture));
+            Assert.That(_asked[^1].AbsoluteUri, Is.EqualTo($"https://gravatar.com/avatar/{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Ada)))}?d=404&s=64"));
+        }
     }
 
     [TestCase("""{"avatar_url":"https://git.example/uploads/1.png"}""", "git.example git.example", 3)]
@@ -80,8 +83,11 @@ public sealed class PictureFinderTests
 
         var later = Create();
 
-        Assert.That((later.Find(Ada, "git.example", PictureSource.All), later.Find(Ada, "git.example", PictureSource.Host)?.Length, _asked.Count), Is.EqualTo((Picture, 0, asked)));
-        Assert.That(Directory.GetFiles(_folder.Path).Select(Path.GetFileName), Has.None.Contains("ada"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((later.Find(Ada, "git.example", PictureSource.All), later.Find(Ada, "git.example", PictureSource.Host)?.Length, _asked.Count), Is.EqualTo((Picture, 0, asked)));
+            Assert.That(Directory.GetFiles(_folder.Path).Select(Path.GetFileName), Has.None.Contains("ada"));
+        }
     }
 
     [Test]

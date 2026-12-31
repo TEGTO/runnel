@@ -9,10 +9,11 @@ namespace Runnel.Native;
 internal sealed unsafe class TextPainter : IDisposable
 {
     public const string Interface = "Segoe UI";
-    // A font of its own. Asked for a heavier "Segoe UI", GDI only thickens the normal one, which makes it wider.
+    // A font of its own. Asked for a heavier "Segoe UI", GDI only knows the bold one.
     public const string SemiBold = "Segoe UI Semibold";
     public const string Code = "Consolas";
-    private const int Normal = 400;
+    public const int Normal = 400;
+    public const int Heavy = 700;
     // CLEARTYPE_NATURAL_QUALITY, which the metadata of Windows lacks. Letters are as far apart as in Desktop Plus, instead of being squeezed to whole pixels.
     private const FONT_QUALITY ClearTypeNatural = (FONT_QUALITY)6;
 
@@ -34,13 +35,13 @@ internal sealed unsafe class TextPainter : IDisposable
     private readonly DibSurface _picture = new(new Size(1, 1));
     private readonly HDC _measure;
 
-    public TextPainter(float scale, string face, float size, bool isItalic = false)
+    public TextPainter(float scale, string face, float size, bool isItalic = false, int weight = Normal)
     {
         _measure = _picture.Dc;
         fixed (char* name = face)
         {
             // Halves are rounded down: up, the headings are wider than those of Desktop Plus at 125%.
-            Font = PInvoke.CreateFont(-(int)MathF.Ceiling((scale * size) - 0.5f), 0, 0, 0, Normal, isItalic ? 1u : 0, 0, 0, FONT_CHARSET.DEFAULT_CHARSET,
+            Font = PInvoke.CreateFont(-(int)MathF.Ceiling((scale * size) - 0.5f), 0, 0, 0, weight, isItalic ? 1u : 0, 0, 0, FONT_CHARSET.DEFAULT_CHARSET,
                 FONT_OUTPUT_PRECISION.OUT_DEFAULT_PRECIS, FONT_CLIP_PRECISION.CLIP_DEFAULT_PRECIS, ClearTypeNatural, 0, name);
         }
 

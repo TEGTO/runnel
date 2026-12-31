@@ -2,7 +2,6 @@ using Runnel.Changes;
 using Runnel.Git;
 using Runnel.Native;
 using Runnel.Settings;
-using System.Drawing;
 
 namespace Runnel.Window;
 

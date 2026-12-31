@@ -84,8 +84,11 @@ public sealed class UpdaterTests
     {
         var update = new Update(new Version(1, 0, 0), "a.nupkg");
 
-        Assert.That(string.Join(' ', Updater.Arguments(update, restarts: true, 7)), Is.EqualTo("--silent apply --waitPid 7 --package a.nupkg"));
-        Assert.That(string.Join(' ', Updater.Arguments(update, restarts: false, 7)), Is.EqualTo("--silent apply --waitPid 7 --package a.nupkg --norestart"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(string.Join(' ', Updater.Arguments(update, restarts: true, 7)), Is.EqualTo("--silent apply --waitPid 7 --package a.nupkg"));
+            Assert.That(string.Join(' ', Updater.Arguments(update, restarts: false, 7)), Is.EqualTo("--silent apply --waitPid 7 --package a.nupkg --norestart"));
+        }
     }
 
     [Test]

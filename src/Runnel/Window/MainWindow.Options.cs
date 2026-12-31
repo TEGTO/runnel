@@ -1,10 +1,8 @@
 using Runnel.App;
 using Runnel.Git;
 using Runnel.Native;
-using Runnel.People;
 using Runnel.Repositories;
 using Runnel.Settings;
-using System.Drawing;
 
 namespace Runnel.Window;
 

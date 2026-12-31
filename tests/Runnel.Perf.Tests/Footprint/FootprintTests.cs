@@ -271,11 +271,35 @@ public sealed partial class FootprintTests
     {
         List<Repository> all = [new(_repository), .. Enumerable.Range(0, 200).Select(i => new Repository(Path.Combine(_home.Path, $"repository {i}")))];
         _ = _home.Write("repositories.json", System.Text.Encoding.UTF8.GetBytes(RepositoryBook.Serialize(all)));
-        await MeasureFramesAsync("repositories", (window, i) => SendMessageW(window, WmMouseWheel, (i / 20 % 2 == 0 ? PartOfANotch : -PartOfANotch) << 16, ScreenPointIn(window, 100, 400)), window =>
+        await MeasureFramesAsync("repositories", ScrollList, OpenRepositories);
+    }
+
+    // Meanwhile Git tells about one repository after another.
+    [Test]
+    public async Task ScrollRepositories_JustOpened_StaysWithinBudget()
+    {
+        using var folder = new TempFolder();
+        List<Repository> all = [new(_repository)];
+        for (var i = 0; i < 60; i++)
         {
-            var scale = GetDpiForWindow(window) / 96f;
-            _ = SendMessageW(window, WmLeftDown, 1, ((int)(50 * scale) << 16) | (int)(100 * scale));
-        });
+            var path = Path.Combine(folder.Path, $"repository {i}");
+            _ = Directory.CreateDirectory(path);
+            _ = GitCommand.Run(path, null, "init", "--quiet");
+            await File.WriteAllTextAsync(Path.Combine(path, "new.txt"), "new");
+            all.Add(new Repository(path));
+        }
+
+        _ = _home.Write("repositories.json", System.Text.Encoding.UTF8.GetBytes(RepositoryBook.Serialize(all)));
+        await MeasureFramesAsync("repositories just opened", ScrollList, OpenRepositories, settle: TimeSpan.Zero);
+    }
+
+    private static void ScrollList(nint window, int i) =>
+        SendMessageW(window, WmMouseWheel, (i / 20 % 2 == 0 ? PartOfANotch : -PartOfANotch) << 16, ScreenPointIn(window, 100, 400));
+
+    private static void OpenRepositories(nint window)
+    {
+        var scale = GetDpiForWindow(window) / 96f;
+        _ = SendMessageW(window, WmLeftDown, 1, ((int)(50 * scale) << 16) | (int)(100 * scale));
     }
 
     // Until the first commits are on screen, beside what Git alone takes for them. The list has a line below every row.
@@ -336,7 +360,7 @@ public sealed partial class FootprintTests
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ClientToScreen(nint window, ref Place point);
 
-    private async Task MeasureFramesAsync(string name, Action<nint, int> input, Action<nint>? prepare = null, string? repository = null)
+    private async Task MeasureFramesAsync(string name, Action<nint, int> input, Action<nint>? prepare = null, string? repository = null, TimeSpan? settle = null)
     {
         using var app = RunnelProcess.Start(_exe, _home, repository ?? _repository);
         try
@@ -344,7 +368,7 @@ public sealed partial class FootprintTests
             WaitUntil(() => ShowsFiles(app));
             BringToFront(app.MainWindowHandle);
             prepare?.Invoke(app.MainWindowHandle);
-            await Task.Delay(SettleTime);
+            await Task.Delay(settle ?? SettleTime);
             var frames = Enumerable.Range(0, 400).Select(i => FrameTime(app.MainWindowHandle, i, input)).Order().ToArray();
             var slow = frames[frames.Length * 95 / 100];
             await TestContext.Out.WriteLineAsync($"{name}: median {frames[frames.Length / 2]:F1} ms, 95% {slow:F1} ms, worst {frames[^1]:F1} ms");

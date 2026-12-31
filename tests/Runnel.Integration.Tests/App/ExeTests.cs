@@ -1,7 +1,7 @@
 using Runnel.Integration.Tests.Git;
 using Runnel.Tests.Shared;
-using System.Text.Json;
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace Runnel.Integration.Tests.App;
 
@@ -20,9 +20,11 @@ public sealed class ExeTests
     public async Task Run_ThenClosed_ExitsCleanlyAndRemembersItsPlace()
     {
         using var app = Start();
-        Assert.That(app.WaitForInputIdle(RunnelProcess.Timeout), Is.True);
-
-        Assert.That(app.CloseMainWindow(), Is.True);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(app.WaitForInputIdle(RunnelProcess.Timeout), Is.True);
+            Assert.That(app.CloseMainWindow(), Is.True);
+        }
 
         var exit = await RunnelProcess.ExitCodeAsync(app);
         using (Assert.EnterMultipleScope())
@@ -91,8 +93,11 @@ public sealed class ExeTests
         using var next = Start();
 
         Assert.That(() => TitleOf(next) == "repo - Runnel", Is.True.After(5000, 20));
-        Assert.That(next.CloseMainWindow(), Is.True);
-        Assert.That(await RunnelProcess.ExitCodeAsync(next), Is.Zero);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(next.CloseMainWindow(), Is.True);
+            Assert.That(await RunnelProcess.ExitCodeAsync(next), Is.Zero);
+        }
     }
 
     private static string TitleOf(Process app)

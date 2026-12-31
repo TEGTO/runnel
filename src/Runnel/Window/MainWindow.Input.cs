@@ -18,8 +18,9 @@ internal sealed unsafe partial class MainWindow
 {
     private const int WheelNotch = 120;
     // At 96 dpi.
-    private const int WheelLine = 16;
-    private const double FirstGlide = 0.008;
+    private const double WheelLine = 100 / 3.0;
+    // It begins a frame earlier, or the first one would show nothing.
+    private const double FirstGlide = 0.016;
     private const int TipReach = 10;
     private const int MaxTipTarget = 60;
     private const int MinSidebar = 220;
@@ -50,6 +51,8 @@ internal sealed unsafe partial class MainWindow
     private Glide _glide;
     private Point _glideAt;
     private long _glidedAt;
+    // When the screen has shown its last frame.
+    private long _shownAt;
     private volatile bool _isGliding;
     // Whether the window still has to answer to the last frame of the screen.
     private int _isGlideAsked;
@@ -455,7 +458,7 @@ internal sealed unsafe partial class MainWindow
         {
             uint lines = 3;
             _ = PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
-            return (int)Math.Min((double)lines * WheelLine * _dpiScale, ClientSize.Height);
+            return (int)Math.Min(lines * WheelLine * _dpiScale, ClientSize.Height);
         }
     }
 
@@ -501,6 +504,7 @@ internal sealed unsafe partial class MainWindow
                 Thread.Sleep(10);
             }
 
+            Volatile.Write(ref _shownAt, Stopwatch.GetTimestamp());
             if ((_isGliding || _isMoving) && Interlocked.Exchange(ref _isGlideAsked, 1) == 0)
             {
                 _ = PInvoke.PostMessage(Handle, WmGlide, 0, 0);
@@ -512,7 +516,8 @@ internal sealed unsafe partial class MainWindow
     {
         if (_isGliding)
         {
-            var now = Stopwatch.GetTimestamp();
+            // Not the time now: this comes a little late at times, and the way would be too long in one frame and too short in the next.
+            var now = Math.Max(_glidedAt, Volatile.Read(ref _shownAt));
             var seconds = Stopwatch.GetElapsedTime(_glidedAt, now).TotalSeconds;
             _glidedAt = now;
             GlideBy(seconds);
@@ -547,21 +552,30 @@ internal sealed unsafe partial class MainWindow
 
     private void StopGliding() => (_glide, _isGliding) = (default, false);
 
+    // Of an open list, only that is drawn again: what lies behind it takes longer.
+    private void ChangeList(Action change)
+    {
+        var wasStale = _isStale;
+        change();
+        if (_popup is ListPopup { IsInToolbar: true })
+        {
+            (_isStale, _isListMoved) = (wasStale, true);
+        }
+    }
+
     private void ScrollBy(int pixels, Point at)
     {
         if (_popup is { IsPart: false })
         {
-            var wasStale = _isStale;
-            _popup.Scroll(pixels);
-            if (_popup is ListPopup { IsInToolbar: true })
-            {
-                // Drawing what lies behind it takes longer than the list.
-                (_isStale, _isListMoved) = (wasStale, true);
-            }
+            ChangeList(() => _popup.Scroll(pixels));
         }
         else if (_isHistory ? _history.Scroll(at, pixels) : _changes.Scroll(at, pixels))
         {
-            RedrawDiff();
+            RedrawDiff(isScrolled: true);
+        }
+        else if (RowsArea.Contains(at))
+        {
+            RedrawRows();
         }
         else
         {

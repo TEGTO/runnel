@@ -1,4 +1,5 @@
 using Runnel.Git;
+using Runnel.Native;
 using Runnel.Repositories;
 using Runnel.Settings;
 using Runnel.Window;
@@ -19,6 +20,7 @@ public sealed partial class MainWindowTests
     private const uint WmNcLeftUp = 0x00A2;
     private const uint Remove = 1;
     private const uint WmDpiChanged = 0x02E0;
+    private const uint ClientOnlyFullContent = 3;
     private const nint HitCaption = 2;
     private const nint HitMinimize = 8;
     private const nint HitMaximize = 9;
@@ -188,6 +190,19 @@ public sealed partial class MainWindowTests
         return ((color & 0xFF) << 16) | (color & 0xFF00) | (color >> 16);
     }
 
+    // What was drawn last, also under other windows. PixelAt draws the whole window first.
+    private uint[] Shown(IEnumerable<Point> places)
+    {
+        _ = GetClientRect(Handle, out var client);
+        using var picture = new DibSurface(new Size(client.Right, client.Bottom));
+        unsafe
+        {
+            Assert.That(PrintWindow(Handle, (nint)picture.Dc.Value, ClientOnlyFullContent));
+        }
+
+        return [.. places.Select(p => picture.Pixels()[(p.Y * client.Right) + p.X])];
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Area(int Left, int Top, int Right, int Bottom);
 
@@ -214,6 +229,10 @@ public sealed partial class MainWindowTests
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ClientToScreen(nint window, ref ScreenPoint point);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PrintWindow(nint window, nint dc, uint flags);
 
     [LibraryImport("user32.dll")]
     private static partial nint GetDC(nint window);

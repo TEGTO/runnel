@@ -45,8 +45,11 @@ public sealed class RepositoryWorkerTests
             _worker.Refresh();
         }
 
-        Assert.That(Answers(count: 5).Select(a => a.GetType()).Where(t => t != typeof(IdentityRead)), Is.EqualTo([typeof(StatusRead), typeof(BranchesRead), typeof(StatusRead), typeof(BranchesRead)]));
-        Assert.That(_worker.Collect(), Is.Null);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Answers(count: 5).Select(a => a.GetType()).Where(t => t != typeof(IdentityRead)), Is.EqualTo([typeof(StatusRead), typeof(BranchesRead), typeof(StatusRead), typeof(BranchesRead)]));
+            Assert.That(_worker.Collect(), Is.Null);
+        }
     }
 
     [Test]

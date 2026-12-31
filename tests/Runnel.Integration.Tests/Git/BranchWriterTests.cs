@@ -312,8 +312,11 @@ public sealed class BranchWriterTests
 
         var outcome = await _writer.RebaseAsync("other");
 
-        Assert.That((outcome, _writer.HasKeptChanges, _repository.Git("stash", "list").Length > 0, (await ConflictsAsync()).Count), Is.EqualTo((Outcome.Done, isKept, isKept, isKept ? 1 : 0)));
-        Assert.That(Text(mine), Does.Contain("in progress\n"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((outcome, _writer.HasKeptChanges, _repository.Git("stash", "list").Length > 0, (await ConflictsAsync()).Count), Is.EqualTo((Outcome.Done, isKept, isKept, isKept ? 1 : 0)));
+            Assert.That(Text(mine), Does.Contain("in progress\n"));
+        }
     }
 
     [Test]

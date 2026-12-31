@@ -101,11 +101,7 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
     public void Hide() => (_list, DiffArea) = (default, default);
 
     // For a frame in which nothing else has changed.
-    public void DrawDiff(Canvas canvas)
-    {
-        canvas.Frame.Fill(DiffArea, canvas.Palette.Background);
-        Diff.Draw(canvas, DiffArea);
-    }
+    public void DrawDiff(Canvas canvas, bool isScrolled) => Diff.Draw(canvas, DiffArea, isScrolled);
 
     // HasFocus is for the list.
     public void Draw(Canvas canvas, Rectangle area, bool hasFocus)

@@ -293,6 +293,8 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     }
 
     // Whether only the diff moved.
+    public Rectangle ListArea => _list;
+
     public bool Scroll(Point at, int pixels)
     {
         if (Panel is { } panel && panel.DescriptionPlace.Contains(at))

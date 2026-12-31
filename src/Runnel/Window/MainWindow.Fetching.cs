@@ -249,7 +249,11 @@ internal sealed partial class MainWindow
     private void ShowState(string path, RepositoryState state)
     {
         _states[path] = state;
-        Opened<RepositoryPopup>()?.ShowStates(_states);
+        if (Opened<RepositoryPopup>() is { } list)
+        {
+            // One after another arrives while it may be scrolled.
+            ChangeList(() => list.ShowStates(_states));
+        }
     }
 
     // As long as the list is open. Those at the top come first.

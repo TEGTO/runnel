@@ -39,7 +39,7 @@ public sealed class ChangesViewTests
         var before = Drawn(scrolled);
 
         _view.ScrollDiff(130);
-        _view.DrawDiff(On(scrolled));
+        _view.DrawDiff(On(scrolled), isScrolled: false);
         _view.Draw(On(complete), Area, 250);
 
         using (Assert.EnterMultipleScope())
@@ -58,7 +58,7 @@ public sealed class ChangesViewTests
 
         _view.Diff.Replace(FileDiff.Only("This binary file has changed."));
         var hasOtherTools = _view.Diff.HasOtherTools;
-        _view.DrawDiff(On(changed));
+        _view.DrawDiff(On(changed), isScrolled: false);
         _view.Draw(On(complete), Area, 250);
 
         // The button above goes away with the lines, and then the whole window is drawn anyway.

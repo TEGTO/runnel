@@ -1,5 +1,5 @@
-using System.Drawing;
 using Runnel.Native;
+using System.Drawing;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.Tests.Native;
@@ -39,7 +39,7 @@ public sealed class TextPainterTests
 
         painter.Draw(picture.Dc, text, new Rectangle(0, 0, 200, 30), color, DRAW_TEXT_FORMAT.DT_LEFT);
 
-        var drawn = picture.Pixels().ToArray().Sum(p => Enumerable.Range(0, 3).Select(i => 8 * i).Sum(shift => Math.Abs((int)((p >> shift) & 0xFF) - (int)((back >> shift) & 0xFF)))) / 765.0;
+        var drawn = picture.Pixels().ToArray().SelectMany(_ => (int[])[0, 8, 16], (p, shift) => Math.Abs((int)((p >> shift) & 0xFF) - (int)((back >> shift) & 0xFF))).Sum() / 765.0;
         Assert.That(drawn, Is.EqualTo(ink).Within(8));
     }
 

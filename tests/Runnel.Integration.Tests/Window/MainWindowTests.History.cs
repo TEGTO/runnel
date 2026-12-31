@@ -1,5 +1,4 @@
 using Runnel.Diff;
-using Runnel.Git;
 using Runnel.History;
 using Runnel.Integration.Tests.Git;
 using Runnel.Remotes;

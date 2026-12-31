@@ -1,5 +1,4 @@
 using Runnel.App;
-using Runnel.Branches;
 using Runnel.Git;
 using Runnel.Native;
 using Runnel.Repositories;
@@ -118,7 +117,8 @@ internal sealed partial class MainWindow
             (var wanted, null) => $"Will create the branch {RichText.Name(wanted)} from the current commit.",
             (_, { IsRemote: true } found) => $"Will check out remote branch {RichText.Name(found.Name)}.",
             (_, var found) => $"Will check out existing branch {RichText.Name(found.Name)}.",
-        }) { IsRemark = true };
+        })
+        { IsRemark = true };
         Ask("Add worktree", [name, folder, branchName, about, place, new TextLines(Problem) { IsProblem = true }], "Create worktree", _ =>
         {
             var (path, wanted, existing) = (Target(), Wanted(), Existing());

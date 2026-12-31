@@ -25,7 +25,7 @@ internal sealed partial class MainWindow
     {
         Options = () => _settings.Diff,
         Redraw = Redraw,
-        RedrawDiff = RedrawDiff,
+        RedrawDiff = () => RedrawDiff(),
         RedrawLater = RedrawLater,
         ShowOptions = button => OpenPopup(() => new DiffOptionsPopup(_host, button, () => _settings.Diff, ChooseOptions)),
         ShowMenu = (at, items) => Choose(at, items),

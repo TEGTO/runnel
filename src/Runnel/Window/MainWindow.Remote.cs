@@ -202,7 +202,8 @@ internal sealed partial class MainWindow
             SyncAction.Pull => $"Combine the commits on {remote} with yours",
             SyncAction.ResetAndPull => $"Discard your local commits and pull from {remote}",
             _ => $"Overwrite any changes on {remote} with your local changes",
-        }, () => Run(o)) { Warning = o == SyncAction.ResetAndPull ? "This will permanently discard your local commits on this branch." : null }).ToList();
+        }, () => Run(o))
+        { Warning = o == SyncAction.ResetAndPull ? "This will permanently discard your local commits on this branch." : null }).ToList();
         OpenPopup(() => new SyncPopup(_host, choices, canvas => new Rectangle(canvas.Scaled(ToolbarPlaces.Sync), Toolbar.Bottom(canvas), canvas.Scaled(ToolbarPlaces.Width), 0)));
     }
 

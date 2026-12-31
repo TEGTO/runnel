@@ -19,6 +19,9 @@ internal sealed class Fonts(float scale) : IDisposable
 
     public TextPainter Bold { get; } = new(scale, TextPainter.SemiBold, 12);
 
+    // What stands out within other text: heavier than headings, as in a browser.
+    public TextPainter Strong { get; } = new(scale, TextPainter.Interface, 12, weight: TextPainter.Heavy);
+
     public TextPainter Italic { get; } = new(scale, TextPainter.Interface, 12, isItalic: true);
 
     public TextPainter Small { get; } = new(scale, TextPainter.Interface, 11);
@@ -67,7 +70,7 @@ internal sealed class Fonts(float scale) : IDisposable
 
     public void Dispose()
     {
-        foreach (var font in new[] { Text, Bold, Italic, Small, SmallBold, Count, Heading, Large, Huge, Code, Path }.Concat(_initials.Values))
+        foreach (var font in new[] { Text, Bold, Strong, Italic, Small, SmallBold, Count, Heading, Large, Huge, Code, Path }.Concat(_initials.Values))
         {
             font.Dispose();
         }

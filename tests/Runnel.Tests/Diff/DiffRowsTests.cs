@@ -21,11 +21,14 @@ public sealed class DiffRowsTests
     {
         var some = Expansion.None.With(1, Expander.Down).With(0, Expander.Up).With(0, Expander.Up).With(2, Expander.Down);
 
-        // Of 27 lines 7 are left, which one click shows.
-        Assert.That(Headers(some), Is.EqualTo("@@ -1,51 +1,52 @@|None @@ -59,24 +60,23 @@|All |Down"));
-        Assert.That(Headers(some.With(1, Expander.All)), Is.EqualTo("@@ -1,82 +1,82 @@|None |Down"));
-        // The header and the three deleted lines are not in the new version.
-        Assert.That(Rows(some.With(1, Expander.All).With(2, Expander.Down), false, 100), Has.Count.EqualTo(100 + 4));
+        using (Assert.EnterMultipleScope())
+        {
+            // Of 27 lines 7 are left, which one click shows.
+            Assert.That(Headers(some), Is.EqualTo("@@ -1,51 +1,52 @@|None @@ -59,24 +60,23 @@|All |Down"));
+            Assert.That(Headers(some.With(1, Expander.All)), Is.EqualTo("@@ -1,82 +1,82 @@|None |Down"));
+            // The header and the three deleted lines are not in the new version.
+            Assert.That(Rows(some.With(1, Expander.All).With(2, Expander.Down), false, 100), Has.Count.EqualTo(100 + 4));
+        }
     }
 
     [Test]
@@ -37,8 +40,11 @@ public sealed class DiffRowsTests
     {
         var rows = Rows(Expansion.All, isSplit: true, newLines: 100);
 
-        Assert.That(rows.Select(r => r.Right?.NewNumber).OfType<int>(), Is.EqualTo(Enumerable.Range(1, 100)));
-        Assert.That(rows.Select(r => r.Left?.OldNumber).OfType<int>(), Is.EqualTo(Enumerable.Range(1, 100)));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(rows.Select(r => r.Right?.NewNumber).OfType<int>(), Is.EqualTo(Enumerable.Range(1, 100)));
+            Assert.That(rows.Select(r => r.Left?.OldNumber).OfType<int>(), Is.EqualTo(Enumerable.Range(1, 100)));
+        }
     }
 
     [TestCase("@@ -0,0 +1,2 @@\n+a\n+b\n", 2, "[@@ -0,0 +1,2 @@|None] +1 +2")]
@@ -52,8 +58,11 @@ public sealed class DiffRowsTests
     {
         var rows = DiffRows.Build(DiffParser.Parse("@@ -1,3 +1,3 @@\n-a\n-b\n+c\n+d\n-e\n x\n"), false, Expansion.None, -1);
 
-        Assert.That(DiffRows.Build(DiffParser.Parse("@@ -1,2 +1,2 @@\n-a\n-b\n+c\n+d\n"), false, Expansion.None, -1).Select(r => r.Left?.Partner), Is.EqualTo(new int?[] { null, 3, 4, 1, 2 }));
-        Assert.That(rows.Select(r => r.Left?.Partner).Max(), Is.EqualTo(-1));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(DiffRows.Build(DiffParser.Parse("@@ -1,2 +1,2 @@\n-a\n-b\n+c\n+d\n"), false, Expansion.None, -1).Select(r => r.Left?.Partner), Is.EqualTo(new int?[] { null, 3, 4, 1, 2 }));
+            Assert.That(rows.Select(r => r.Left?.Partner).Max(), Is.EqualTo(-1));
+        }
     }
 
     [TestCase("var a = 1;", "var b = 1;", "4..5 4..5")]

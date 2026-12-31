@@ -1,4 +1,6 @@
+using Runnel.Native;
 using Runnel.Window;
+using System.Drawing;
 
 namespace Runnel.Tests.Window;
 
@@ -11,6 +13,15 @@ public sealed class NameFilterTests
     [TestCase("xb", "")]
     public void Marks_LettersThatMatch_AreFound(string filter, string expected) =>
         Assert.That(string.Join(' ', NameFilter.Marks("branch-fix", filter)), Is.EqualTo(expected));
+
+    [Test]
+    public void Measure_LettersThatMatch_AreHeavierThanHeadings()
+    {
+        using var fonts = new Fonts(1);
+        using var frame = new DibSurface(new Size(1, 1));
+
+        Assert.That(NameFilter.Measure(new Canvas(frame, 1, Palette.Light, fonts, null), "branch", [0..6]), Is.GreaterThan(fonts.Bold.Measure("branch")));
+    }
 
     [TestCase(0, 7, "4..7")]
     [TestCase(7, 10, "0..2")]

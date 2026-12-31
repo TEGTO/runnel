@@ -1,6 +1,5 @@
 using System.Drawing;
 using Windows.Win32;
-using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Imaging;
 using Windows.Win32.System.Com;
 

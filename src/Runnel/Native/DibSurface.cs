@@ -53,6 +53,17 @@ internal sealed unsafe class DibSurface : IDisposable
         }
     }
 
+    // Up or down within the area. What they leave is as before.
+    public void MoveRows(Rectangle area, int by)
+    {
+        var pixels = Pixels();
+        for (var i = 0; i < area.Height - Math.Abs(by); i++)
+        {
+            var to = by > 0 ? area.Bottom - 1 - i : area.Top + i;
+            pixels.Slice(((to - by) * Size.Width) + area.Left, area.Width).CopyTo(pixels[((to * Size.Width) + area.Left)..]);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)

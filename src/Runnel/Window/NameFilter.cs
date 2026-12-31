@@ -43,7 +43,8 @@ internal static class NameFilter
     public static void Draw(Canvas canvas, string name, string filter, Rectangle bounds, uint color, bool isBold = false)
     {
         var font = isBold ? canvas.Fonts.Bold : canvas.Fonts.Text;
-        var marks = isBold || font.Measure(name) + canvas.Scaled(filter.Length) > bounds.Width ? [] : Marks(name, filter);
+        var marks = isBold ? [] : Marks(name, filter);
+        marks = Measure(canvas, name, marks) > bounds.Width ? [] : marks;
         Draw(canvas, name, marks, bounds, color, font);
     }
 
@@ -54,7 +55,7 @@ internal static class NameFilter
         var (width, at) = (0, 0);
         foreach (var mark in marks)
         {
-            width += canvas.Fonts.Text.Measure(name[at..mark.Start.Value]) + canvas.Fonts.Bold.Measure(name[mark]);
+            width += canvas.Fonts.Text.Measure(name[at..mark.Start.Value]) + canvas.Fonts.Strong.Measure(name[mark]);
             at = mark.End.Value;
         }
 
@@ -71,7 +72,7 @@ internal static class NameFilter
         foreach (var mark in marks)
         {
             Write(at..mark.Start.Value, font);
-            Write(mark, canvas.Fonts.Bold);
+            Write(mark, canvas.Fonts.Strong);
             at = mark.End.Value;
         }
 

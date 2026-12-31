@@ -21,7 +21,6 @@ CreatePipe
 CreatePopupMenu
 CreateProcess
 CreateRectRgn
-CreateRoundRectRgn
 CreateSolidBrush
 CreateWindowEx
 CW_USEDEFAULT
@@ -159,7 +158,6 @@ SC_MAXIMIZE
 SC_MINIMIZE
 SC_RESTORE
 ScreenToClient
-SelectClipRgn
 SelectObject
 SendMessage
 SendMessageTimeout
@@ -171,7 +169,6 @@ SetCursor
 SetFocus
 SetForegroundWindow
 SetMenuInfo
-SetStretchBltMode
 SetTextAlign
 SetTextColor
 SetTimer
@@ -186,7 +183,6 @@ SHFileOperation
 ShowCaret
 ShowWindow
 STARTUPINFOEXW
-StretchBlt
 SystemParametersInfo
 TerminateJobObject
 TerminateProcess

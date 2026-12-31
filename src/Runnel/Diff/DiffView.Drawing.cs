@@ -20,32 +20,97 @@ internal sealed partial class DiffView
 
     private int _sidewaysAt;
 
-    public void Draw(Canvas canvas, Rectangle area)
+    // The last frame: where it is, how far it was scrolled, what the mouse was over, and what lies below the thumbs.
+    private (DibSurface? Frame, Rectangle Area, (int First, int Last) Lit, int? Expander, int? Cursor) _drawn;
+    private double _drawnY;
+    private uint[] _underThumbs = [];
+
+    // Only scrolled: the rows are there already, and writing them takes longer than a frame may.
+    public void Draw(Canvas canvas, Rectangle area, bool isScrolled = false)
     {
         Place(canvas, area);
+        var before = _drawn;
+        _drawn = default;
         if (_diff == null || (IsWaiting && IsLate))
         {
+            canvas.Fill(area, canvas.Palette.Background);
             return;
         }
 
         if (_diff.Note != null)
         {
+            canvas.Fill(area, canvas.Palette.Background);
             DrawNote(canvas, area);
             return;
         }
 
         var (first, last) = Rows.Visible;
         FindPieces(first, last);
-        canvas.Clip = _area;
-        DrawBacks(canvas, first, last);
-        canvas.Clip = null;
-        // The first row may be scrolled halfway out.
-        _ = PInvoke.SaveDC(canvas.Dc);
-        _ = PInvoke.IntersectClipRect(canvas.Dc, _area.Left, _area.Top, _area.Right, _area.Bottom);
-        DrawTexts(canvas, first, last);
-        _ = PInvoke.RestoreDC(canvas.Dc, -1);
+        _drawn = (canvas.Frame, area, LitLines(canvas), HoveredExpander(canvas), HasFocus ? Cursor() : null);
+        var by = _drawnY - Rows.Y;
+        if (isScrolled && before == _drawn && Math.Abs(by) < _area.Height && double.IsInteger(by) && double.IsInteger(Rows.Y))
+        {
+            CopyUnderThumbs(canvas, area, isBack: true);
+            canvas.Frame.MoveRows(_area, (int)by);
+            (first, last) = by < 0 ? (Math.Max(first, (int)(_drawnY + Rows.View) / Rows.RowHeight), last) : (first, Math.Min(last, (int)(_drawnY - 1) / Rows.RowHeight));
+        }
+        else
+        {
+            canvas.Fill(area, canvas.Palette.Background);
+        }
+
+        _drawnY = Rows.Y;
+        DrawRows(canvas, first, last);
+        CopyUnderThumbs(canvas, area, isBack: false);
         canvas.ScrollThumb(Rows, area);
         DrawSidewaysThumb(canvas, area);
+    }
+
+    private void DrawRows(Canvas canvas, int first, int last)
+    {
+        // The first row may be scrolled halfway out.
+        var rows = Rectangle.Intersect(_area, Rectangle.FromLTRB(_area.Left, _area.Top + Rows.Top(first), _area.Right, _area.Top + Rows.Top(last + 1)));
+        canvas.Fill(rows, canvas.Palette.Background);
+        canvas.Clip = rows;
+        DrawBacks(canvas, first, last);
+        canvas.Clip = null;
+        _ = PInvoke.SaveDC(canvas.Dc);
+        _ = PInvoke.IntersectClipRect(canvas.Dc, rows.Left, rows.Top, rows.Right, rows.Bottom);
+        DrawTexts(canvas, first, last);
+        _ = PInvoke.RestoreDC(canvas.Dc, -1);
+    }
+
+    private bool IsIn(Piece piece, int first, int last) => piece.Y >= _area.Y + Rows.Top(first) && piece.Y <= _area.Y + Rows.Top(last);
+
+    // They stay where they are while the rows move.
+    private void CopyUnderThumbs(Canvas canvas, Rectangle area, bool isBack)
+    {
+        _ = PInvoke.GdiFlush();
+        var width = canvas.Scaled(TrackWidth);
+        var (right, bottom) = (area with { X = area.Right - width, Width = width }, area with { Y = area.Bottom - width, Height = width });
+        var size = (right.Width * right.Height) + (bottom.Width * bottom.Height);
+        if (_underThumbs.Length != size)
+        {
+            _underThumbs = new uint[size];
+        }
+
+        var at = 0;
+        foreach (var part in new[] { right, bottom })
+        {
+            for (var y = part.Top; y < part.Bottom; y++, at += part.Width)
+            {
+                var row = canvas.Frame.Pixels().Slice((y * canvas.Frame.Size.Width) + part.Left, part.Width);
+                var kept = _underThumbs.AsSpan(at, part.Width);
+                if (isBack)
+                {
+                    kept.CopyTo(row);
+                }
+                else
+                {
+                    row.CopyTo(kept);
+                }
+            }
+        }
     }
 
     // They are outside of the area that is drawn when only the diff has changed.
@@ -150,7 +215,7 @@ internal sealed partial class DiffView
     {
         // Before the first line of text, so the text isn't written out once per row.
         var lit = LitLines(canvas);
-        var expander = canvas.Mouse is { } over && ExpanderAt(over) != null ? Rows.RowAt(over.Y - _area.Y) : null;
+        var expander = HoveredExpander(canvas);
         for (var i = first; i <= last; i++)
         {
             var row = RowOf(i);
@@ -173,13 +238,15 @@ internal sealed partial class DiffView
             }
         }
 
-        foreach (var piece in _pieces)
+        foreach (var piece in _pieces.Where(p => IsIn(p, first, last)))
         {
             DrawMarks(canvas, piece);
         }
 
         DrawCursor(canvas);
     }
+
+    private int? HoveredExpander(Canvas canvas) => canvas.Mouse is { } over && ExpanderAt(over) != null ? Rows.RowAt(over.Y - _area.Y) : null;
 
     // Those that a click would change.
     private (int First, int Last) LitLines(Canvas canvas)
@@ -369,13 +436,13 @@ internal sealed partial class DiffView
 
         var lit = LitLines(canvas);
         var before = _font!.Select(canvas.Dc);
-        foreach (var piece in _pieces)
+        foreach (var piece in _pieces.Where(p => IsIn(p, first, last)))
         {
             DrawPiece(canvas, piece, lit);
         }
 
         TextPainter.Unselect(canvas.Dc, before);
-        foreach (var piece in _pieces)
+        foreach (var piece in _pieces.Where(p => IsIn(p, first, last)))
         {
             var line = LineIn(_rows[piece.Row], piece.IsRight)!.Value;
             if (line.HasNoBreak && TextOf(line) is var text && piece.End == text.Length)
@@ -540,7 +607,8 @@ internal sealed partial class DiffView
             return Follow;
 
             void Follow(Point to) => ScrollSideways(now.PositionFor(to.X - track.X - grip) - _sideways.Y);
-        }) { Scrolled = _sideways });
+        })
+        { Scrolled = _sideways });
     }
 
     public void ScrollSideways(double by)

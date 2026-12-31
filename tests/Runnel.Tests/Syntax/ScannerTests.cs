@@ -41,8 +41,11 @@ public sealed class ScannerTests
     {
         var colors = Scanner.Read("a\r\n/* b\r\n\r\nc */ d", Languages.Of("a.cs"));
 
-        Assert.That(Enumerable.Range(1, colors.Count).Select(l => colors.Tokens(l).Length), Is.EqualTo([1, 1, 0, 2]));
-        Assert.That(colors.Line(2).ToString(), Is.EqualTo("/* b"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Enumerable.Range(1, colors.Count).Select(l => colors.Tokens(l).Length), Is.EqualTo([1, 1, 0, 2]));
+            Assert.That(colors.Line(2).ToString(), Is.EqualTo("/* b"));
+        }
     }
 
     // What is cut in half, wrongly closed or no code at all must not matter.

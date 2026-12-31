@@ -42,7 +42,7 @@ internal sealed class BranchReader(GitRunner git, string root)
         var named = entries.Find(e => e[0] == prefix + HeadOfRemote)?[6];
         string?[] candidates = [named?.StartsWith(prefix, StringComparison.Ordinal) == true ? named[prefix.Length..] : null, .. UsualDefaults];
         var fallback = candidates.OfType<string>().Select(n => local.Find(b => b.Name == n) ?? ofRemote.Find(b => b.RemoteName == n)).FirstOrDefault(b => b != null);
-        return new BranchList(local, ofRemote, remote, fallback, []) 
+        return new BranchList(local, ofRemote, remote, fallback, [])
         {
             RemoteUrl = remote == null ? null : remotes[remote],
             Tags = entries.Where(e => e[0].StartsWith(TagPrefix, StringComparison.Ordinal)).Select(e => e[0][TagPrefix.Length..]).ToHashSet(StringComparer.Ordinal),

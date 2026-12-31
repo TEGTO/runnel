@@ -1,7 +1,6 @@
 using Runnel.Git;
 using Runnel.Window;
 using System.Drawing;
-using System.Globalization;
 using Windows.Win32;
 using Windows.Win32.Graphics.Gdi;
 

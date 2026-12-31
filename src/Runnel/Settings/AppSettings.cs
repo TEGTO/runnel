@@ -97,7 +97,7 @@ internal sealed record AppSettings
     // In the list of repositories. 0 for none.
     public int RecentRepositories { get; init; } = 3;
 
-    public BranchNames BranchNames { get; init; } = BranchNames.Always;
+    public BranchNames BranchNames { get; init; } = BranchNames.Never;
 
     // Instead of a dot.
     public bool CountsChanges { get; init; }

@@ -2,7 +2,6 @@ using Runnel.App;
 using Runnel.Branches;
 using Runnel.Changes;
 using Runnel.Git;
-using Runnel.History;
 using Runnel.Native;
 using Runnel.People;
 using Runnel.Remotes;
@@ -70,8 +69,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
     // What has changed since the last frame. Neither when Windows itself asks for a new one, which then has to be complete.
     private bool _isStale;
     private bool _isDiffMoved;
+    private bool _isDiffScrolled;
     private bool _isToolbarMoved;
     private bool _isListMoved;
+    // The files or the commits.
+    private bool _isRowsMoved;
     private IReadOnlyList<HotArea> _areasBehind = [];
     // Of the buttons that Tab goes through, those before the toolbar.
     private int _stopsBefore;
@@ -294,10 +296,23 @@ internal sealed unsafe partial class MainWindow : IDisposable
     }
 
     // The file list costs twice as much as the diff, and would make scrolling the diff miss frames.
-    private void RedrawDiff()
+    private void RedrawDiff(bool isScrolled = false)
     {
+        // Only as long as nothing else has changed since the last frame.
+        _isDiffScrolled = isScrolled && (_isDiffScrolled || !_isDiffMoved);
         _isDiffMoved = true;
         var area = DiffArea;
+        var box = new RECT(area.Left, area.Top, area.Right, area.Bottom);
+        _ = PInvoke.InvalidateRect(Handle, &box, false);
+    }
+
+    private Rectangle RowsArea => _isHistory ? _history.ListArea : _changes.ListArea;
+
+    // Drawing the rest too would miss frames in a large window.
+    private void RedrawRows()
+    {
+        _isRowsMoved = true;
+        var area = RowsArea;
         var box = new RECT(area.Left, area.Top, area.Right, area.Bottom);
         _ = PInvoke.InvalidateRect(Handle, &box, false);
     }
@@ -324,7 +339,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
         var dc = PInvoke.BeginPaint(Handle, out var paint);
         if (size.Width > 0 && size.Height > 0)
         {
-            if (_frame?.Size != size)
+            var isNew = _frame?.Size != size;
+            if (isNew)
             {
                 _frame?.Dispose();
                 _frame = new DibSurface(size);
@@ -332,17 +348,25 @@ internal sealed unsafe partial class MainWindow : IDisposable
             }
 
             var isPart = !_isStale && _popup == null && _problem == null && _tip == null && !_history.IsDragging;
-            var (isDiffOnly, isToolbarOnly) = (isPart && _isDiffMoved, isPart && _isToolbarMoved);
+            var (isDiffOnly, isToolbarOnly, isRowsOnly) = (isPart && _isDiffMoved, isPart && _isToolbarMoved, isPart && _isRowsMoved);
             var isListOnly = !_isStale && _isListMoved && !_isToolbarMoved && !_isDiffMoved && _popup != null && _tip == null;
-            var isChanged = _isStale || _isDiffMoved || _isToolbarMoved || _isListMoved;
-            // Before drawing, which may ask for another frame.
-            (_isDiffMoved, _isToolbarMoved, _isListMoved, _isStale) = (false, false, false, false);
-            if (_motion == null || isChanged)
+            // While a dialog moves, everything else waits for the end of it: drawing the window takes longer than a frame may.
+            if (_motion == null || _movedSince == null || isNew)
             {
-                Compose(_frame, isDiffOnly, isToolbarOnly, isListOnly);
+                // Before drawing, which may ask for another frame.
+                (_isDiffMoved, _isToolbarMoved, _isListMoved, _isRowsMoved, _isStale) = (false, false, false, false, false);
+                if (isRowsOnly)
+                {
+                    ComposeRows(_frame!);
+                }
+
+                if (!isRowsOnly || isDiffOnly || isToolbarOnly)
+                {
+                    Compose(_frame!, isDiffOnly, isToolbarOnly, isListOnly);
+                }
             }
 
-            _ = PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, DrawMotion(_frame).Dc, 0, 0, ROP_CODE.SRCCOPY);
+            _ = PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, DrawMotion(_frame!).Dc, 0, 0, ROP_CODE.SRCCOPY);
         }
 
         _ = PInvoke.EndPaint(Handle, paint);
@@ -357,6 +381,26 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
     }
 
+    private void ComposeRows(DibSurface frame)
+    {
+        var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse) { Pictures = _pictures, Held = _held };
+        if (_isHistory)
+        {
+            _history.DrawList(canvas);
+        }
+        else
+        {
+            _changes.DrawList(canvas);
+        }
+
+        // At their place among the others: what comes later lies on top.
+        var list = RowsArea;
+        var first = _areas.TakeWhile(a => !list.Contains(a.Bounds)).Count();
+        _areas = [.. _areas.Take(first), .. canvas.Areas, .. _areas.Skip(first).Where(a => !list.Contains(a.Bounds))];
+        _hot = HotAt(_mouse);
+        _ = PInvoke.GdiFlush();
+    }
+
     private void Compose(DibSurface frame, bool isDiffOnly, bool isToolbarOnly, bool isListOnly)
     {
         var focused = isToolbarOnly ? _focusedStop - _stopsBefore : _focusedStop;
@@ -368,11 +412,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
         if (isDiffOnly && _isHistory)
         {
-            _history.DrawDiff(canvas);
+            _history.DrawDiff(canvas, _isDiffScrolled);
         }
         else if (isDiffOnly)
         {
-            _changes.DrawDiff(canvas);
+            _changes.DrawDiff(canvas, _isDiffScrolled);
         }
         else if (!isToolbarOnly)
         {

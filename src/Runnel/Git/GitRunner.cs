@@ -1,6 +1,6 @@
 using Runnel.Native;
-using System.Diagnostics.CodeAnalysis;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Runnel.Git;

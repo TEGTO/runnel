@@ -1,5 +1,4 @@
 using Runnel.Branches;
-using Runnel.Conflicts;
 using Runnel.Git;
 using Runnel.History;
 using Runnel.Integration.Tests.Git;

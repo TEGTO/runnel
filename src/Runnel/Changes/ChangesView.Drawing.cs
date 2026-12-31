@@ -27,16 +27,21 @@ internal sealed partial class ChangesView
     private int _notices;
 
     // For a frame in which nothing else has changed.
-    public void DrawDiff(Canvas canvas)
+    public void DrawDiff(Canvas canvas, bool isScrolled)
     {
         if (OpenedStash != null)
         {
-            _stashed.DrawDiff(canvas);
+            _stashed.DrawDiff(canvas, isScrolled);
             return;
         }
 
-        canvas.Frame.Fill(DiffArea, canvas.Palette.Background);
-        Diff.Draw(canvas, DiffArea);
+        Diff.Draw(canvas, DiffArea, isScrolled);
+    }
+
+    public void DrawList(Canvas canvas)
+    {
+        canvas.Fill(_list, canvas.Palette.Background);
+        DrawRows(canvas);
     }
 
     // Covered when something lies over it.

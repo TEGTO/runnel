@@ -1,4 +1,3 @@
-using Runnel.Git;
 using Runnel.People;
 using Runnel.Repositories;
 using Runnel.Settings;

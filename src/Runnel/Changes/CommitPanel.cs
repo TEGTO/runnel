@@ -1,9 +1,7 @@
-using Runnel.Diff;
 using Runnel.Git;
 using Runnel.People;
 using Runnel.Window;
 using System.Drawing;
-using System.Globalization;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 
@@ -412,7 +410,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
                 return "A commit summary is required to commit";
             }
 
-            var needed = canvas.Fonts.Text.Measure(text) + (branch == null ? 0 : canvas.Fonts.Bold.Measure(branch)) + canvas.Scaled(12);
+            var needed = canvas.Fonts.Text.Measure(text) + (branch == null ? 0 : canvas.Fonts.Strong.Measure(branch)) + canvas.Scaled(12);
             return needed > bounds.Width ? text + branch : null;
         }
     }

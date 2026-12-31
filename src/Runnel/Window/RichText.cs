@@ -94,7 +94,7 @@ internal static class RichText
         (Kind.Name, true) => canvas.Fonts.Code,
         (Kind.Name, false) => canvas.Fonts.Path,
         (Kind.Bold, true) => canvas.Fonts.SmallBold,
-        (Kind.Bold, false) => canvas.Fonts.Bold,
+        (Kind.Bold, false) => canvas.Fonts.Strong,
         (_, true) => canvas.Fonts.Small,
         _ => canvas.Fonts.Text,
     };

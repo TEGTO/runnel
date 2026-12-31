@@ -262,12 +262,12 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
         var gap = isIconFirst ? 5 : 3;
         var iconWidth = icon == null ? 0 : Scaled(Icons.Side + gap);
         var textWidth = Fonts.Text.Measure(text);
-        var left = Math.Max(bounds.X + Scaled(ButtonRadius), bounds.X + ((bounds.Width - textWidth - (boldEnd == null ? 0 : Fonts.Bold.Measure(boldEnd)) - iconWidth) / 2));
+        var left = Math.Max(bounds.X + Scaled(ButtonRadius), bounds.X + ((bounds.Width - textWidth - (boldEnd == null ? 0 : Fonts.Strong.Measure(boldEnd)) - iconWidth) / 2));
         var textLeft = isIconFirst ? left + iconWidth : left;
         Fonts.Text.Draw(Dc, text, Rectangle.FromLTRB(textLeft, bounds.Top, bounds.Right, bounds.Bottom), colors.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         if (boldEnd != null)
         {
-            Fonts.Bold.Draw(Dc, boldEnd, Rectangle.FromLTRB(textLeft + textWidth, bounds.Top, bounds.Right - Scaled(ButtonRadius), bounds.Bottom), colors.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+            Fonts.Strong.Draw(Dc, boldEnd, Rectangle.FromLTRB(textLeft + textWidth, bounds.Top, bounds.Right - Scaled(ButtonRadius), bounds.Bottom), colors.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         }
 
         if (icon != null)
@@ -358,7 +358,8 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
                 rows.ScrollTo(now.PositionFor(to.Y - track.Y - grip));
                 redraw();
             }
-        }) { Scrolled = rows });
+        })
+        { Scrolled = rows });
     }
 
     private Rectangle Track(Rectangle area) => Rectangle.FromLTRB(area.Right - Scaled(TrackWidth), area.Top, area.Right, area.Bottom);

@@ -1,5 +1,4 @@
 using Runnel.App;
-using Runnel.Git;
 using Runnel.Integration.Tests.Git;
 using Runnel.Remotes;
 using Runnel.Repositories;

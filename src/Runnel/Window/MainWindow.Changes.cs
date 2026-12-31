@@ -526,7 +526,7 @@ internal sealed partial class MainWindow
         for (var slash = only.Path.TrimEnd('/').LastIndexOf('/'); slash > 0; slash = only.Path.LastIndexOf('/', slash - 1))
         {
             var parent = only.Path[..slash];
-            parents.Add(new MenuItem($"/{parent.Replace("&", "&&", StringComparison.Ordinal)}", string.Empty, () => Ignore(IgnoreFile.PatternForFolder(parent))));
+            parents.Add(new MenuItem($"/{parent}", string.Empty, () => Ignore(IgnoreFile.PatternForFolder(parent))));
         }
 
         var extension = Path.GetExtension(only.Path);

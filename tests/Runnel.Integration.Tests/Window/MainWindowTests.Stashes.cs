@@ -1,4 +1,3 @@
-using Runnel.Integration.Tests.Git;
 using Runnel.Window;
 
 namespace Runnel.Integration.Tests.Window;
