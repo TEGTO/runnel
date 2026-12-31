@@ -658,20 +658,7 @@ public sealed partial class MainWindowTests
 
     private static void SendToField(InlineEdit field, nint key, int held = 0) => Hold(held, () => _ = SendMessageW(HandleOf(field), WmKeyDown, key, 0));
 
-    private static void Hold(int key, Action action)
-    {
-        var state = new byte[256];
-        state[key] = (byte)(key == 0 ? 0 : 0x80);
-        _ = SetKeyboardState(state);
-        try
-        {
-            action();
-        }
-        finally
-        {
-            _ = SetKeyboardState(new byte[256]);
-        }
-    }
+    private static void Hold(int key, Action action) => HoldAll(key == 0 ? [] : [key], action);
 
     private void Drag(float x, float from, float to)
     {

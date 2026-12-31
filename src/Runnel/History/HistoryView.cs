@@ -291,9 +291,12 @@ internal sealed partial class HistoryView : IDisposable
         }
     }
 
-    // Whether only the diff moved.
     public Rectangle ListArea => _listArea;
 
+    // Those that can be drawn without the rest.
+    public IReadOnlyList<(Rectangle Area, Action<Canvas> Draw)> Lists => [(_listArea, DrawList), (_files.ListArea, _files.DrawList)];
+
+    // Whether only the diff moved.
     public bool Scroll(Point at, int pixels)
     {
         if (_messageArea.Contains(at))

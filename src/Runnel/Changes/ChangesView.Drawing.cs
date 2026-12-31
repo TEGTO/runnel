@@ -62,7 +62,7 @@ internal sealed partial class ChangesView
         // After the panel, so that Tab goes from the description to the commit button.
         DrawListHeader(canvas, header, isCovered);
         canvas.Fill(new Rectangle(side.Right, area.Top, line, area.Height), palette.Line);
-        _diffArea = default;
+        (_diffArea, FileHeader) = (default, default);
         if (_status == null)
         {
             return;
@@ -77,9 +77,9 @@ internal sealed partial class ChangesView
         {
             DrawNoChanges(canvas, right);
         }
-        else if (Selected is { } file)
+        else if (Selected != null)
         {
-            DrawFile(canvas, file, right);
+            DrawFile(canvas, right);
         }
         else if (_marked.Count > 0)
         {
@@ -87,15 +87,24 @@ internal sealed partial class ChangesView
         }
     }
 
-    private void DrawFile(Canvas canvas, ChangedFile file, Rectangle area)
+    private void DrawFile(Canvas canvas, Rectangle area)
     {
         var header = area with { Height = canvas.Scaled(HeaderHeight) };
-        DrawFileHeader(canvas, file, header, Diff);
+        FileHeader = header;
+        DrawHeaderOfFile(canvas);
         _notices = NoticesOf(Diff.Diff).Count;
         _diffArea = Rectangle.FromLTRB(area.Left, DrawNotices(canvas, header, Diff.Diff), area.Right, area.Bottom);
-        Diff.Explore = actions.Explore(file);
         Diff.Draw(canvas, DiffArea);
         Diff.AddAreas(canvas, DiffArea, ChooseLines, actions.ShowLinesMenu);
+    }
+
+    private void DrawHeaderOfFile(Canvas canvas)
+    {
+        if (Selected is { } file)
+        {
+            Diff.Explore = actions.Explore(file);
+            DrawFileHeader(canvas, file, FileHeader, Diff);
+        }
     }
 
     // What to know about a file before reading it.

@@ -121,7 +121,7 @@ internal sealed class RepositoryPopup : ListPopup
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
-        ClearStops();
+        Begin(canvas);
         var top = Toolbar.Bottom(canvas);
         var area = new Rectangle(0, top, canvas.Scaled(Width()), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(area.Right, top, window.Right, window.Bottom));

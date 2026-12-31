@@ -292,9 +292,16 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
         }
     }
 
-    // Whether only the diff moved.
     public Rectangle ListArea => _list;
 
+    // Those that can be drawn without the rest.
+    public IReadOnlyList<(Rectangle Area, Action<Canvas> Draw)> Lists =>
+        [(_list, DrawList), (_stashArea, canvas => DrawStashes(canvas, _stashArea)), (OpenedStash == null ? default : _stashed.ListArea, _stashed.DrawList), (FileHeader, DrawHeaderOfFile)];
+
+    // Empty unless exactly one file is selected.
+    public Rectangle FileHeader { get; private set; }
+
+    // Whether only the diff moved.
     public bool Scroll(Point at, int pixels)
     {
         if (Panel is { } panel && panel.DescriptionPlace.Contains(at))

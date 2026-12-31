@@ -66,14 +66,13 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private float _dpiScale;
     private Fonts _fonts;
     private DibSurface? _frame;
-    // What has changed since the last frame. Neither when Windows itself asks for a new one, which then has to be complete.
+    // What has changed since the last frame. Nothing when only Windows wants to see it again, which it also does without any area to draw.
     private bool _isStale;
     private bool _isDiffMoved;
     private bool _isDiffScrolled;
     private bool _isToolbarMoved;
     private bool _isListMoved;
-    // The files or the commits.
-    private bool _isRowsMoved;
+    private readonly HashSet<Rectangle> _movedLists = [];
     private IReadOnlyList<HotArea> _areasBehind = [];
     // Of the buttons that Tab goes through, those before the toolbar.
     private int _stopsBefore;
@@ -306,16 +305,42 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _ = PInvoke.InvalidateRect(Handle, &box, false);
     }
 
-    private Rectangle RowsArea => _isHistory ? _history.ListArea : _changes.ListArea;
-
-    // Drawing the rest too would miss frames in a large window.
-    private void RedrawRows()
+    // Only what has to be drawn with this place: all of a large window takes longer than a frame may.
+    private void RedrawAt(Rectangle place)
     {
-        _isRowsMoved = true;
-        var area = RowsArea;
-        var box = new RECT(area.Left, area.Top, area.Right, area.Bottom);
-        _ = PInvoke.InvalidateRect(Handle, &box, false);
+        if (_popup is { IsPart: false })
+        {
+            if (!_popup.IsAlone(place))
+            {
+                Redraw();
+                return;
+            }
+
+            _isListMoved = true;
+            _ = PInvoke.InvalidateRect(Handle, (RECT*)null, false);
+        }
+        else if (DiffArea.Contains(place))
+        {
+            RedrawDiff();
+        }
+        else if (place.Top >= TitleBar.Height(_dpiScale) && place.Bottom <= (int)(Toolbar.Bottom96 * _dpiScale))
+        {
+            RedrawToolbar();
+        }
+        // The button with the focus is not known to a list that is drawn alone.
+        else if (_focusedStop < 0 && Lists.FirstOrDefault(l => l.Area.Contains(place)).Area is { IsEmpty: false } area)
+        {
+            _ = _movedLists.Add(area);
+            var box = new RECT(area.Left, area.Top, area.Right, area.Bottom);
+            _ = PInvoke.InvalidateRect(Handle, &box, false);
+        }
+        else
+        {
+            Redraw();
+        }
     }
+
+    private IReadOnlyList<(Rectangle Area, Action<Canvas> Draw)> Lists => _isHistory ? _history.Lists : _changes.Lists;
 
     // What is in progress there turns.
     private void RedrawToolbar()
@@ -348,17 +373,20 @@ internal sealed unsafe partial class MainWindow : IDisposable
             }
 
             var isPart = !_isStale && _popup == null && _problem == null && _tip == null && !_history.IsDragging;
-            var (isDiffOnly, isToolbarOnly, isRowsOnly) = (isPart && _isDiffMoved, isPart && _isToolbarMoved, isPart && _isRowsMoved);
-            var isListOnly = !_isStale && _isListMoved && !_isToolbarMoved && !_isDiffMoved && _popup != null && _tip == null;
+            var (isDiffOnly, isToolbarOnly, isRowsOnly) = (isPart && _isDiffMoved, isPart && _isToolbarMoved, isPart && _movedLists.Count > 0);
+            var isListOnly = !_isStale && _isListMoved && !_isToolbarMoved && !_isDiffMoved && _popup != null && _motion == null && _tip == null && !_history.IsDragging;
             // While a dialog moves, everything else waits for the end of it: drawing the window takes longer than a frame may.
-            if (_motion == null || _movedSince == null || isNew)
+            var isChanged = _isStale || _isDiffMoved || _isToolbarMoved || _isListMoved || _movedLists.Count > 0;
+            if (isChanged && (_motion == null || _movedSince == null || isNew))
             {
                 // Before drawing, which may ask for another frame.
-                (_isDiffMoved, _isToolbarMoved, _isListMoved, _isRowsMoved, _isStale) = (false, false, false, false, false);
+                (_isDiffMoved, _isToolbarMoved, _isListMoved, _isStale) = (false, false, false, false);
                 if (isRowsOnly)
                 {
                     ComposeRows(_frame!);
                 }
+
+                _movedLists.Clear();
 
                 if (!isRowsOnly || isDiffOnly || isToolbarOnly)
                 {
@@ -383,20 +411,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void ComposeRows(DibSurface frame)
     {
-        var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse) { Pictures = _pictures, Held = _held };
-        if (_isHistory)
+        foreach (var (area, draw) in Lists.Where(l => _movedLists.Contains(l.Area)))
         {
-            _history.DrawList(canvas);
-        }
-        else
-        {
-            _changes.DrawList(canvas);
+            var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse) { Pictures = _pictures, Held = _held };
+            draw(canvas);
+            // At their place among the others: what comes later lies on top.
+            var first = _areas.TakeWhile(a => !area.Contains(a.Bounds)).Count();
+            _areas = [.. _areas.Take(first), .. canvas.Areas, .. _areas.Skip(first).Where(a => !area.Contains(a.Bounds))];
         }
 
-        // At their place among the others: what comes later lies on top.
-        var list = RowsArea;
-        var first = _areas.TakeWhile(a => !list.Contains(a.Bounds)).Count();
-        _areas = [.. _areas.Take(first), .. canvas.Areas, .. _areas.Skip(first).Where(a => !list.Contains(a.Bounds))];
         _hot = HotAt(_mouse);
         _ = PInvoke.GdiFlush();
     }
@@ -427,7 +450,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             }
 
             (_areas, _popupAreas) = (_areasBehind, []);
-            foreach (var list in _below.Where(p => p is not Dialog))
+            foreach (var list in _below.Where(p => !isListOnly && p is not Dialog))
             {
                 list.Draw(CanvasOn(frame), window);
             }

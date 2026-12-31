@@ -18,6 +18,9 @@ internal abstract class Popup : IDisposable
     // The toolbar and the menu above it can be used at once, without closing it first.
     public virtual bool IsInToolbar => false;
 
+    // Whether it is enough to draw the popup again when something at this place looks different.
+    public virtual bool IsAlone(Rectangle place) => false;
+
     // The one edit box the user is typing in, if any.
     public virtual InlineEdit? Edit => null;
 
@@ -32,6 +35,11 @@ internal abstract class Popup : IDisposable
 
     // Returns whether it took the key.
     public abstract bool Key(int key);
+
+    // Within what it was over already, which needs no new frame. One that is drawn later would take it for a move to there.
+    public virtual void MouseStays(Point? at)
+    {
+    }
 
     public virtual void Scroll(int pixels)
     {

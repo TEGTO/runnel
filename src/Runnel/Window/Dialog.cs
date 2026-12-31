@@ -202,6 +202,8 @@ internal sealed class Dialog : Popup
         DrawFooter(canvas, Rectangle.FromLTRB(box.Left + padding, box.Bottom - canvas.Scaled(FooterHeight), box.Right - padding, box.Bottom));
     }
 
+    public override bool IsAlone(Rectangle place) => Box.Contains(place);
+
     public override bool Key(int key)
     {
         switch (key)

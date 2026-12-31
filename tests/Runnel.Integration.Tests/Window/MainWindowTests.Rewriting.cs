@@ -428,11 +428,19 @@ public sealed partial class MainWindowTests
         OpenHistory(repository);
         _ = PixelAt(Client(1, 1));
         var bottom = Enumerable.Range(0, 2000).Last(y => History.IsOverList(Client(100, y)));
-        _ = SendMessageW(Handle, WmLeftDown, 1, Packed(100, FirstCommit + 25));
-        _ = SendMessageW(Handle, WmMouseMove, 1, Packed(100, bottom - 10));
         var before = History.Rows.Y;
 
-        PumpUntil(() => History.Rows.Y > before + 100);
+        PumpUntil(() =>
+        {
+            // Another program that comes to the front ends it.
+            if (!History.IsDragging)
+            {
+                _ = SendMessageW(Handle, WmLeftDown, 1, Packed(100, FirstCommit + 25));
+                _ = SendMessageW(Handle, WmMouseMove, 1, Packed(100, bottom - 10));
+            }
+
+            return History.Rows.Y > before + 100;
+        });
         Press(KeyEscape);
 
         Assert.That(History.IsDragging, Is.False);

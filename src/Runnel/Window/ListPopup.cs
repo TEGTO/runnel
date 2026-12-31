@@ -7,13 +7,21 @@ internal abstract class ListPopup(PopupHost host) : Popup
 {
     private readonly List<Action> _stops = [];
     private int _stop = -1;
+    private int _top;
+
+    // Whatever is higher belongs to the toolbar, which works while the list is open.
+    public override bool IsAlone(Rectangle place) => place.Top >= _top;
 
     protected bool IsInFilter => _stop < 0;
 
     protected void ReturnToFilter() => _stop = -1;
 
     // At the start of every frame.
-    protected void ClearStops() => _stops.Clear();
+    protected void Begin(Canvas canvas)
+    {
+        _stops.Clear();
+        _top = Toolbar.Bottom(canvas);
+    }
 
     // Before the button itself is drawn.
     protected void AddStop(Canvas canvas, Rectangle button, Action press)

@@ -28,6 +28,8 @@ internal sealed class SyncPopup(PopupHost host, IReadOnlyList<SyncChoice> choice
 
     public override bool IsInToolbar => true;
 
+    public override void MouseStays(Point? at) => _lastMouse = at;
+
     public override void Draw(Canvas canvas, Rectangle window)
     {
         var top = Toolbar.Bottom(canvas);

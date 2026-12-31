@@ -23,6 +23,7 @@ public sealed partial class FootprintTests
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
 
     private const uint WmKeyDown = 0x0100;
+    private const uint WmMouseMove = 0x0200;
     private const uint WmMouseWheel = 0x020A;
     private const nint VkUp = 0x26;
     private const nint VkDown = 0x28;
@@ -194,6 +195,14 @@ public sealed partial class FootprintTests
     [Test]
     public Task SelectFiles_WhileGitRuns_EveryFrameStaysWithinBudget() =>
         MeasureFramesAsync("select", (window, i) => SendMessageW(window, WmKeyDown, i / 50 % 2 == 0 ? VkDown : VkUp, 0));
+
+    [Test]
+    public Task MoveMouse_OverTheFiles_StaysWithinBudget() =>
+        MeasureFramesAsync("mouse", (window, i) =>
+        {
+            var scale = GetDpiForWindow(window) / 96f;
+            _ = SendMessageW(window, WmMouseMove, 0, ((int)((200 + (i % 8 * 29)) * scale) << 16) | (int)(100 * scale));
+        });
 
     [Test]
     public Task ScrollDiff_EveryFrame_StaysWithinBudget() =>

@@ -34,6 +34,7 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
     private readonly Clicks _clicks = new();
     private readonly Clicks _dividerClicks = new();
     private Rectangle _list;
+    private bool _hasFocus;
     private int _index = -1;
 
     // Called when a file was clicked.
@@ -98,16 +99,25 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
         return DiffArea.Contains(at) ? Diff.Rows : null;
     }
 
+    public Rectangle ListArea => _list;
+
     public void Hide() => (_list, DiffArea) = (default, default);
 
     // For a frame in which nothing else has changed.
     public void DrawDiff(Canvas canvas, bool isScrolled) => Diff.Draw(canvas, DiffArea, isScrolled);
+
+    public void DrawList(Canvas canvas)
+    {
+        canvas.Fill(_list, canvas.Palette.Background);
+        DrawRows(canvas, Changes!.Files, _hasFocus);
+    }
 
     // HasFocus is for the list.
     public void Draw(Canvas canvas, Rectangle area, bool hasFocus)
     {
         var (palette, line) = (canvas.Palette, canvas.Scaled(1));
         Hide();
+        _hasFocus = hasFocus;
         if (Changes is { Files.Count: 0 })
         {
             canvas.Fonts.Text.Draw(canvas.Dc, emptyText, area, palette.SecondaryText, DRAW_TEXT_FORMAT.DT_CENTER);

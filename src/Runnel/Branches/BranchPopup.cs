@@ -56,7 +56,7 @@ internal sealed class BranchPopup : ListPopup
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
-        ClearStops();
+        Begin(canvas);
         var top = Toolbar.Bottom(canvas);
         var area = new Rectangle(Math.Max(0, Math.Min(canvas.Scaled(_left), window.Right - canvas.Scaled(Width))), top, canvas.Scaled(Width), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(0, top, window.Right, window.Bottom));

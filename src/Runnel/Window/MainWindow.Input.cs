@@ -66,6 +66,7 @@ internal sealed unsafe partial class MainWindow
     private HWND _focusBefore;
     // The list whose thumb is moved.
     private RowList? _held;
+    private Rectangle _heldTrack;
     private readonly Clicks _dividerClicks = new();
     private ToolTip? _tip;
     // For the keyboard, where there is no list to move in.
@@ -304,7 +305,14 @@ internal sealed unsafe partial class MainWindow
         _mouse = at;
         if (_drag != null && at is { } to)
         {
+            var wasStale = _isStale;
             _drag(to);
+            if (_held != null)
+            {
+                _isStale = wasStale;
+                RedrawAt(_heldTrack);
+            }
+
             return;
         }
 
@@ -320,9 +328,17 @@ internal sealed unsafe partial class MainWindow
         else if (hot?.Bounds != _hot?.Bounds)
         {
             HideTip();
+            foreach (var place in new[] { _hot?.Bounds, hot?.Bounds }.OfType<Rectangle>())
+            {
+                RedrawAt(place);
+            }
+
             (_hot, _part) = (hot, part);
             StartTip(hot, at);
-            Redraw();
+        }
+        else
+        {
+            _popup?.MouseStays(at);
         }
     }
 
@@ -378,7 +394,7 @@ internal sealed unsafe partial class MainWindow
             if (press(at) is { } drag)
             {
                 _ = PInvoke.SetCapture(Handle);
-                (_drag, _drop, _held) = (drag, area.Drop, area.Scrolled);
+                (_drag, _drop, _held, _heldTrack) = (drag, area.Drop, area.Scrolled, area.Bounds);
                 if (area.IsText != null || area.Drop != null)
                 {
                     _ = PInvoke.SetTimer(Handle, DragTimer, DragDelay, null);
@@ -557,7 +573,7 @@ internal sealed unsafe partial class MainWindow
     {
         var wasStale = _isStale;
         change();
-        if (_popup is ListPopup { IsInToolbar: true })
+        if (_popup is ListPopup or Dialog)
         {
             (_isStale, _isListMoved) = (wasStale, true);
         }
@@ -573,13 +589,9 @@ internal sealed unsafe partial class MainWindow
         {
             RedrawDiff(isScrolled: true);
         }
-        else if (RowsArea.Contains(at))
-        {
-            RedrawRows();
-        }
         else
         {
-            Redraw();
+            RedrawAt(new Rectangle(at, new Size(1, 1)));
         }
     }
 
@@ -758,8 +770,15 @@ internal sealed unsafe partial class MainWindow
         if (field == null)
         {
             _focusedStop = -1;
+            var hadFile = _changes.Selected != null;
             var isUsed = _changes.Key(key);
-            if (isUsed)
+            if (isUsed && hadFile && _changes.Selected != null && key is Keyboard.Up or Keyboard.Down or Keyboard.PageUp or Keyboard.PageDown)
+            {
+                // The diff follows when Git has answered.
+                RedrawAt(_changes.ListArea);
+                RedrawAt(_changes.FileHeader);
+            }
+            else if (isUsed)
             {
                 Redraw();
             }

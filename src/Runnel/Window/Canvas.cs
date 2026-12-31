@@ -38,6 +38,7 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
 {
     public const int TickSide = 13;
     private const int ButtonRadius = 6;
+    private const int PanelRadius = 6;
     private const int TrackWidth = 10;
     private const int ThumbWidth = 4;
     private const int WideThumb = 8;
@@ -147,8 +148,17 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     // What lies over the window.
     public void Panel(Rectangle bounds)
     {
+        if (IsDimmed)
+        {
+            // Its shadow and corners let through what lies behind, so drawing them again would make them darker.
+            var (corner, line) = (Scaled(PanelRadius), Scaled(1));
+            Fill(Rectangle.Inflate(bounds, -corner, -line), Palette.Background);
+            Fill(Rectangle.Inflate(bounds, -line, -corner), Palette.Background);
+            return;
+        }
+
         Shadow(bounds, 2, 7, Palette.Shadow);
-        RoundBox(bounds, 6, Palette.Background, Palette.Line);
+        RoundBox(bounds, PanelRadius, Palette.Background, Palette.Line);
     }
 
     public void Shadow(Rectangle bounds, float below, float blur, (uint Color, float Share) look)

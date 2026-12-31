@@ -681,9 +681,11 @@ public sealed partial class MainWindowTests
 
     private static void HoldAll(int[] keys, Action action)
     {
-        var state = new byte[256];
+        var (state, real) = (new byte[256], Keyboard.IsDown);
         Array.ForEach(keys, k => state[k] = 0x80);
+        // For the text fields of Windows.
         _ = SetKeyboardState(state);
+        Keyboard.IsDown = keys.Contains;
         try
         {
             action();
@@ -691,6 +693,7 @@ public sealed partial class MainWindowTests
         finally
         {
             _ = SetKeyboardState(new byte[256]);
+            Keyboard.IsDown = real;
         }
     }
 }

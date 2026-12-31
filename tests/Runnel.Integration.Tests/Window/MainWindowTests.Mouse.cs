@@ -241,6 +241,95 @@ public sealed partial class MainWindowTests
                                   select new Point(Changes.DiffArea.Left + side, Changes.DiffArea.Top + y));
     }
 
+    [TestCase("changes")]
+    [TestCase("history")]
+    [TestCase("stash")]
+    [TestCase("repositories")]
+    [TestCase("branches")]
+    [TestCase("menu")]
+    [TestCase("dialog")]
+    public void Mouse_MovedOverEverything_LooksLikeDrawnAnew(string part)
+    {
+        using var repository = part == "history" ? WithCommits(60) : WithFiles(60);
+        if (part == "history")
+        {
+            OpenHistory(repository);
+        }
+        else
+        {
+            if (part == "stash")
+            {
+                repository.Commit();
+                Enumerable.Range(0, 40).ToList().ForEach(i => repository.Write($"file {i:00}.txt", "other"));
+                _ = repository.Git("stash", "push", "-q", "-m", "On main: !!GitHub_Desktop<main>");
+            }
+
+            Open(repository, untilDiff: part != "stash");
+        }
+
+        _ = PixelAt(Client(1, 1));
+        switch (part)
+        {
+            case "stash":
+                PumpUntil(() => Changes.OwnStashes.Count > 0);
+                _ = PixelAt(Client(1, 1));
+                Shortcut('H', KeyControl);
+                PumpUntil(() => Changes.ShownDiff.Diff != null);
+                break;
+            case "repositories":
+                Shortcut('T', KeyControl);
+                PumpUntil(() => ((RepositoryPopup)_window.Popup!).States.Count > 0);
+                break;
+            case "branches":
+                PumpUntil(() => _window.NextStep != null);
+                Shortcut('B', KeyControl);
+                break;
+            case "menu":
+                Press(KeyF10);
+                break;
+            case "dialog":
+                Shortcut((char)0xBC, KeyControl);
+                break;
+            default:
+                break;
+        }
+
+        _ = PixelAt(Client(1, 1));
+        _ = SendMessageW(Handle, WmActivate, 1, 0);
+        var wrong = new List<string>();
+        var from = Client(1, 1);
+        for (var i = 0; i < 90; i++)
+        {
+            var at = i < 60 ? Client(20 + (i % 10 * 104), 40 + (i / 10 * 115)) : Client(110 + (i % 3), 60 + ((i - 60) * 21));
+            // Another program may take the focus in between, but not every time.
+            if (Enumerable.Range(0, 3).All(_ => LooksDifferent(from, at)))
+            {
+                wrong.Add($"{at.X},{at.Y}");
+            }
+
+            from = at;
+        }
+
+        Assert.That(wrong, Is.Empty);
+
+        bool LooksDifferent(Point from, Point at)
+        {
+            Pump();
+            // Not pumped from here on: Windows would say that the mouse has left, because the real one is somewhere else.
+            _ = SendMessageW(Handle, WmMouseMove, 0, (from.Y << 16) | from.X);
+            _ = PixelAt(at);
+            _ = SendMessageW(Handle, WmMouseMove, 0, (at.Y << 16) | at.X);
+            _ = PixelAt(at);
+            var partly = Everything();
+            _ = SendMessageW(Handle, WmActivate, 0, 0);
+            _ = SendMessageW(Handle, WmActivate, 1, 0);
+            _ = PixelAt(at);
+            return !partly.SequenceEqual(Everything());
+        }
+
+        uint[] Everything() => Shown(from y in Enumerable.Range(0, (int)(660 * Scale)) from x in Enumerable.Range(0, (int)(980 * Scale)) select new Point(x, y));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Wheel_OverAList_DrawsItAndMovesWhatCanBeClicked(bool isHistory)

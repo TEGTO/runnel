@@ -18,11 +18,16 @@ internal sealed class MenuPopup(PopupHost host, IReadOnlyList<Menu> menus, int o
     private bool _isByKeyboard = isByKeyboard;
     // The mouse chooses only when it moves: otherwise the arrow keys could not leave what is under it.
     private Point? _lastMouse;
+    private Rectangle _pane;
 
     public int Open { get; private set; } = open;
 
     // Of the open menu.
     public int? Selected { get; private set; } = isByKeyboard ? 0 : null;
+
+    public override void MouseStays(Point? at) => _lastMouse = at;
+
+    public override bool IsAlone(Rectangle place) => _pane.Contains(place);
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
@@ -37,12 +42,17 @@ internal sealed class MenuPopup(PopupHost host, IReadOnlyList<Menu> menus, int o
         }
 
         canvas.Dim(Rectangle.FromLTRB(window.Left, titles[Open].Bottom, window.Right, window.Bottom));
-        MenuBar.Draw(canvas, Open, _isByKeyboard);
+        if (!canvas.IsDimmed)
+        {
+            MenuBar.Draw(canvas, Open, _isByKeyboard);
+        }
+
         var items = menus[Open].Items;
         var text = canvas.Fonts.Text;
         var width = items.Max(i => i == null ? 0 : text.Measure(i.Text.Replace("&", string.Empty, StringComparison.Ordinal)) + text.Measure(i.Keys) + canvas.Scaled(TextLeft + (3 * Padding)));
         var height = items.Sum(i => canvas.Scaled(i == null ? DividerHeight : RowHeight));
         var pane = new Rectangle(titles[Open].Left, titles[Open].Bottom, width, height + canvas.Scaled(BottomPadding));
+        _pane = pane;
         // A click beside the items keeps it open.
         _ = canvas.Area(new HotArea(pane));
         canvas.Fill(pane, canvas.Palette.Menu);

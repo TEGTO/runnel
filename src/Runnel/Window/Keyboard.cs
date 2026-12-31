@@ -31,7 +31,8 @@ internal static class Keyboard
 
     public static bool IsForMenu(int key) => key == Menu || (key == F10 && IsDown(Shift));
 
-    public static bool IsDown(int key) => PInvoke.GetKeyState(key) < 0;
+    // Tests replace it: Windows can put what is really held down over what they pretend.
+    public static Func<int, bool> IsDown { get; set; } = key => PInvoke.GetKeyState(key) < 0;
 
     // Whether "Ctrl+Shift+O" is what is held down now.
     public static bool IsPressed(string shortcut, int key) =>
