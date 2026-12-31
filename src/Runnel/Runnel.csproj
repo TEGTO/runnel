@@ -8,7 +8,7 @@
     <AssemblyTitle>Runnel</AssemblyTitle>
     <!-- Shown as the process description in Task Manager. -->
     <Description>Runnel</Description>
-    <Copyright>Copyright (c) 2026 Eugene. MIT License.</Copyright>
+    <Copyright>Copyright (c) 2026 TEGTO. MIT License.</Copyright>
     <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
