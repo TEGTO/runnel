@@ -92,6 +92,15 @@ internal static class Toolbar
         return null;
     };
 
+    // The buttons fill the bar, so the ring is inside.
+    private static void AddStop(Canvas canvas, Rectangle button, Func<Point, Action<Point>?>? press)
+    {
+        if (press != null && canvas.FocusStop(() => press(default)))
+        {
+            canvas.RoundBox(Rectangle.Inflate(button, -canvas.Scaled(2), -canvas.Scaled(2)), 4, Palette.TitleBarHover, Palette.White);
+        }
+    }
+
     // A button that opens a list below it.
     private static void DrawList(Canvas canvas, Rectangle bounds, PointF[][] icon, (string Description, string Title) lines, bool isOpen, HotArea area)
     {
@@ -102,6 +111,7 @@ internal static class Toolbar
             canvas.Fill(bounds, isOpen ? palette.Background : Palette.TitleBarHover);
         }
 
+        AddStop(canvas, bounds, area.Press);
         var (text, secondary) = isOpen ? (palette.Text, palette.SecondaryText) : (palette.ToolbarText, palette.ToolbarSecondaryText);
         DrawButton(canvas, bounds, icon, lines, (text, secondary));
         canvas.Icon(isOpen ? Icons.Up : Icons.Down, Rectangle.FromLTRB(bounds.Right - canvas.Scaled(27), bounds.Top, bounds.Right - canvas.Scaled(11), bounds.Bottom), text);
@@ -120,6 +130,7 @@ internal static class Toolbar
             canvas.Fill(main, Palette.TitleBarHover);
         }
 
+        AddStop(canvas, main, sync.Run == null ? null : Pressing(sync.Run));
         if (sync.Share is { } share)
         {
             canvas.Fill(main with { Width = (int)(main.Width * share) }, Palette.TitleBarHover);
@@ -147,6 +158,7 @@ internal static class Toolbar
             canvas.Fill(arrow, isOpen ? palette.Background : Palette.TitleBarHover);
         }
 
+        AddStop(canvas, arrow, Pressing(sync.Cancel ?? openList));
         var symbol = isOpen ? Icons.Up : Icons.Down;
         canvas.Icon(sync.Cancel != null ? Icons.Cross : symbol, arrow, isOpen ? palette.Text : palette.ToolbarText);
         canvas.Fill(new Rectangle(arrow.Right - line, bounds.Y, line, bounds.Height), palette.ToolbarLine);

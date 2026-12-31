@@ -9,7 +9,7 @@ namespace Runnel.Branches;
 internal sealed record BranchActions(Action<Branch> Open, Action<string> New, Action? Merge, Action<Branch, Point> ShowMenu);
 
 // The list below the second button of the toolbar.
-internal sealed class BranchPopup : Popup
+internal sealed class BranchPopup : ListPopup
 {
     private const int Width = 365;
     private const int Padding = 10;
@@ -24,7 +24,7 @@ internal sealed class BranchPopup : Popup
     private readonly int _left;
 
     // Left is where the button begins, at 96 dpi.
-    public BranchPopup(PopupHost host, BranchList branches, string? current, bool isByName, BranchActions actions, Func<int, bool> shortcut, int left)
+    public BranchPopup(PopupHost host, BranchList branches, string? current, bool isByName, BranchActions actions, Func<int, bool> shortcut, int left) : base(host)
     {
         (_host, _actions, _current, _left) = (host, actions, current, left);
         Picker = new BranchPicker(host, branches, current, isByName, new PickerActions(actions.Open, host.Redraw, actions.ShowMenu), key => Key(key) || shortcut(key));
@@ -35,10 +35,15 @@ internal sealed class BranchPopup : Popup
 
     public override InlineEdit Edit => Picker.Filter;
 
-    public override void TextChanged() => Picker.TextChanged();
+    public override void TextChanged()
+    {
+        ReturnToFilter();
+        Picker.TextChanged();
+    }
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
+        ClearStops();
         var top = Toolbar.Bottom(canvas);
         var area = new Rectangle(canvas.Scaled(_left), top, canvas.Scaled(Width), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(0, top, window.Right, window.Bottom));
@@ -47,8 +52,9 @@ internal sealed class BranchPopup : Popup
         canvas.Fill(area, canvas.Palette.Background);
         var padding = canvas.Scaled(Padding);
         var create = new Rectangle(area.Right - padding - canvas.Scaled(NewWidth), area.Top + padding, canvas.Scaled(NewWidth), canvas.Scaled(FieldHeight));
+        AddStop(canvas, create, () => _actions.New(Edit.Text));
         canvas.Button(create, "New branch", canvas.Palette.Secondary, () => _actions.New(Edit.Text), Icons.Plus, isIconFirst: true);
-        Picker.DrawFilter(canvas, Rectangle.FromLTRB(area.Left + padding, create.Top, create.Left - padding, create.Bottom), hasFocus: true);
+        Picker.DrawFilter(canvas, Rectangle.FromLTRB(area.Left + padding, create.Top, create.Left - padding, create.Bottom), IsInFilter);
         var rows = Rectangle.FromLTRB(area.Left, create.Bottom + padding, area.Right, area.Bottom - canvas.Scaled(FooterHeight));
         if (Picker.Rows.Count == 0)
         {
@@ -61,6 +67,11 @@ internal sealed class BranchPopup : Popup
 
         canvas.Fill(new Rectangle(area.X, rows.Bottom, area.Width, canvas.Scaled(1)), canvas.Palette.Line);
         var merge = new Rectangle(area.X + padding, rows.Bottom + canvas.Scaled(11), area.Width - (2 * padding), canvas.Scaled(FieldHeight));
+        if (_actions.Merge is { } ask)
+        {
+            AddStop(canvas, merge, ask);
+        }
+
         canvas.Button(merge, _current == null ? "Choose a branch to merge" : "Choose a branch to merge into ", canvas.Palette.Secondary, () => _actions.Merge?.Invoke(), Icons.Merge, isEnabled: _actions.Merge != null, isIconFirst: true, boldEnd: _current);
     }
 
@@ -69,6 +80,11 @@ internal sealed class BranchPopup : Popup
         if (key == Keyboard.Escape)
         {
             _host.Close();
+            return true;
+        }
+
+        if (StopKey(key))
+        {
             return true;
         }
 

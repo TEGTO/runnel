@@ -257,7 +257,7 @@ internal sealed partial class MainWindow
         switch (error)
         {
             case HookException when again != null:
-                Ask("A commit hook has failed", [new TextLines("A hook of this repository did not accept the commit. It said:"), new OutputField(error.Message.Length == 0 ? "(nothing)" : error.Message)], "Commit without hooks", _ =>
+                Ask("A commit hook has failed", [new TextLines("A hook of this repository did not accept the commit. It said:"), Output(error.Message.Length == 0 ? "(nothing)" : error.Message)], "Commit without hooks", _ =>
                 {
                     ClosePopup();
                     Commit(skipsHooks: true, takesHidden: true, takesConflicts: true);
@@ -285,10 +285,12 @@ internal sealed partial class MainWindow
                 Ask("The file has changed", [new TextLines($"{error.Message} Nothing was done. Look at the lines again.")], "OK", _ => ClosePopup()).HasCancel = false;
                 break;
             default:
-                Ask(problem, [new OutputField(error.Message)], "Close", _ => ClosePopup(), width: 640).HasCancel = false;
+                Ask(problem, [Output(error.Message)], "Close", _ => ClosePopup(), width: 640).HasCancel = false;
                 break;
         }
     }
+
+    private OutputField Output(string text) => new(text, said => Shell.CopyText(Handle, said), AskMenu);
 
     private void AskForIdentity(Action then)
     {
@@ -361,8 +363,10 @@ internal sealed partial class MainWindow
         dialog.AnswerWidth = 140;
     }
 
-    private static string Listed(IReadOnlyList<ChangedFile> files) =>
-        string.Join('\n', files.Take(MaxListed).Select(f => f.Path.Replace('/', '\\'))) + (files.Count > MaxListed ? $"\n… and {files.Count - MaxListed} more" : string.Empty);
+    private static string Listed(IReadOnlyList<ChangedFile> files) => Listed([.. files.Select(f => f.Path)]);
+
+    private static string Listed(IReadOnlyList<string> files) =>
+        string.Join('\n', files.Take(MaxListed).Select(f => f.Replace('/', '\\'))) + (files.Count > MaxListed ? $"\n… and {files.Count - MaxListed} more" : string.Empty);
 
     private void Restore(IReadOnlyList<ChangedFile> files, Action then)
     {

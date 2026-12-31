@@ -52,7 +52,7 @@ internal sealed partial class MainWindow
     private void ChooseForWorktree(Point at, Worktree worktree)
     {
         var isThere = !worktree.IsMissing;
-        ContextMenu.Ask(Handle, ScreenPoint(at),
+        AskMenu(at,
         [
             new("Copy worktree name", string.Empty, () => Shell.CopyText(Handle, worktree.Name)),
             new("Copy worktree path", string.Empty, () => Shell.CopyText(Handle, worktree.Path)),
@@ -63,7 +63,7 @@ internal sealed partial class MainWindow
             null,
             // The current one can only go when there is another one to go to.
             new("Delete worktree…", string.Empty, worktree.IsMain || (worktree.IsAt(_path) && !Worktrees.Any(w => w.IsMain)) || _writingIn != null ? null : () => AskToDelete(worktree)),
-        ], _palette.IsDark)?.Run?.Invoke();
+        ]);
     }
 
     public void OpenWorktree(Worktree worktree)

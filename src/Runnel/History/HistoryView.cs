@@ -249,11 +249,9 @@ internal sealed partial class HistoryView : IDisposable
 
         switch (key)
         {
-            case Keyboard.Up or Keyboard.Down when _isInFiles:
-                _files.Move(key == Keyboard.Down ? 1 : -1);
+            case var _ when _isInFiles && _files.Move(key):
                 return true;
-            case Keyboard.Up or Keyboard.Down when !_isInFiles && _commits.Count > 0:
-                var next = Math.Clamp(_cursor + (key == Keyboard.Down ? 1 : -1), 0, _commits.Count - 1);
+            case var _ when !_isInFiles && Rows.Step(key, _cursor, _commits.Count) is { } next:
                 Select(next, Keyboard.IsDown(Keyboard.Shift));
                 Rows.Reveal(next);
                 ReadMore();

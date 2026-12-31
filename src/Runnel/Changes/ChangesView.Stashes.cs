@@ -219,12 +219,11 @@ internal sealed partial class ChangesView
     {
         switch (key)
         {
-            case Keyboard.Up or Keyboard.Down:
-                _hasFocus = true;
-                _stashed.Move(key == Keyboard.Down ? 1 : -1);
-                return true;
             case Keyboard.Escape:
                 OpenStash(null);
+                return true;
+            case var _ when _stashed.Move(key):
+                _hasFocus = true;
                 return true;
             default:
                 return false;

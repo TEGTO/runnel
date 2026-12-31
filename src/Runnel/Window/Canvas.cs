@@ -47,6 +47,9 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     // What Tab goes through where there is neither a list nor a dialog, in this order.
     public IReadOnlyList<Action> Stops => _stops;
 
+    // Of the focused stop, if it has more to do than to be pressed.
+    public Func<int, bool>? StopKeys { get; private set; }
+
     // Which of the stops has the keyboard.
     public int FocusedStop { get; init; }
 
@@ -126,6 +129,13 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     {
         _stops.Add(press);
         return _stops.Count - 1 == FocusedStop;
+    }
+
+    public bool FocusStop(Func<int, bool> keys)
+    {
+        var hasFocus = FocusStop(() => { });
+        StopKeys = hasFocus ? keys : StopKeys;
+        return hasFocus;
     }
 
     public void Link(Rectangle bounds, string text, Action click)

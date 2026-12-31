@@ -1,3 +1,4 @@
+using Runnel.Git;
 using Runnel.Settings;
 using System.Text.Json;
 
@@ -57,6 +58,12 @@ internal sealed class RepositoryBook(IEnumerable<Repository> repositories, Actio
             }
 
             json.WriteEndArray();
+            if (repository.Halfway is { } halfway)
+            {
+                json.WritePropertyName(nameof(Repository.Halfway));
+                halfway.Write(json);
+            }
+
             json.WriteEndObject();
         }
 
@@ -77,17 +84,16 @@ internal sealed class RepositoryBook(IEnumerable<Repository> repositories, Actio
                    JsonFile.Flag(json, nameof(Repository.IsPinned)) ?? false, (long)(JsonFile.Number(json, nameof(Repository.OpenedAt)) ?? 0),
                    JsonFile.Text(json, nameof(Repository.Summary)) ?? string.Empty, JsonFile.Text(json, nameof(Repository.Description)) ?? string.Empty)
                {
-                   NewTags = TagsIn(json),
+                   NewTags = JsonFile.Texts(json, nameof(Repository.NewTags)),
                    CoAuthors = JsonFile.Text(json, nameof(Repository.CoAuthors)) ?? string.Empty,
                    Editor = JsonFile.Text(json, nameof(Repository.Editor)),
                    IsWorktree = JsonFile.Flag(json, nameof(Repository.IsWorktree)) ?? false,
+                   Halfway = HalfwayIn(json),
                },
         ];
     }
 
-    private static IReadOnlyList<string> TagsIn(JsonElement json) => json.TryGetProperty(nameof(Repository.NewTags), out var tags) && tags.ValueKind == JsonValueKind.Array
-        ? [.. tags.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!)]
-        : [];
+    private static Halfway? HalfwayIn(JsonElement json) => json.TryGetProperty(nameof(Repository.Halfway), out var halfway) ? Halfway.Read(halfway) : null;
 
     private static bool IsAt(Repository repository, string path) => string.Equals(repository.Path, path, StringComparison.OrdinalIgnoreCase);
 }

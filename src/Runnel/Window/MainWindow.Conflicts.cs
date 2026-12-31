@@ -94,7 +94,8 @@ internal sealed partial class MainWindow
             return;
         }
 
-        (_branches, _conflicts) = (read.Branches, read.Conflicts);
+        // Git empties its note when a fetch fails, but the last good one still was when it was.
+        (_branches, _conflicts) = (read.Branches with { FetchedAt = read.Branches.FetchedAt ?? _branches?.FetchedAt }, read.Conflicts);
         UsePictures();
         foreach (var path in _resolved.Keys.Where(k => _conflicts.All(c => c.Path != k)).ToList())
         {
@@ -122,6 +123,7 @@ internal sealed partial class MainWindow
             }
         }
 
+        SaveHalfway(_path!, _carried, _pending);
         Redraw();
     }
 
@@ -180,6 +182,7 @@ internal sealed partial class MainWindow
 
     private void ChooseFor(Conflict file, Point at, Operation operation) => Choose(at,
     [
+        new("Open with default program", string.Empty, () => OpenFile(Path.GetFullPath(Path.Combine(_path!, file.Path)))),
         new("Show in Explorer", string.Empty, () => Shell.ShowInExplorer(Path.GetFullPath(Path.Combine(_path!, file.Path)))),
         null,
         new(ConflictState.UseText(file.Ours, Named(operation).Ours), string.Empty, () => Resolve(file, Resolution.Ours)),
@@ -252,29 +255,57 @@ internal sealed partial class MainWindow
     private void AskToAbort(Operation operation)
     {
         var name = NameOf(operation);
-        var pending = _pending is { } known && known.Kind == operation.Kind ? known : null;
         var dialog = Ask($"Confirm abort {name}", [new TextLines($"Are you sure you want to abort this {name}?"), new TextLines("This will take you back to the original branch state and the conflicts you have already resolved will be discarded.")], $"Abort {name}", _ =>
         {
-            var carried = _carried;
             ClosePopup();
-            ChangeBranches($"Aborting {name}", $"The {name} was not aborted", async writer =>
-            {
-                await writer.AbortAsync(operation, carried);
-                if (pending != null)
-                {
-                    await writer.History.GoBackAsync(pending.Rewrite);
-                }
-
-                return Outcome.Done;
-            }, _ =>
-            {
-                (_carried, _pending) = (null, null);
-                _resolved.Clear();
-                // What was said when it stopped is not true any more.
-                Forget();
-            });
+            Abort(operation, losesEdits: false);
         }, isDangerous: true);
         (dialog.Cancel, dialog.IsCancelOnly) = (ShowConflicts, true);
+        dialog.AnswerWidth = 140;
+    }
+
+    private void Abort(Operation operation, bool losesEdits)
+    {
+        var (name, carried) = (NameOf(operation), _carried);
+        var pending = _pending is { } known && known.Kind == operation.Kind ? known : null;
+        IReadOnlyList<string> edited = [];
+        ChangeBranches($"Aborting {name}", $"The {name} was not aborted", async writer =>
+        {
+            edited = losesEdits ? [] : await writer.EditedSinceAsync(operation, carried);
+            if (edited.Count > 0)
+            {
+                return Outcome.Stopped;
+            }
+
+            await writer.AbortAsync(operation, carried);
+            if (pending != null)
+            {
+                await writer.History.AbortedAsync(pending.Rewrite);
+            }
+
+            return Outcome.Done;
+        }, outcome =>
+        {
+            if (outcome == Outcome.Stopped)
+            {
+                AskToLose(edited, name, () => Abort(operation, losesEdits: true));
+                return;
+            }
+
+            (_carried, _pending) = (null, null);
+            _resolved.Clear();
+            // What was said when it stopped is not true any more.
+            Forget();
+        });
+    }
+
+    private void AskToLose(IReadOnlyList<string> files, string name, Action go)
+    {
+        var dialog = Ask("Lose your latest changes?", [new TextLines($"These files have no conflicts, but were changed after the {name} had stopped. Aborting it throws these changes away, and they can't be recovered:"), new TextLines(Listed(files), isPath: true)], "Abort anyway", _ =>
+        {
+            ClosePopup();
+            go();
+        }, width: 450, isDangerous: true);
         dialog.AnswerWidth = 140;
     }
 }

@@ -43,6 +43,27 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void Fetch_FailsLater_KeepsTheTimeOfTheLastGoodOne()
+    {
+        using var repository = WithRemote();
+        _ = repository.Git("fetch", "-q");
+        File.SetLastWriteTime(Path.Combine(repository.Root, ".git", "FETCH_HEAD"), DateTime.Now.AddHours(-3));
+        Open(repository, untilDiff: false);
+        PumpUntil(() => _window.NextStep != null);
+        _ = repository.Git("remote", "set-url", "origin", $"{repository.Root}-gone");
+
+        FocusLastStop();
+        Press(KeyEnter);
+        PumpUntil(() => _window.Popup is Dialog && File.ReadAllText(Path.Combine(repository.Root, ".git", "FETCH_HEAD")).Length == 0);
+        Press(KeyEscape);
+        repository.Write("another.txt", "x");
+        _ = SendMessageW(Handle, WmActivateApp, 1, 0);
+        PumpUntil(() => Changes.Status!.Files.Count == 1);
+
+        Assert.That(_window.NextStep!.Description, Is.EqualTo("Last fetched 3 hours ago"));
+    }
+
+    [Test]
     public void PullAll_FromTheList_PullsWhatItCanAndTellsTheRest()
     {
         using var behind = WithRemote();

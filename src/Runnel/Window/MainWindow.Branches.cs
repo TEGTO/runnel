@@ -44,7 +44,7 @@ internal sealed partial class MainWindow
         OpenPopup(() => new BranchPopup(_host, branches, _changes.Status?.Branch, _settings.SortsBranchesByName, actions, Shortcut, ToolbarPlaces.Branch));
     }
 
-    private void ChooseForBranch(Point at, Branch branch) => ContextMenu.Ask(Handle, ScreenPoint(at),
+    private void ChooseForBranch(Point at, Branch branch) => AskMenu(at,
     [
         new("Rename…", string.Empty, branch.IsRemote ? null : ForBranches(() => AskToRename(branch))),
         new("Copy branch name", string.Empty, () => Shell.CopyText(Handle, branch.Name)),
@@ -55,7 +55,7 @@ internal sealed partial class MainWindow
         new("Rebase current branch onto it…", string.Empty, IsCurrent(branch) ? null : ForCurrentBranch(_ => AskForBranch(isRebase: true, branch.Name))),
         null,
         new("Delete…", string.Empty, DeleteAction(branch)),
-    ], _palette.IsDark)?.Run?.Invoke();
+    ]);
 
     private bool IsCurrent(Branch branch) => !branch.IsRemote && branch.Name == _changes.Status?.Branch;
 
@@ -460,13 +460,14 @@ internal sealed partial class MainWindow
         {
             if (!isHere && outcome == Outcome.Stopped && halfway != null)
             {
-                // For when it is opened again.
-                _halfway[path] = halfway();
+                var (carried, pending) = halfway();
+                SaveHalfway(path, carried, pending);
             }
 
             if (isHere)
             {
                 done(outcome);
+                SaveHalfway(path, _carried, _pending);
                 if (leftOut.Count > 0)
                 {
                     TellLeftOut(leftOut);

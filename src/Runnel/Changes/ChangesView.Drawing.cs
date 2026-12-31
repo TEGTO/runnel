@@ -52,9 +52,10 @@ internal sealed partial class ChangesView
         _list = Rectangle.FromLTRB(side.Left, header.Bottom, side.Right, panel.Top - HeightOfStashes(canvas));
         var right = Rectangle.FromLTRB(side.Right + line, area.Top, area.Right, area.Bottom);
         ViewTabs.Draw(canvas, tabs, _status?.Files.Count ?? 0, isHistory: false, actions.ChooseTab);
-        DrawListHeader(canvas, header, isCovered);
         DrawStashes(canvas, Rectangle.FromLTRB(side.Left, _list.Bottom, side.Right, panel.Top));
         Panel?.Draw(canvas, panel, isCovered);
+        // After the panel, so that Tab goes from the description to the commit button.
+        DrawListHeader(canvas, header, isCovered);
         canvas.Fill(new Rectangle(side.Right, area.Top, line, area.Height), palette.Line);
         _diffArea = default;
         if (_status == null)
@@ -166,6 +167,7 @@ internal sealed partial class ChangesView
     public static void DrawSwitch(Canvas canvas, Rectangle bounds, (PointF[][] Icon, string Tip) first, (PointF[][] Icon, string Tip) second, bool isSecond, Action<bool> choose)
     {
         var palette = canvas.Palette;
+        canvas.FocusStop(bounds, () => choose(!isSecond));
         canvas.RoundBox(bounds, 6, palette.Switch.Track, palette.Line);
         var half = bounds with { Width = bounds.Width / 2 };
         Draw(half, first, isIt: false);
@@ -340,6 +342,7 @@ internal sealed partial class ChangesView
         var (icon, color) = MarkOf(canvas.Palette, file.Kind);
         canvas.Icon(icon, new Rectangle(header.Right - canvas.Scaled(Padding) - side, header.Y, side, header.Height), color);
         var right = diff.DrawTools(canvas, header, header.Right - canvas.Scaled(Padding + Icons.Side + 5), file.Kind is ChangeKind.Modified or ChangeKind.Renamed) - canvas.Scaled(Padding);
+        diff.AddFocusStop(canvas);
         DrawPath(canvas, file, Rectangle.FromLTRB(header.Left + canvas.Scaled(Padding), header.Top, right, header.Bottom), (canvas.Palette.Text, canvas.Palette.SecondaryText));
     }
 

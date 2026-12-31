@@ -8,9 +8,6 @@ namespace Runnel.Window;
 // Reset, revert, cherry-pick, squash and reorder. Each of them can be undone right after it.
 internal sealed partial class MainWindow
 {
-    // Name is what it is called while it has stopped with conflicts. IsRewritten: commits were replaced, so a push has to be forced.
-    private sealed record Rewriting(string Name, OperationKind Kind, Rewrite Rewrite, string Success, string Undone, bool IsRewritten);
-
     // The one that has stopped, to finish it later. Null for one that was started elsewhere.
     private Rewriting? _pending;
 

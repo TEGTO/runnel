@@ -95,6 +95,7 @@ public sealed class RemoteClientTests
     [Test]
     public async Task Fetch_BranchDeletedOnTheRemote_IsGoneHereToo()
     {
+        await _client.PushAsync(new PushRequest("origin", "main", "main", IsNew: true));
         await _client.PushAsync(new PushRequest("origin", "main", "topic", IsNew: true));
         _ = _repository.Git("-C", _remote, "branch", "-D", "topic");
 

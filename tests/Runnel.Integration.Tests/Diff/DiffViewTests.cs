@@ -177,6 +177,58 @@ public sealed class DiffViewTests
     }
 
     [Test]
+    public void Keys_SpaceAndEnter_ChooseALineAndABlock()
+    {
+        Show(Pairs);
+        var all = Chosen();
+
+        Press(Keyboard.Space);
+        var withoutFirst = Chosen();
+        Press(Keyboard.Down, Keyboard.Space);
+        var withoutSecond = Chosen();
+        Press(Keyboard.Enter);
+
+        Assert.That((all - withoutFirst, withoutFirst - withoutSecond, Chosen()), Is.EqualTo((1, 1, all)));
+
+        int Chosen() => Enumerable.Range(0, 7).Count(_view.Choice!.Has);
+    }
+
+    [TestCase(Keyboard.Left, DiffLineKind.Deleted)]
+    [TestCase(Keyboard.Right, DiffLineKind.Added)]
+    public void Keys_BesideEachOther_ChooseTheVersion(int side, object left)
+    {
+        _options = new DiffOptions { IsSplit = true };
+        var diff = Show(Pairs);
+
+        Press(side, Keyboard.Space);
+
+        Assert.That(Enumerable.Range(0, 7).Where(i => diff.Lines[i].Kind is DiffLineKind.Added or DiffLineKind.Deleted && !_view.Choice!.Has(i)).Select(i => (object)diff.Lines[i].Kind), Is.EqualTo([left]));
+    }
+
+    [Test]
+    public void Keys_AtAHeader_ShowMoreLines()
+    {
+        Read(Show(Middle));
+        var count = _view.Rows.Count;
+
+        Press(Keyboard.Home, Keyboard.Enter);
+
+        Assert.That(_view.Rows.Count, Is.EqualTo(count + 20));
+    }
+
+    [Test]
+    public void Keys_WhileWhitespaceIsHidden_AskToShowIt()
+    {
+        _options = new DiffOptions { HidesWhitespace = true };
+        Show(Pairs);
+        _view.Choice = null;
+
+        Press(Keyboard.Space);
+
+        Assert.That(_asked, Is.EqualTo(1));
+    }
+
+    [Test]
     public void ToggleWholeFile_ThenAnotherFile_StaysOn()
     {
         Read(Show(Middle));
@@ -247,6 +299,20 @@ public sealed class DiffViewTests
         Drag(new Point(799 - 12 - (4 * Cell), 30), new Point(799, 30));
 
         Assert.That(_view.SelectedText, Does.EndWith("end").And.Length.LessThan(8));
+    }
+
+    [TestCase("", null)]
+    [TestCase("LINE 9", "1 of 11")]
+    [TestCase("nothing", "No results")]
+    public void Find_AnyText_SaysHowOftenItIsThere(string text, string? expected)
+    {
+        Read(Show(Middle));
+        _view.ToggleWholeFile();
+        Draw();
+
+        _view.Find(text);
+
+        Assert.That(_view.Found, Is.EqualTo(expected));
     }
 
     [Test]
@@ -335,9 +401,21 @@ public sealed class DiffViewTests
     private void Draw()
     {
         _frame.Pixels().Clear();
-        _canvas = new Canvas(_frame, 1, Palette.Light, _fonts);
+        _canvas = new Canvas(_frame, 1, Palette.Light, _fonts) { FocusedStop = 0 };
+        _view.AddFocusStop(_canvas);
         _view.Draw(_canvas, Area);
         _view.AddAreas(_canvas, Area, lines => _view.Choice = lines);
+    }
+
+    private void Press(params int[] keys)
+    {
+        foreach (var key in keys)
+        {
+            Draw();
+            _ = _canvas.StopKeys!(key);
+        }
+
+        Draw();
     }
 
     private void Click(Point at)

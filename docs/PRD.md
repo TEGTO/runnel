@@ -244,7 +244,7 @@ As in Desktop Plus.
 - NFR-2 Memory: lists keep only what is needed for the rows on screen. The drawing buffer is given back while the window is minimized.
 - NFR-3 Untrusted content: file names, messages and remote addresses come from others. Control characters are shown, not interpreted, and sizes are checked before allocating.
 - NFR-4 No admin rights to install or run.
-- NFR-5 Logs: `%LOCALAPPDATA%\runnel\logs`, newest 10 launches, Warning and above in release builds, plus FR-Y2. No passwords, and no addresses that contain them.
+- NFR-5 Logs: `%LOCALAPPDATA%\runnel-data\logs`, newest 10 launches, Warning and above in release builds, plus FR-Y2. No passwords, and no addresses that contain them.
 
 ## 8. Edge cases
 
@@ -488,6 +488,33 @@ The computer was slower than on the day of M7, so both builds were measured in t
 
 - The window may be drawn a few milliseconds later than in M7; the ranges overlap too much to be sure. The files are visible as early as before.
 - Waiting for the next fetch is a timer of Windows, so it costs nothing in between.
+
+### M9
+
+Measured while nothing else was running, so smaller numbers than in M8 don't mean that Runnel got faster.
+
+| Goal | M9 |
+|---|---|
+| G1 | 29 ms, worst 31 ms |
+| G2 | 89 ms; `git status` alone 59 ms |
+| G3 | 0.2 ms; first commits 36 ms after the click, `git log` alone 33 ms |
+| G4 | 12 ms for 95% of the switches |
+| G5 | 6 ms for 95% of frames while selecting files |
+| G6 | 6 ms for the history, 3 ms for the diff, 4 ms for code side by side |
+| G7 | 17 MB |
+| G8 | 0 ms in 10 s |
+| G9 | 4.4 MB |
+
+The final comparison, medians of 5 runs of `tools/compare-clients.ps1`, `git status` alone 34 ms:
+
+| Client | Ready | Range | Private memory | Idle CPU per second | Processes | On disk |
+|---|---|---|---|---|---|---|
+| Runnel | 0.10 s | 0.09 to 0.10 s | 14 MB | 0 ms | 1 | 4.5 MB |
+| SourceGit 2026.26 | 0.64 s | 0.56 to 0.76 s | 148 MB | 47 ms | 1 | 70 MB |
+| Desktop Plus 4.0.2 | 1.73 s | 1.67 to 1.82 s | 369 MB | 16 ms | 4 | 639 MB |
+
+- Runnel beats both on launch, memory and size. What they can do and Runnel can't is in the README.
+- The installer was tested with the released versions 0.2.0 and 0.3.0: install, start, update while Runnel is open, uninstall. Every update emptied the folder with the logs and the pictures of authors, so they moved to `runnel-data`.
 
 ## 13. Open questions
 

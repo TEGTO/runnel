@@ -35,7 +35,9 @@ DispatchMessage
 DragAcceptFiles
 DragFinish
 DragQueryFile
+DRAWITEMSTRUCT
 DrawText
+DWM_WINDOW_CORNER_PREFERENCE
 DwmSetWindowAttribute
 EC_LEFTMARGIN
 EC_RIGHTMARGIN
@@ -55,6 +57,7 @@ ES_AUTOVSCROLL
 ES_MULTILINE
 ES_PASSWORD
 ES_WANTRETURN
+ExcludeClipRect
 ExtTextOut
 FileOpenDialog
 FILEOPERATION_FLAGS
@@ -72,6 +75,7 @@ GetMessage
 GetModuleHandle
 GetMonitorInfo
 GetProcAddress
+GetSystemMetrics
 GetSystemMetricsForDpi
 GetTextExtentPoint32W
 GetTextMetrics
@@ -115,9 +119,12 @@ KillTimer
 LoadCursor
 LoadIcon
 LoadLibraryEx
+MEASUREITEMSTRUCT
+MENUINFO
 MINMAXINFO
 MonitorFromWindow
 NCCALCSIZE_PARAMS
+ODS_FLAGS
 OpenClipboard
 PostMessage
 PostQuitMessage
@@ -144,6 +151,7 @@ SetClipboardData
 SetCursor
 SetFocus
 SetForegroundWindow
+SetMenuInfo
 SetTextAlign
 SetTextColor
 SetTimer
@@ -168,6 +176,7 @@ UnregisterClass
 UpdateProcThreadAttribute
 WaitForSingleObject
 WINDOW_STYLE
+WindowFromDC
 WINHTTP_DISABLE_AUTHENTICATION
 WINHTTP_DISABLE_COOKIES
 WINHTTP_DISABLE_REDIRECTS
@@ -197,6 +206,7 @@ WM_CTLCOLOREDIT
 WM_CUT
 WM_DESTROY
 WM_DPICHANGED
+WM_DRAWITEM
 WM_DROPFILES
 WM_ENDSESSION
 WM_ERASEBKGND
@@ -206,6 +216,8 @@ WM_KILLFOCUS
 WM_LBUTTONDBLCLK
 WM_LBUTTONDOWN
 WM_LBUTTONUP
+WM_MEASUREITEM
+WM_MENUCHAR
 WM_MOUSEHWHEEL
 WM_MOUSELEAVE
 WM_MOUSEMOVE

@@ -9,7 +9,7 @@ namespace Runnel.Worktrees;
 internal sealed record WorktreeActions(Action<Worktree> Open, Action<string> New, Action<Worktree, Point> ShowMenu);
 
 // The list below the button of the worktree. Left is where that begins, at 96 dpi like the sizes.
-internal sealed class WorktreePopup : Popup
+internal sealed class WorktreePopup : ListPopup
 {
     private const int Width = 365;
     private const int Padding = 10;
@@ -23,9 +23,10 @@ internal sealed class WorktreePopup : Popup
     private readonly string _current;
     private readonly int _left;
     private readonly RowList _list = new();
+    private Rectangle _area;
     private int _index;
 
-    public WorktreePopup(PopupHost host, IReadOnlyList<Worktree> all, string current, WorktreeActions actions, Func<int, bool> shortcut, int left)
+    public WorktreePopup(PopupHost host, IReadOnlyList<Worktree> all, string current, WorktreeActions actions, Func<int, bool> shortcut, int left) : base(host)
     {
         (_host, _all, _current, _actions, _left) = (host, all, current, actions, left);
         Edit = new InlineEdit(host.Window, "Filter", key => Key(key) || shortcut(key));
@@ -41,6 +42,7 @@ internal sealed class WorktreePopup : Popup
 
     public override void TextChanged()
     {
+        ReturnToFilter();
         Rows = Build(Edit.Text);
         _index = Rows.ToList().FindIndex(r => r.Worktree != null);
         _list.ScrollTo(0);
@@ -49,6 +51,7 @@ internal sealed class WorktreePopup : Popup
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
+        ClearStops();
         var (top, padding) = (Toolbar.Bottom(canvas), canvas.Scaled(Padding));
         var area = new Rectangle(canvas.Scaled(_left), top, canvas.Scaled(Width), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(0, top, window.Right, window.Bottom));
@@ -56,14 +59,16 @@ internal sealed class WorktreePopup : Popup
         _ = canvas.Area(new HotArea(area));
         canvas.Fill(area, canvas.Palette.Background);
         var create = new Rectangle(area.Right - padding - canvas.Scaled(NewWidth), area.Top + padding, canvas.Scaled(NewWidth), canvas.Scaled(FieldHeight));
+        AddStop(canvas, create, () => _actions.New(Edit.Text));
         canvas.Button(create, "New worktree", canvas.Palette.Secondary, () => _actions.New(Edit.Text), Icons.Plus, isIconFirst: true);
         var field = Rectangle.FromLTRB(area.Left + padding, create.Top, create.Left - padding, create.Bottom);
-        canvas.Field(field, hasFocus: true);
+        canvas.Field(field, IsInFilter);
         var glass = field with { Width = canvas.Scaled(25) };
         canvas.Icon(Icons.Glass, glass, canvas.Palette.SecondaryText);
         Edit.Place(Rectangle.FromLTRB(glass.Right, field.Top, field.Right - canvas.Scaled(5), field.Bottom), canvas.Fonts.Text);
 
         var rows = Rectangle.FromLTRB(area.Left, create.Bottom + padding, area.Right, area.Bottom);
+        _area = rows;
         if (Rows.Count == 0)
         {
             canvas.Fonts.Bold.Draw(canvas.Dc, "Sorry, I can't find that worktree", rows with { Height = canvas.Scaled(2 * RowHeight) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
@@ -92,8 +97,16 @@ internal sealed class WorktreePopup : Popup
             case Keyboard.Escape:
                 _host.Close();
                 return true;
-            case Keyboard.Up or Keyboard.Down:
-                Move(key == Keyboard.Down ? 1 : -1);
+            case var _ when StopKey(key):
+                return true;
+            case not (Keyboard.Home or Keyboard.End) when _list.Step(key, _index, Rows.Count, i => Rows[i].Worktree != null) is { } next:
+                _index = next;
+                _list.Reveal(next - 1);
+                _list.Reveal(next);
+                _host.Redraw();
+                return true;
+            case var _ when Keyboard.IsForMenu(key) && _index >= 0 && _list.PlaceOf(_index, _area) is { } at:
+                _actions.ShowMenu(Rows[_index].Worktree!, at);
                 return true;
             case Keyboard.Enter when _index >= 0:
                 _actions.Open(Rows[_index].Worktree!);
@@ -158,21 +171,5 @@ internal sealed class WorktreePopup : Popup
         var whereLeft = right - Math.Min(canvas.Fonts.Small.Measure(where) + 1, row.Width / 2);
         canvas.Fonts.Small.Draw(canvas.Dc, where, Rectangle.FromLTRB(whereLeft, row.Top, right, row.Bottom), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         canvas.Fonts.Text.Draw(canvas.Dc, worktree.Name, Rectangle.FromLTRB(icon.Right + canvas.Scaled(5), row.Top, whereLeft - canvas.Scaled(Padding), row.Bottom), worktree.IsMissing ? palette.SecondaryText : palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
-    }
-
-    private void Move(int by)
-    {
-        for (var i = _index + by; i >= 0 && i < Rows.Count; i += by)
-        {
-            if (Rows[i].Worktree != null)
-            {
-                _index = i;
-                _list.Reveal(i - 1);
-                _list.Reveal(i);
-                break;
-            }
-        }
-
-        _host.Redraw();
     }
 }

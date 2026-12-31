@@ -58,6 +58,10 @@ internal static class JsonFile
     public static double? Number(JsonElement json, string name) =>
         json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && double.IsFinite(number) ? number : null;
 
+    // Without those that are not texts.
+    public static IReadOnlyList<string> Texts(JsonElement json, string name) =>
+        json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? [.. value.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!)] : [];
+
     public static T? Name<T>(JsonElement json, string name)
         where T : struct, Enum =>
         Enum.TryParse<T>(Text(json, name), ignoreCase: true, out var value) && Enum.IsDefined(value) ? value : null;

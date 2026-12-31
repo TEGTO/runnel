@@ -191,6 +191,9 @@ internal sealed class Dialog : Popup
             case Keyboard.Escape:
                 Dismiss();
                 return true;
+            case Keyboard.Tab when Focused?.MoveInside(Keyboard.IsDown(Keyboard.Shift)) == true:
+                _host.Redraw();
+                return true;
             case Keyboard.Tab:
                 var count = AnswerStop + (HasCancel ? 2 : 1);
                 SetFocus((_focus + (Keyboard.IsDown(Keyboard.Shift) ? count - 1 : 1)) % count);
@@ -200,6 +203,10 @@ internal sealed class Dialog : Popup
                 return true;
             case Keyboard.Enter or Keyboard.Space when IsCancelFocused:
                 (Cancel ?? _host.Close)();
+                return true;
+            case Keyboard.Enter when Focused?.TakesEnter == true:
+                _ = Focused.Key(key);
+                _host.Redraw();
                 return true;
             case Keyboard.Enter when _isDangerous && !IsAnswerFocused:
                 Dismiss();

@@ -1,3 +1,4 @@
+using Runnel.Native;
 using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -29,6 +30,8 @@ internal sealed unsafe partial class MainWindow
     private Action<Point>? _drag;
     private Action<Point>? _drop;
     private Popup? _popup;
+    // While Windows runs it.
+    private ContextMenu? _contextMenu;
     private int _menusEnd;
     private int _wheel;
     // The text field that had the keyboard before something was opened over the window.
@@ -39,6 +42,7 @@ internal sealed unsafe partial class MainWindow
     private ToolTip? _tip;
     // For the keyboard, where there is no list to move in.
     private IReadOnlyList<Action> _stops = [];
+    private Func<int, bool>? _stopKeys;
     // -1 until Tab is pressed for the first time.
     private int _focusedStop;
     // Once it was moved. Saved with the window's place.
@@ -347,7 +351,7 @@ internal sealed unsafe partial class MainWindow
             return false;
         }
 
-        if (IsShowingRepository && (key == Keyboard.Menu || (key == Keyboard.F10 && Keyboard.IsDown(Keyboard.Shift))))
+        if (IsShowingRepository && !IsOnStop && Keyboard.IsForMenu(key))
         {
             var place = _isHistory ? _history.SelectedPlace : _changes.SelectedPlace;
             HotAt(place)?.Menu?.Invoke(place!.Value);
@@ -387,6 +391,8 @@ internal sealed unsafe partial class MainWindow
         var now = _focusedStop >= 0 ? 1 + fields.Count + _focusedStop : 1 + fields.FindIndex(f => f.HasFocus);
         var next = (now + (isBack ? count - 1 : 1)) % count;
         _focusedStop = next - 1 - fields.Count;
+        // Those are of the stop before, and the next key may come before the next frame.
+        _stopKeys = null;
         if (next == 0)
         {
             FocusList();
@@ -404,6 +410,9 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
+    // The keys of the list are not for it then: Delete would discard what nobody is looking at.
+    private bool IsOnStop => _focusedStop >= 0 && _focusedStop < _stops.Count;
+
     private bool MoveBetweenStops(int key)
     {
         if (key == Keyboard.Tab)
@@ -412,12 +421,29 @@ internal sealed unsafe partial class MainWindow
             return true;
         }
 
+        if (_focusedStop >= 0 && _stopKeys is { } keys)
+        {
+            if (key == Keyboard.Escape)
+            {
+                FocusList();
+                return true;
+            }
+
+            return keys(key);
+        }
+
         if (_focusedStop >= 0 && _focusedStop < _stops.Count && key is Keyboard.Enter or Keyboard.Space)
         {
             var press = _stops[_focusedStop];
             // Not left on the button: "Commit" is gone while Git works, and "Undo" would be the next one in its place.
             FocusList();
             press();
+            return true;
+        }
+
+        if (IsOnStop && key == Keyboard.Escape)
+        {
+            FocusList();
             return true;
         }
 
@@ -433,6 +459,11 @@ internal sealed unsafe partial class MainWindow
         }
 
         var field = FocusedField;
+        if (field == null && IsOnStop)
+        {
+            return false;
+        }
+
         if (field == null)
         {
             _focusedStop = -1;

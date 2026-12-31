@@ -74,8 +74,10 @@ internal sealed partial class HistoryView
         if (IsGraph)
         {
             var row = Rectangle.FromLTRB(header.Left + canvas.Scaled(Padding), header.Top + canvas.Scaled(HeaderHeight - 2), header.Right - canvas.Scaled(Padding), header.Bottom - canvas.Scaled(4));
-            _ = canvas.Area(row, () => SetMode(IsGraph, !IsAllBranches));
-            canvas.Tick(row, "All branches", IsAllBranches ? TickState.On : TickState.Off);
+            _ = canvas.Area(row, Toggle);
+            canvas.Tick(row, "All branches", IsAllBranches ? TickState.On : TickState.Off, canvas.FocusStop(Toggle));
+
+            void Toggle() => SetMode(IsGraph, !IsAllBranches);
         }
     }
 
@@ -225,10 +227,18 @@ internal sealed partial class HistoryView
             right -= width + canvas.Scaled(5);
         }
 
-        foreach (var name in commit.Tags.Concat(IsGraph ? commit.Branches : []))
+        List<string> names = [.. commit.Tags, .. IsGraph ? commit.Branches : []];
+        var least = canvas.Scaled(20);
+        for (var i = 0; i < names.Count; i++)
         {
-            var room = Math.Min(canvas.Fonts.Text.Measure(name) + 1, right - limit - canvas.Scaled(2 * 5));
-            if (room < canvas.Scaled(20))
+            var name = names[i];
+            var needed = canvas.Fonts.Text.Measure(name) + 1;
+            var free = right - limit - canvas.Scaled(2 * 5);
+            // A long name leaves some for the next one, unless nothing readable would be left of it.
+            var next = i + 1 < names.Count ? Math.Min(canvas.Fonts.Text.Measure(names[i + 1]) + 1, least) + canvas.Scaled(3 * 5) : 0;
+            var room = Math.Min(needed, free - next >= Math.Min(needed, least) ? free - next : free);
+            // Nothing can be read of a name cut to less, but "v1" fits as it is.
+            if (room < Math.Min(needed, least))
             {
                 break;
             }
@@ -331,15 +341,18 @@ internal sealed partial class HistoryView
         {
             var side = canvas.Scaled(Icons.Side);
             var button = new Rectangle(title.Right - side, title.Y, side, title.Height);
+            canvas.FocusStop(button, Expand);
             var isOver = canvas.Area(new HotArea(button, _ =>
             {
-                _isExpanded = !_isExpanded;
+                Expand();
                 return null;
             }, Tip: _isExpanded ? "Show less" : "Show all of the message"));
             canvas.Icon(_isExpanded ? Icons.Up : Icons.Down, button, isOver ? canvas.Palette.Text : canvas.Palette.SecondaryText);
         }
 
         return _messageArea.Bottom;
+
+        void Expand() => _isExpanded = !_isExpanded;
     }
 
     private void DrawMeta(Canvas canvas, IReadOnlyList<Commit> selected, CommitChanges? changes, Rectangle row)
@@ -370,6 +383,7 @@ internal sealed partial class HistoryView
         canvas.Icon(Icons.Commit, row with { X = x, Width = side }, palette.Text, 14);
         x = Write(x + side + canvas.Scaled(3), commit.ShortHash, commit.Hash) + canvas.Scaled(5);
         var copy = row with { X = x, Width = side };
+        canvas.FocusStop(copy with { Y = copy.Y + ((copy.Height - side) / 2), Height = side }, () => _actions.Copy(commit.Hash));
         var isOver = canvas.Area(new HotArea(copy, _ =>
         {
             _actions.Copy(commit.Hash);

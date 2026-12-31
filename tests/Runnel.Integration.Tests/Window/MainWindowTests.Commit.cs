@@ -145,6 +145,27 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void Commit_HookSaysALongLine_WrapsIt()
+    {
+        using var repository = WithIdentity(1);
+        repository.Write(".git/hooks/pre-commit", $"#!/bin/sh\necho '{string.Join(' ', Enumerable.Repeat("words", 60))} {new string('x', 200)}'\nexit 1\n");
+        Open(repository);
+        Panel.Summary.Text = "kept";
+
+        Press(KeyEnter, KeyControl);
+        PumpUntil(() => _window.Popup is Dialog);
+        _ = PixelAt(Client(1, 1));
+        var lines = Dialog.Fields.OfType<OutputField>().Single().Lines;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lines, Has.Count.GreaterThan(5).And.All.Length.LessThan(120));
+            Assert.That(lines[0], Does.EndWith("words "));
+            Assert.That(string.Concat(lines), Does.Contain("words words").And.Contain(new string('x', 200)));
+        }
+    }
+
+    [Test]
     public void Commit_FilterHidesTickedFiles_AsksFirst()
     {
         using var repository = WithIdentity(3);
@@ -374,6 +395,23 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void LinesMenu_FirstLetterOfItsItem_ChoosesIt()
+    {
+        using var repository = WithIdentity(1);
+        repository.Commit();
+        repository.Write("file 00.txt", "other\n");
+        Open(repository);
+        var at = Client(300, FirstDiffRow + 30);
+        _ = PixelAt(at);
+
+        // The letter, because the key makes another one with a Russian keyboard.
+        _ = PostMessageW(Handle, WmChar, 'D', 0);
+        _ = SendMessageW(Handle, WmRightUp, 0, (at.Y << 16) | at.X);
+
+        Assert.That(_window.Popup, Is.TypeOf<Dialog>());
+    }
+
+    [Test]
     public void FileMenu_IgnoreFile_HidesItFromTheList()
     {
         using var repository = WithIdentity(2);
@@ -442,11 +480,14 @@ public sealed partial class MainWindowTests
         var description = Panel.Description.HasFocus;
         SendToField(Panel.Description, KeyTab);
         _ = PixelAt(Client(1, 1));
-        Press(KeyTab);
-        Press(KeyTab);
-        // The last one before the list is the button for the diff options.
-        Press(KeyTab);
-        Press(KeyDown, KeyShift);
+        // Commit, list or tree, the diff options, the diff and the two lists in the toolbar.
+        for (var i = 0; i < 20 && !Changes.Diff.HasFocus; i++)
+        {
+            Press(KeyTab);
+            _ = PixelAt(Client(1, 1));
+        }
+
+        Press(KeyTab, KeyShift);
         Press(KeyTab, KeyShift);
         Press(KeyTab, KeyShift);
         Press(KeyEnter);

@@ -1,5 +1,6 @@
 using Runnel.Window;
 using System.Drawing;
+using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.Diff;
 
@@ -9,6 +10,7 @@ internal sealed class DiffSearchPopup : Popup
     private const int Width = 180;
     private const int Height = 25;
     private const int FromRight = 10;
+    private const int CountWidth = 65;
 
     private readonly PopupHost _host;
     private readonly DiffView _diff;
@@ -53,7 +55,14 @@ internal sealed class DiffSearchPopup : Popup
         _ = canvas.Area(window, _host.Close);
         canvas.Field(box, hasFocus: true);
         _ = canvas.Area(box, Edit.Focus);
-        Edit.Place(Rectangle.Inflate(box, -canvas.Scaled(6), 0), canvas.Fonts.Text);
+        var text = Rectangle.Inflate(box, -canvas.Scaled(6), 0);
+        if (_diff.Found is { } found)
+        {
+            canvas.Fonts.Text.Draw(canvas.Dc, found, text, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_RIGHT);
+            text.Width -= canvas.Scaled(CountWidth);
+        }
+
+        Edit.Place(text, canvas.Fonts.Text);
     }
 
     protected override void Dispose(bool disposing)

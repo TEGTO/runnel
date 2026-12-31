@@ -29,6 +29,8 @@ internal static class Keyboard
     private const int Comma = 0xBC;
     private const int Backtick = 0xC0;
 
+    public static bool IsForMenu(int key) => key == Menu || (key == F10 && IsDown(Shift));
+
     public static bool IsDown(int key) => PInvoke.GetKeyState(key) < 0;
 
     // Whether "Ctrl+Shift+O" is what is held down now.

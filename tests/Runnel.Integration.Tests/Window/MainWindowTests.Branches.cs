@@ -16,6 +16,54 @@ public sealed partial class MainWindowTests
     private Dialog Dialog => (Dialog)_window.Popup!;
 
     [Test]
+    public void BranchList_Tab_ReachesTheButtonsAndTypingReturns()
+    {
+        using var repository = WithBranches();
+        OpenBranches(repository);
+        Shortcut('B', KeyControl);
+        var popup = (BranchPopup)_window.Popup!;
+        _ = PixelAt(Client(1, 1));
+
+        SendToField(popup.Edit, KeyTab);
+        popup.Edit.Text = "topic";
+        SendToField(popup.Edit, KeyDown);
+        SendToField(popup.Edit, KeyTab);
+        SendToField(popup.Edit, KeyEnter);
+
+        Assert.That((_window.Popup as Dialog)?.Title, Is.EqualTo("Create a branch"));
+    }
+
+    [Test]
+    public void BranchList_MenuKey_OpensTheMenuOfTheSelectedOne()
+    {
+        using var repository = WithBranches();
+        OpenBranches(repository);
+        Shortcut('B', KeyControl);
+        var popup = (BranchPopup)_window.Popup!;
+        popup.Edit.Text = "topic";
+        _ = PixelAt(Client(1, 1));
+
+        Post(KeyDown, KeyEnter);
+        SendToField(popup.Edit, KeyMenu);
+        PumpUntil(() => _window.Popup is Dialog);
+
+        Assert.That(Dialog.Title, Does.Contain("branch"));
+    }
+
+    [Test]
+    public void Toolbar_ByKeyboard_OpensItsLists()
+    {
+        using var repository = WithBranches();
+        OpenBranches(repository);
+        FocusLastStop();
+
+        Press(KeyTab, KeyShift);
+        Press(KeyEnter);
+
+        Assert.That(_window.Popup, Is.TypeOf<BranchPopup>());
+    }
+
+    [Test]
     public void BranchList_FilterAndEnter_SwitchesToTheBranch()
     {
         using var repository = WithBranches();
@@ -100,6 +148,47 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Changes.Status!.Branch == "main" && Changes.Status.Files.Count == 1);
 
         Assert.That((branch, File.ReadAllText(Path.Combine(repository.Root, "a.txt"))), Is.EqualTo(("topic", "in progress\n")));
+    }
+
+    [Test]
+    public void Abort_FilesWereEditedMeanwhile_AsksBeforeTheyAreLost()
+    {
+        using var repository = WithBranches();
+        repository.Write("a.txt", "in progress\n");
+        repository.Write("new.txt", "new\n");
+        OpenBranches(repository);
+        Choose("topic", until: false);
+        Press(KeyDown);
+        Press(KeyEnter);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts with your changes" });
+        repository.Write("new.txt", "much more\n");
+
+        Dialog.Cancel!();
+        AnswerDangerous();
+        PumpUntil(() => _window.Popup is Dialog { Title: "Lose your latest changes?" });
+        var (branch, text) = (Current(repository), File.ReadAllText(Path.Combine(repository.Root, "new.txt")));
+        AnswerDangerous();
+        PumpUntil(() => Changes.Status!.Branch == "main" && Changes.Status.Files.Count == 2);
+
+        Assert.That((branch, text), Is.EqualTo(("topic", "much more\n")));
+    }
+
+    [Test]
+    public void Toolbar_HasTheKeyboard_KeysOfTheListDoNothing()
+    {
+        using var repository = WithBranches();
+        repository.Write("a.txt", "in progress\n");
+        repository.Write("b.txt", "new\n");
+        OpenBranches(repository);
+        PumpUntil(() => Changes.Selected != null);
+        var before = Changes.Selected!.Path;
+        FocusLastStop();
+
+        Press(KeyDelete);
+        Press(KeyDown);
+        Press(KeyEnd);
+
+        Assert.That((_window.Popup, Changes.Selected!.Path), Is.EqualTo(((Popup?)null, before)));
     }
 
     [Test]
@@ -450,6 +539,14 @@ public sealed partial class MainWindowTests
         AnswerDangerous();
 
         PumpUntil(() => Changes.Status!.Branch == "main");
+    }
+
+    // Backwards from the list: that is the last button of the toolbar.
+    private void FocusLastStop()
+    {
+        _ = PixelAt(Client(1, 1));
+        Press(KeyTab, KeyShift);
+        _ = PixelAt(Client(1, 1));
     }
 
     private void Choose(string branch, bool until = true)

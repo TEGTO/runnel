@@ -246,8 +246,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
         var row = _rows.IndexOf(_cursor);
         switch (key)
         {
-            case Keyboard.Up or Keyboard.Down when _rows.Rows.Count > 0:
-                var next = Math.Clamp(row + (key == Keyboard.Down ? 1 : -1), 0, _rows.Rows.Count - 1);
+            case var _ when Files.Step(key, row, _rows.Rows.Count) is { } next:
                 _hasFocus = true;
                 Select(next, isShift, isControl: false);
                 Files.Reveal(next);

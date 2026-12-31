@@ -68,7 +68,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Rebase | Says beforehand that it will need a forced push | PRD FR-E4 |
 | Merge | No "Squash and merge", and no arrow to change to rebase | PRD §13 |
 | Conflicts | "Use the file as it is now" for files Git can't mark | They may be resolved already |
-| Conflicts | Aborting always asks | Files may have been edited without Runnel knowing |
+| Conflicts | Aborting always asks, and once more with their names when files without conflicts were edited since | Files may have been edited without Runnel knowing |
 | Rebase | No second dialog about the forced push | It is said in the first one |
 | Rename branch | The default branch can be renamed too | Git allows it |
 | While a merge is unfinished | Branches can't be created, merged or rebased | Git would refuse or mix the two |
@@ -108,8 +108,12 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Diff | No minimap | Not in the PRD |
 | Diff | Changes of line endings alone, of the file mode alone and of files in Git LFS are said in words, and binary files have their sizes | PRD FR-D7, FR-D9 |
 | Diff | Long lines don't ask before they are shown, only large diffs do | They are fast here |
+| Diff, keyboard | One stop for Tab instead of one for each number: the arrow keys go from change to change, Space chooses a line, Enter a block or more lines, Escape goes back | Ticking lines without passing through hundreds of stops |
+| Diff, search | Says which match of how many is shown | Also that there is none |
 | Diff, search | Marks what is found while typing | Nobody has to press Enter first |
 | Diff | Clicking twice on a word selects only that, also across a changed part | As in an editor |
+| Toolbar and lists | Tab reaches the switches, the toolbar and the buttons of the lists after the text fields | Everything can be done without a mouse |
+| Errors of Git | In a box that can be copied with Ctrl+C or its menu | The text can't be selected |
 | Questions of Git | One dialog for each, as Git asks | Works for every host and for SSH |
 
 ## Open
@@ -121,7 +125,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Pull all | When it ends while the list is open, the notice is behind the list |
 | Closing during Pull all | The question stays when Pull all ends in the meantime |
 | Options | Tabs are 40 px wider and closer to each other; no check mark on Save, and nothing says that a missing name keeps it disabled |
-| Diff | Expanding a single gap and choosing single lines need the mouse; the whole file and the options can be reached with Tab |
+| Context menus | Corners are a little less round (square on Windows 10), and the highlight ends 3 px before the edges |
 | Diff, colours | Names of variables, parameters and many types have no colour of their own; `self` in Python and `<?xml ?>` are red |
 | Diff, colours | Keys in JSON have a colour |
 | Diff, header | The gear is grey and gets brighter instead of the other way round; block headers are 20 px high per button instead of 23 |
@@ -130,7 +134,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Diff | Letters that the code font doesn't have, such as Chinese ones, are smaller; emoji have one colour |
 | Diff options | No arrow and no shadow; nothing has the focus until a key is pressed |
 | Diff, whitespace hidden | The question about lines is a dialog, not a balloon |
-| Diff, search | No cross to clear it, and nothing says that nothing was found |
+| Diff, search | No cross to clear it |
 | Pictures | Old and new stand in the middle of their halves; the difference in size has no colour |
 | Dialogs | No shadow around the box |
 | Pictures of authors | A single one in the graph is 7 px further left; dependabot and other bots have the pattern of GitHub instead of their logo |
@@ -155,15 +159,16 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Menu of a file in a commit | Another order, and no item for its page on the host |
 | Dialogs, cards | Names of branches are bold instead of in a coloured box |
 | Stashes without a name | All are called "Stashed changes", not after their files |
-| A stash with a renamed file | Shows it as a deleted and a new one |
 | Header of a stash | Smaller, with its buttons at the right |
 | Stashes made in Runnel | Desktop Plus does not list the new files in them |
 | Dragging commits | No card of the commit and no hints beside it |
-| Moving commits with the keyboard | The hint covers the title of a row |
 | Cherry-pick, squash | Dialogs are laid out differently, and there is none with the progress |
 | Squash | A commit in between that becomes empty is folded in, and its title is not in the message |
-| Conflicts | No "Open with default program" |
-| Conflicts | After Runnel was started again, Abort of a cherry-pick stays on the branch it went to, and changes that were put aside stay in the stash |
+| Diff, keyboard | Where there is nothing to choose or open, nothing shows that the diff has the keyboard |
+| Context menus | The arrow of a submenu is smaller and fainter, and its menu 232 px wide instead of 264 |
+| Button to pull or push | After a failed fetch by hand it may still show the time of an earlier failure in the background |
+| Menu Edit | Redo is never enabled; Ctrl+Z again brings back what it took away |
+| Submodules | Shown as the lines Git writes for them, without a page of their own |
 
 ## Fixed
 
@@ -181,3 +186,5 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M6b | First review: co-authors after an indented block of code were lost for Git; a click beside the button for co-authors selected the whole description; a long title in a dialog was scrolled out of sight; many co-authors covered the list of files |
 | M7 | First review: a changed emoji was cut into halves; selecting text beyond the edge scrolled only while the mouse moved; the bar for long lines covered the last line; the whole file was not kept for the next one; the buttons above the diff could not be reached with Tab |
 | M8 | First review: updating by rebase changed a pushed branch without a warning; name and email were invisible after coming back to their page; Pull all could not be stopped while it waited for a fetch in the background, called branches deleted on the remote up to date, and a failure was not noted on the button; a repository could be moved to the Recycle Bin while Git worked in it; an editor that is gone did nothing |
+| M9 | Full review: long errors of Git were cut off and could not be copied; short names of tags and branches had no badge in the history and hid the ones after them; Tab and the menu key did nothing in the lists of repositories and branches; toolbar, switches and the button to copy a SHA could not be reached with the keyboard; Home, End, Page Up and Page Down did not move the selection; after a failed fetch the button said "Last fetched just now"; Abort after a restart stayed on the other branch and left the changes in the stash; Enter on "Undo" in the conflicts went on instead; context menus looked like those of Windows; no keyboard in the diff, and a search said nothing when it found nothing |
+| M9 | Second review: aborting a rebase, or a switch that had stopped with conflicts, threw away edits made since in other files without a word; aborting a cherry-pick to a new branch deleted it even when it had the only copy of a commit; Delete and the arrow keys still went to the list while a button had the keyboard; a long tag or branch name hid a short one after it; a long error said nothing about there being more; typing on "Choose…" replaced the path |

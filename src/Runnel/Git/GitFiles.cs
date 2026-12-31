@@ -11,7 +11,8 @@ internal static class GitFiles
     private const int ShortHash = 7;
     private static readonly string[] RebaseFolders = ["rebase-merge", "rebase-apply"];
 
-    public static DateTimeOffset? FetchedAt(string own) => new FileInfo(Path.Combine(own, "FETCH_HEAD")) is { Exists: true } file ? file.LastWriteTime : null;
+    // Git empties the file before it fetches, so it stays empty when that fails.
+    public static DateTimeOffset? FetchedAt(string own) => new FileInfo(Path.Combine(own, "FETCH_HEAD")) is { Exists: true, Length: > 0 } file ? file.LastWriteTime : null;
 
     // The last one first.
     public static IEnumerable<string> RecentBranches(string own)

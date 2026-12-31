@@ -176,6 +176,7 @@ public sealed partial class MainWindowTests
         _ = PixelAt(Client(1, 1));
         var file = History.SelectedFile!.Path;
         Press(KeyLeft);
+        FocusDiff(History.Diff);
         Press(KeyEnd);
 
         Assert.That((file, History.Diff.Rows.Y > 0), Is.EqualTo(("file 01.txt", true)));

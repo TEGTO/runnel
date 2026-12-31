@@ -169,7 +169,9 @@ internal sealed partial class HistoryView
             if (_isByKeyboard)
             {
                 const string Hint = "Enter: move here";
-                var box = new Rectangle(_listArea.X + canvas.Scaled(Padding), Math.Min(y + height + canvas.Scaled(3), _listArea.Bottom - canvas.Scaled(22)), canvas.Fonts.Text.Measure(Hint) + canvas.Scaled(16), canvas.Scaled(20));
+                // At the right, where a title rarely reaches.
+                var width = canvas.Fonts.Text.Measure(Hint) + canvas.Scaled(16);
+                var box = new Rectangle(_listArea.Right - canvas.Scaled(Padding) - width, Math.Min(y + height + canvas.Scaled(3), _listArea.Bottom - canvas.Scaled(22)), width, canvas.Scaled(20));
                 canvas.RoundBox(box, 6, Palette.Accent, Palette.Accent);
                 canvas.Fonts.Text.Draw(canvas.Dc, Hint, box, Palette.White, DRAW_TEXT_FORMAT.DT_CENTER);
             }

@@ -23,6 +23,7 @@ internal sealed class BranchPicker : IDisposable
     private readonly string? _current;
     private readonly RowList _list = new();
     private BranchList _branches;
+    private Rectangle _area;
     private bool _isPlaced;
 
     public BranchPicker(PopupHost host, BranchList branches, string? current, bool isByName, PickerActions actions, Func<int, bool> key)
@@ -61,7 +62,7 @@ internal sealed class BranchPicker : IDisposable
     public void TextChanged()
     {
         Rows = BranchRows.Build(_branches, Filter.Text, _isByName);
-        Index = Filter.Text.Length == 0 ? IndexOf(_current) : IndexFrom(0, 1);
+        Index = Filter.Text.Length == 0 ? IndexOf(_current) : Rows.ToList().FindIndex(r => r.Branch != null);
         _list.ScrollTo(0);
         _isPlaced = false;
         _actions.Selected();
@@ -71,17 +72,15 @@ internal sealed class BranchPicker : IDisposable
     {
         switch (key)
         {
-            case Keyboard.Up or Keyboard.Down:
-                var by = key == Keyboard.Down ? 1 : -1;
-                if (IndexFrom(Index + by, by) is >= 0 and var next)
-                {
-                    Index = next;
-                    // With its heading, if that is just above.
-                    _list.Reveal(next > 0 && Rows[next - 1].Branch == null ? next - 1 : next);
-                    _list.Reveal(next);
-                    _actions.Selected();
-                }
-
+            case not (Keyboard.Home or Keyboard.End) when _list.Step(key, Index, Rows.Count, i => Rows[i].Branch != null) is { } next:
+                Index = next;
+                // With its heading, if that is just above.
+                _list.Reveal(next > 0 && Rows[next - 1].Branch == null ? next - 1 : next);
+                _list.Reveal(next);
+                _actions.Selected();
+                return true;
+            case var _ when Keyboard.IsForMenu(key) && _actions.ShowMenu is { } showMenu && Selected is { } chosen && _list.PlaceOf(Index, _area) is { } at:
+                showMenu(chosen, at);
                 return true;
             case Keyboard.Enter when Selected is { } branch:
                 _actions.Choose(branch);
@@ -112,6 +111,7 @@ internal sealed class BranchPicker : IDisposable
     // Side is what stays free to the left and right of the texts.
     public void DrawRows(Canvas canvas, Rectangle area, int side)
     {
+        _area = area;
         _list.Layout(Rows.Count, canvas.Scaled(RowHeight), area.Height);
         if (!_isPlaced && Index >= 0)
         {
@@ -178,20 +178,6 @@ internal sealed class BranchPicker : IDisposable
         var timeLeft = right - Math.Min(canvas.Fonts.Small.Measure(time) + 1, row.Width / 2);
         canvas.Fonts.Small.Draw(canvas.Dc, time, Rectangle.FromLTRB(timeLeft, row.Top, right, row.Bottom), index == Index ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         (isOnlyHere ? canvas.Fonts.Bold : canvas.Fonts.Text).Draw(canvas.Dc, branch.Name, Rectangle.FromLTRB(icon.Right + canvas.Scaled(Gap), row.Top, timeLeft - canvas.Scaled(Padding), row.Bottom), color, DRAW_TEXT_FORMAT.DT_LEFT);
-    }
-
-    // The next one that is not a heading, or -1.
-    private int IndexFrom(int start, int by)
-    {
-        for (var i = start; i >= 0 && i < Rows.Count; i += by)
-        {
-            if (Rows[i].Branch != null)
-            {
-                return i;
-            }
-        }
-
-        return -1;
     }
 
     private int IndexOf(string? name) => name == null ? -1 : Rows.ToList().FindIndex(r => r.Branch?.Name == name);

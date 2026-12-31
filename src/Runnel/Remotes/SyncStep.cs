@@ -21,7 +21,6 @@ internal sealed record SyncStep(SyncAction? Action, string Title, string Descrip
     public static SyncStep For(RepositoryStatus status, BranchList branches, string? rewrittenFrom, DateTimeOffset now, int newTags = 0, DateTimeOffset? failedAt = null)
     {
         var fetched = branches.FetchedAt is { } at ? $"Last fetched {Ago.Text(at, now)}" : "Never fetched";
-        // Git notes the time of a failed one too.
         fetched = failedAt is { } failure ? $"Fetch failed {Ago.Text(failure, now)}" : fetched;
         if (branches.Remote is not { } remote)
         {

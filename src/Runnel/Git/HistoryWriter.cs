@@ -131,13 +131,23 @@ internal sealed class HistoryWriter(GitRunner git, string root, BranchWriter bra
         await GoBackAsync(rewrite);
     }
 
+    // Unless it was another one, begun in a terminal: then nothing is known about where to go.
+    public async Task AbortedAsync(Rewrite rewrite)
+    {
+        if (await ReadHeadAsync() == rewrite.Before)
+        {
+            await GoBackAsync(rewrite);
+        }
+    }
+
     // To where it was started, after it was aborted or undone.
     public async Task GoBackAsync(Rewrite rewrite)
     {
         if (rewrite.From is { } from)
         {
             await branches.RunAsync(["switch", "--no-guess", from]);
-            if (rewrite.IsNew)
+            // Commits may have been made on it since, or the branch it began at was moved.
+            if (rewrite.IsNew && await branches.CountOnlyInAsync(new Branch(rewrite.Branch!, $"refs/heads/{rewrite.Branch}", default), isGoneFromRemote: false) == 0)
             {
                 await branches.DeleteAsync(rewrite.Branch!);
             }

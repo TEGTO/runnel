@@ -340,7 +340,7 @@ internal sealed unsafe class InlineEdit : IDisposable
 
                 break;
             // The edit box beeps at letters it has no use for, such as the one Ctrl+F makes.
-            case PInvoke.WM_CHAR when wParam.Value is Keyboard.Escape or Keyboard.Tab || (wParam.Value == Keyboard.Enter && !self._isMultiLine) || (self._swallowLetter && wParam.Value is <= LastControlLetter or DeletedWord):
+            case PInvoke.WM_CHAR when wParam.Value is Keyboard.Escape or Keyboard.Tab || (wParam.Value == Keyboard.Enter && !self._isMultiLine) || (self._swallowLetter && wParam.Value is <= LastControlLetter or DeletedWord or Keyboard.Space):
                 return default;
             case PInvoke.WM_PAINT:
                 var result = PInvoke.DefSubclassProc(window, msg, wParam, lParam);

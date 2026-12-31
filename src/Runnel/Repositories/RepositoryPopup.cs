@@ -17,7 +17,7 @@ internal sealed record RepositoryActions(Action<Repository> Open, Action<Point> 
 }
 
 // The list below the first button of the toolbar.
-internal sealed class RepositoryPopup : Popup
+internal sealed class RepositoryPopup : ListPopup
 {
     private const int RowHeight = 29;
     private const int Padding = 10;
@@ -38,9 +38,10 @@ internal sealed class RepositoryPopup : Popup
     private IReadOnlySet<string> _missing = new HashSet<string>();
     private IReadOnlyDictionary<string, RepositoryState> _states = new Dictionary<string, RepositoryState>();
     private readonly CancellationTokenSource _closed = new();
+    private Rectangle _area;
     private bool _isPlaced;
 
-    public RepositoryPopup(PopupHost host, RepositoryBook book, string? current, RepositoryActions actions, Func<int, bool> shortcut)
+    public RepositoryPopup(PopupHost host, RepositoryBook book, string? current, RepositoryActions actions, Func<int, bool> shortcut) : base(host)
     {
         (_host, _book, _current, _actions) = (host, book, current, actions);
         _filter = new InlineEdit(host.Window, "Filter", key => Key(key) || shortcut(key));
@@ -92,6 +93,7 @@ internal sealed class RepositoryPopup : Popup
 
     public override void TextChanged()
     {
+        ReturnToFilter();
         Rows = RepositoryRows.Build(_book.All, _filter.Text, _current);
         Selected = _filter.Text.Length == 0 ? Math.Max(IndexOf(_current), FirstRepository) : FirstRepository;
         _list.ScrollTo(0);
@@ -102,6 +104,7 @@ internal sealed class RepositoryPopup : Popup
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
+        ClearStops();
         var top = Toolbar.Bottom(canvas);
         var area = new Rectangle(0, top, canvas.Scaled(Width), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(area.Right, top, window.Right, window.Bottom));
@@ -114,10 +117,16 @@ internal sealed class RepositoryPopup : Popup
         var pull = new Rectangle(area.Left + padding, area.Top + padding, (area.Width - (2 * padding) - gap) / 2, height);
         var add = Rectangle.FromLTRB(pull.Right + gap, pull.Top, area.Right - padding, pull.Bottom);
         var pulling = _actions.Pulling();
+        if (_book.All.Count > 0)
+        {
+            AddStop(canvas, pull, _actions.PullAll);
+        }
+
+        AddStop(canvas, add, ShowAddMenu);
         canvas.Button(pull, pulling is var (done, all) ? $"Stop ({done} of {all})" : "Pull all", canvas.Palette.Secondary, _actions.PullAll, pulling == null ? Icons.ArrowDown : Icons.Cross, _book.All.Count > 0, isIconFirst: true, tip: pulling == null ? "Fetch all repositories, and pull those without changes or commits of their own" : null);
-        canvas.Button(add, "Add", canvas.Palette.Secondary, () => _actions.ShowAddMenu(new Point(add.Left, add.Bottom)), Icons.Down);
+        canvas.Button(add, "Add", canvas.Palette.Secondary, ShowAddMenu, Icons.Down);
         var field = new Rectangle(pull.Left, pull.Bottom + padding, area.Width - (2 * padding), height);
-        canvas.Field(field, hasFocus: true);
+        canvas.Field(field, IsInFilter);
         var glass = field with { Width = canvas.Scaled(25) };
         canvas.Icon(Icons.Glass, glass, canvas.Palette.SecondaryText);
         var clear = Rectangle.FromLTRB(field.Right - canvas.Scaled(22), field.Top, field.Right, field.Bottom);
@@ -128,7 +137,10 @@ internal sealed class RepositoryPopup : Popup
         }
 
         _filter.Place(Rectangle.FromLTRB(glass.Right, field.Top, clear.Left, field.Bottom), canvas.Fonts.Text);
-        DrawRows(canvas, Rectangle.FromLTRB(area.Left, field.Bottom + padding, area.Right, area.Bottom));
+        _area = Rectangle.FromLTRB(area.Left, field.Bottom + padding, area.Right, area.Bottom);
+        DrawRows(canvas, _area);
+
+        void ShowAddMenu() => _actions.ShowAddMenu(new Point(add.Left, add.Bottom));
     }
 
     public override bool Key(int key)
@@ -138,8 +150,17 @@ internal sealed class RepositoryPopup : Popup
             case Keyboard.Escape:
                 _host.Close();
                 return true;
-            case Keyboard.Up or Keyboard.Down:
-                Move(key == Keyboard.Down ? 1 : -1);
+            case var _ when StopKey(key):
+                return true;
+            case not (Keyboard.Home or Keyboard.End) when _list.Step(key, Selected, Rows.Count, i => Rows[i].Repository != null) is { } next:
+                Selected = next;
+                // With its heading, if that is just above.
+                _list.Reveal(next > 0 && Rows[next - 1].Repository == null ? next - 1 : next);
+                _list.Reveal(next);
+                _host.Redraw();
+                return true;
+            case var _ when Keyboard.IsForMenu(key) && Selected >= 0 && _list.PlaceOf(Selected, _area) is { } at:
+                _actions.ShowMenu(Rows[Selected].Repository!, at);
                 return true;
             case Keyboard.Enter when Selected >= 0:
                 _actions.Open(Rows[Selected].Repository!);
@@ -300,23 +321,6 @@ internal sealed class RepositoryPopup : Popup
         canvas.RoundBox(pill, 6, canvas.Palette.Header, canvas.Palette.Header);
         canvas.Icon(Icons.Branch, pill with { X = pill.X + inner, Width = canvas.Scaled(SmallIcon) }, canvas.Palette.SecondaryText, SmallIcon);
         canvas.Fonts.Small.Draw(canvas.Dc, branch, Rectangle.FromLTRB(pill.Left + inner + icon, pill.Top, pill.Right - inner, pill.Bottom), canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
-    }
-
-    private void Move(int by)
-    {
-        for (var i = Selected + by; i >= 0 && i < Rows.Count; i += by)
-        {
-            if (Rows[i].Repository != null)
-            {
-                Selected = i;
-                // With its heading, if that is just above.
-                _list.Reveal(i > 0 && Rows[i - 1].Repository == null ? i - 1 : i);
-                _list.Reveal(i);
-                break;
-            }
-        }
-
-        _host.Redraw();
     }
 
     private int IndexOf(string? path) => Rows.ToList().FindIndex(r => r.Repository != null && string.Equals(r.Repository.Path, path, StringComparison.OrdinalIgnoreCase));

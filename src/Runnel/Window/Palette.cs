@@ -83,6 +83,9 @@ internal sealed record Palette
 
     public uint MenuLine { get; init; }
 
+    // Those of Chromium, not of the style sheet of Desktop Plus.
+    public (uint Background, uint Selected, uint Line, uint Text, uint QuietText) ContextMenu { get; init; }
+
     public uint CountBadge { get; init; }
 
     public uint PathBackground { get; init; }
@@ -170,6 +173,7 @@ internal sealed record Palette
         ToolbarSecondaryText = 0xFF959DA5,
         Menu = 0xFF2F363D,
         MenuLine = 0xFF586069,
+        ContextMenu = (0xFF1F1F1F, 0xFF363635, 0xFF5E5E5E, 0xFFE3E3E3, 0xFF9AA0A6),
         CountBadge = 0xFF444D56,
         PathBackground = 0xFF444D56,
         Error = 0xFFF97583,
@@ -223,6 +227,7 @@ internal sealed record Palette
         ToolbarSecondaryText = 0xFFD1D5DA,
         Menu = White,
         MenuLine = 0xFFE1E4E8,
+        ContextMenu = (White, 0xFFF2F2F2, 0xFFD3E3FD, 0xFF1F1F1F, 0xFF5F6368),
         CountBadge = 0xFFE1E4E8,
         PathBackground = 0xFFF1F8FF,
         Error = 0xFF9E1C23,

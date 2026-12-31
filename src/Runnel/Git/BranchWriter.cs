@@ -1,5 +1,6 @@
 using Runnel.Repositories;
 using System.Globalization;
+using System.Text;
 
 namespace Runnel.Git;
 
@@ -176,6 +177,43 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
     }
 
     public async Task DropAsync(string commit) => await RunAsync(["stash", "drop", NameOfStash(commit)]);
+
+    // Files without conflicts that were edited after it had stopped, and that aborting would reset. Git itself keeps them in everything but a rebase.
+    public async Task<IReadOnlyList<string>> EditedSinceAsync(Operation operation, Carried? carried)
+    {
+        if (operation.Kind != OperationKind.Rebase && (operation.Kind != OperationKind.Stash || carried == null))
+        {
+            return [];
+        }
+
+        string[] expected = [];
+        IEnumerable<string> added = [];
+        if (operation.Kind == OperationKind.Stash)
+        {
+            // What Git made of the two: the index alone would not tell about edits that were staged since.
+            var merged = await git.RunAsync(root, ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", $"--merge-base={carried!.Commit}^1", "HEAD", carried.Commit], MaxOutput, CancellationToken.None);
+            expected = merged.ExitCode is 0 or 1 ? [merged.Text.Split('\0')[0]] : [];
+            added = await EditedNewFilesAsync(carried.Commit);
+        }
+
+        var conflicts = (await ReadAsync(["diff", "--name-only", "--diff-filter=U", "-z"])).Split('\0').ToHashSet();
+        var edited = (await ReadAsync(["diff", "--name-only", "--no-renames", "--ignore-submodules", "-z", .. expected, "--"])).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        return [.. edited.Where(p => !conflicts.Contains(p)).Concat(added).Distinct()];
+    }
+
+    private async Task<IEnumerable<string>> EditedNewFilesAsync(string stash)
+    {
+        var tracked = (await ReadAsync(["ls-files", "-z"])).Split('\0').ToHashSet();
+        var files = (await NewFilesOfAsync(stash)).Where(p => !tracked.Contains(p) && File.Exists(Path.Combine(root, p))).ToList();
+        if (files.Count == 0)
+        {
+            return [];
+        }
+
+        var before = (await ReadAsync(["ls-tree", "-r", "-z", $"{stash}^3"])).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(e => e.Split('\t', 2)).ToDictionary(e => e[1], e => e[0].Split(' ')[2]);
+        var now = RepositoryWriter.Checked(await git.RunAsync(root, ["hash-object", "--stdin-paths"], MaxOutput, CancellationToken.None, Encoding.UTF8.GetBytes(string.Join('\n', files) + "\n"))).Text.Split('\n');
+        return files.Where((p, i) => before[p] != now[i].Trim());
+    }
 
     // For a stash, back to where the changes came from.
     public async Task AbortAsync(Operation operation, Carried? carried)

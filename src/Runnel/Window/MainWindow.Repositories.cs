@@ -12,7 +12,6 @@ internal sealed partial class MainWindow
     private const int MaxKnownStates = 50;
 
     // By path. Operations that have stopped there, to go on with them after another repository was open.
-    private readonly Dictionary<string, (Carried? Carried, Rewriting? Pending)> _halfway = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ChangesView _changes;
     // By path. What a repository looked like when it was last open.
@@ -57,11 +56,6 @@ internal sealed partial class MainWindow
             CloseWhatBelongsHere();
         }
 
-        if (_path != null)
-        {
-            _halfway[_path] = (_carried, _pending);
-        }
-
         if (_path != null && _changes.State is { } state)
         {
             if (_known.Count >= MaxKnownStates)
@@ -83,7 +77,7 @@ internal sealed partial class MainWindow
         // Only its branches: an operation that has stopped may be finished by now.
         _branches = worker == null ? null : _knownBranches.GetValueOrDefault(path);
         (_conflicts, _news) = ([], null);
-        (_carried, _pending) = _halfway.GetValueOrDefault(path);
+        (_carried, _pending) = _services.Book.Find(path)?.Halfway ?? new Halfway(null, null);
         _isStopSeen = _carried != null || _pending != null;
         _resolved.Clear();
         _history.Clear();
@@ -251,6 +245,15 @@ internal sealed partial class MainWindow
         }
     }
 
+    private void SaveHalfway(string path, Carried? carried, Rewriting? pending)
+    {
+        var halfway = carried == null && pending == null ? null : new Halfway(carried, pending);
+        if (_services.Book.Find(path) is { } known && known.Halfway != halfway)
+        {
+            _services.Book.Replace(path, known with { Halfway = halfway });
+        }
+    }
+
     private void Remember(string path)
     {
         var known = _services.Book.Find(path) ?? new Repository(path);
@@ -363,7 +366,16 @@ internal sealed partial class MainWindow
 
     private void Choose(System.Drawing.Point at, IReadOnlyList<MenuItem?> items)
     {
-        ContextMenu.Ask(Handle, ScreenPoint(at), items, _palette.IsDark)?.Run?.Invoke();
+        AskMenu(at, items);
         (_popup as RepositoryPopup)?.Refresh();
+    }
+
+    private void AskMenu(System.Drawing.Point at, IReadOnlyList<MenuItem?> items)
+    {
+        var (background, selected, line, text, quietText) = _palette.ContextMenu;
+        _contextMenu = new ContextMenu(new MenuLook(_fonts.Text, _dpiScale, _palette.IsDark, background, selected, line, text, quietText));
+        var chosen = _contextMenu.Ask(Handle, ScreenPoint(at), items);
+        _contextMenu = null;
+        chosen?.Run?.Invoke();
     }
 }

@@ -1,3 +1,4 @@
+using Runnel.Git;
 using Runnel.Repositories;
 
 namespace Runnel.Tests.Repositories;
@@ -49,6 +50,27 @@ public sealed class RepositoryBookTests
 
         Assert.That(RepositoryBook.Serialize(RepositoryBook.Deserialize(RepositoryBook.Serialize(all))), Is.EqualTo(RepositoryBook.Serialize(all)).And.Contains("v1").And.Contains("ada@").And.Contains("Zed"));
     }
+
+    [Test]
+    public void Serialize_OperationThatHasStopped_IsKept()
+    {
+        var pending = new Rewriting("cherry-pick", OperationKind.CherryPick, new Rewrite("other", "abc", Outcome: Outcome.Stopped) { From = "main", IsNew = true, Stash = "def" }, "Copied", "Undone", IsRewritten: true);
+        var carried = new Carried("123", "main", ["new.txt"]);
+
+        var read = RepositoryBook.Deserialize(RepositoryBook.Serialize([One with { Halfway = new Halfway(carried, pending) }])).Single().Halfway!;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(read.Pending, Is.EqualTo(pending));
+            Assert.That((read.Carried!.Commit, read.Carried.From, read.Carried.LeftOut.Single()), Is.EqualTo(("123", "main", "new.txt")));
+        }
+    }
+
+    [TestCase("3")]
+    [TestCase("{}")]
+    [TestCase("""{ "Pending": { "Name": "squash", "Kind": "Nothing", "Before": "abc" }, "Carried": { "Commit": "abc" } }""")]
+    public void Deserialize_WrongOperation_ForgetsIt(string halfway) =>
+        Assert.That(RepositoryBook.Deserialize($$"""[{ "Path": "C:\\r", "Halfway": {{halfway}} }]""").Single().Halfway, Is.Null);
 
     [TestCase("{}")]
     [TestCase("""[1, {}, { "Path": "" }, { "Path": 3 }]""")]

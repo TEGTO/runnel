@@ -4,6 +4,8 @@ using Runnel.Git;
 using Runnel.History;
 using Runnel.Integration.Tests.Git;
 using Runnel.Remotes;
+using Runnel.Repositories;
+using Runnel.Settings;
 using Runnel.Window;
 
 namespace Runnel.Integration.Tests.Window;
@@ -140,7 +142,7 @@ public sealed partial class MainWindowTests
         SendToField(Dialog.Edit!, KeyEnter);
         PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts before Cherry-pick" });
         _window.Resolve(new Conflict("f.txt", 1, IsManual: false, 'U', 'U'), Resolution.Theirs);
-        Press(KeyEnter);
+        AnswerDangerous();
         PumpUntil(() => _window.Notice is { IsWarning: false });
         var (text, subjects) = (_window.Notice!.Text, Subjects(repository));
         _window.Notice.Link!.Value.Click();
@@ -286,6 +288,46 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Changes.Status!.Branch == "main" && Changes.Status.Files.Count == 1);
 
         Assert.That((File.ReadAllText(Path.Combine(repository.Root, "f.txt")), repository.Git("stash", "list")), Is.EqualTo(("in progress", string.Empty)));
+    }
+
+    [Test]
+    public void CherryPick_RestartedInBetween_AbortStillGoesBack()
+    {
+        using var repository = WithCommits(3);
+        _ = repository.Git("branch", "other", "HEAD~2");
+        repository.Write("f.txt", "in progress");
+        OpenHistory(repository);
+        _window.AskToCherryPick([History.Commits[0]]);
+        ((BranchField)Dialog.Fields[0]).Picker.Select("other");
+        SendToField(Dialog.Edit!, KeyEnter);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Stash changes and continue?" });
+        Press(KeyEnter);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts before Cherry-pick" });
+
+        _book = new RepositoryBook(RepositoryBook.Deserialize(RepositoryBook.Serialize(_book.All)), _ => { });
+        UseWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place });
+        _window.OpenFolder(repository.Root);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts before Cherry-pick" });
+        Dialog.Cancel!();
+        AnswerDangerous();
+        PumpUntil(() => Changes.Status is { Branch: "main", Files.Count: 1 } && !_window.IsWriting);
+
+        Assert.That((File.ReadAllText(Path.Combine(repository.Root, "f.txt")), repository.Git("stash", "list"), _book.All.Single().Halfway), Is.EqualTo(("in progress", string.Empty, (Halfway?)null)));
+    }
+
+    [Test]
+    public void Conflicts_EnterOnUndo_TakesTheChoiceBack()
+    {
+        using var repository = WithCommits(3);
+        OpenHistory(repository);
+        _window.MoveCommits([History.Commits[0]], 2);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts before Reorder" });
+        _window.Resolve(new Conflict("f.txt", 1, IsManual: false, 'U', 'U'), Resolution.Theirs);
+        var wasReady = Dialog.IsReady();
+
+        Press(KeyEnter);
+
+        Assert.That((wasReady, Dialog.IsReady(), _window.IsWriting), Is.EqualTo((true, false, false)));
     }
 
     [Test]

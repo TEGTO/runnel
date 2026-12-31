@@ -81,6 +81,45 @@ public sealed partial class MainWindowTests
         Assert.That((first < 150 && last > 150, _window.Popup), Is.EqualTo((true, (Popup?)null)));
     }
 
+    // Desktop Plus loses the menu of a changed line once the lines above it are shown.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Discard_ChangedLinesBelowExpandedOnes_StillWorks(bool isWholeFile)
+    {
+        using var repository = WithIdentity(1);
+        var lines = Enumerable.Range(1, 100).Select(i => $"line {i}\n").ToArray();
+        var before = string.Concat(lines);
+        repository.Write("file 00.txt", before);
+        repository.Commit();
+        lines[29] = "changed\n";
+        repository.Write("file 00.txt", string.Concat(lines));
+        Open(repository);
+        PumpUntil(() => Changes.Diff.Rows.Count == 1 + 8 + 1);
+        _ = PixelAt(Client(1, 1));
+        _ = GetClientRect(Handle, out var client);
+        if (isWholeFile)
+        {
+            ClickAt((client.Right / Scale) - 78, 28 + 50 + 15);
+        }
+        else
+        {
+            ClickAt(300, FirstDiffRow + 10);
+        }
+
+        // Lines 7 to 29 or 1 to 29 stand above it now, below the header.
+        var row = isWholeFile ? 1 + 29 : 1 + 23;
+        Changes.Diff.Rows.ScrollTo(row * Changes.Diff.Rows.RowHeight);
+        var top = Changes.Diff.Rows.Top(row) / Scale;
+        ChooseFromMenu(257, FirstDiffRow + top + 10, KeyDown);
+        var question = _window.Popup is Runnel.Window.Dialog;
+        Press(KeyTab);
+        _ = PixelAt(Client(1, 1));
+        Press(KeyEnter);
+        PumpUntil(() => !Changes.IsBusy && File.ReadAllText(Path.Combine(repository.Root, "file 00.txt")) == before);
+
+        Assert.That(question, Is.True);
+    }
+
     [Test]
     public void ShowWholeFile_InTheHeader_ShowsEveryLine()
     {

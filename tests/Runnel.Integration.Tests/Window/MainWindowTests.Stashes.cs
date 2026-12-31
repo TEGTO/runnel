@@ -141,7 +141,7 @@ public sealed partial class MainWindowTests
         {
             PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts with your changes" });
             _window.Resolve(new Runnel.Git.Conflict("a.txt", 1, IsManual: false, 'U', 'U'), Runnel.Git.Resolution.Theirs);
-            Press(KeyEnter);
+            AnswerDangerous();
         }
 
         PumpUntil(() => _window.Notice is { IsWarning: true } && Changes.Status!.Branch == "topic" && _window.Popup == null);
@@ -168,7 +168,7 @@ public sealed partial class MainWindowTests
         Assert.That(() => repository.Git("stash", "pop"), Throws.InvalidOperationException);
 
         _window.Resolve(new Runnel.Git.Conflict("a.txt", 1, IsManual: false, 'U', 'U'), Runnel.Git.Resolution.Theirs);
-        Press(KeyEnter);
+        AnswerDangerous();
         PumpUntil(() => _window.Notice?.Text.StartsWith("The stash is still there", StringComparison.Ordinal) == true);
 
         Assert.That((File.ReadAllText(Path.Combine(repository.Root, "a.txt")), repository.Git("stash", "list").Trim().Split('\n').Length), Is.EqualTo(("second\n", 2)));

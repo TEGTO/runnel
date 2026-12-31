@@ -155,6 +155,8 @@ public sealed partial class MainWindowTests
         var field = dialog.Fields[0].Edit!;
         _ = PixelAt(Client(1, 1));
 
+        // Over the button that asks for a folder.
+        Press(KeyTab);
         Press(KeyTab);
         Press(KeyTab);
         Press(KeyTab);
@@ -327,7 +329,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => dialog.Error != null);
         _ = PixelAt(Client(1, 1));
         var isReady = dialog.IsReady();
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 5; i++)
         {
             Press(KeyTab);
         }

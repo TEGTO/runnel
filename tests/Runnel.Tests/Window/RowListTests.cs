@@ -74,4 +74,25 @@ public sealed class RowListTests
 
         Assert.That((bar.Needed, bar.ThumbLength, bar.ThumbStart), Is.EqualTo((true, 24, 66)));
     }
+
+    // Headings are at 0 and 5; five rows fit.
+    [TestCase(Keyboard.Down, 4, 6)]
+    [TestCase(Keyboard.Up, 6, 4)]
+    [TestCase(Keyboard.Up, 1, 1)]
+    [TestCase(Keyboard.Down, 9, 9)]
+    [TestCase(Keyboard.Home, 7, 1)]
+    [TestCase(Keyboard.End, 1, 9)]
+    [TestCase(Keyboard.PageDown, 1, 6)]
+    [TestCase(Keyboard.PageUp, 9, 4)]
+    [TestCase(Keyboard.Down, -1, 1)]
+    [TestCase(Keyboard.Space, 3, null)]
+    public void Step_FromARow_SkipsHeadings(int key, int from, int? expected)
+    {
+        _rows.Layout(count: 10, rowHeight: 20, view: 100);
+
+        Assert.That(_rows.Step(key, from, 10, i => i % 5 != 0), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Step_NoRows_IsNothing() => Assert.That(_rows.Step(Keyboard.Down, -1, 0), Is.Null);
 }

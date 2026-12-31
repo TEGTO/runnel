@@ -225,6 +225,11 @@ internal sealed partial class MainWindow
             }
         }
 
+        if (IsOnStop)
+        {
+            return false;
+        }
+
         _focusedStop = -1;
         var isUsed = _history.Key(key);
         if (isUsed)

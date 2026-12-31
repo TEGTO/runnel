@@ -55,14 +55,18 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
         return true;
     }
 
-    public void Move(int by)
+    // Returns whether the key moves anything.
+    public bool Move(int key)
     {
-        if (Changes is { Files.Count: > 0 })
+        if (Rows.Step(key, _index, Changes?.Files.Count ?? 0) is not { } next)
         {
-            _index = Math.Clamp(_index + by, 0, Changes.Files.Count - 1);
-            Rows.Reveal(_index);
-            ReadDiff();
+            return false;
         }
+
+        _index = next;
+        Rows.Reveal(_index);
+        ReadDiff();
+        return true;
     }
 
     // Null when it is outside.

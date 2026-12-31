@@ -130,6 +130,49 @@ public sealed class BranchWriterTests
     }
 
     [Test]
+    public async Task EditedSince_SwitchHasStopped_NamesOnlyWhatWasEditedAfterwards()
+    {
+        _repository.Write("staged.txt", "1\n");
+        _repository.Write("later.txt", "1\n");
+        _repository.Commit();
+        await OtherAsync("ONE\n2\n3\n4\n5\n");
+        _repository.Write("a.txt", "one\n2\n3\n4\n5\n");
+        _repository.Write("b.txt", "carried\n");
+        _repository.Write("new.txt", "new\n");
+        _repository.Write("same.txt", "same\n");
+        var operation = new Operation(OperationKind.Stash, "other", "your changes");
+
+        var carried = await _writer.SwitchWithChangesAsync(await FindAsync("other"), "main");
+        var before = await _writer.EditedSinceAsync(operation, carried);
+        _repository.Write("a.txt", "half resolved\n");
+        _repository.Write("new.txt", "more\n");
+        _repository.Write("later.txt", "2\n");
+        _repository.Write("staged.txt", "2\n");
+        _ = _repository.Git("add", "staged.txt");
+        var after = await _writer.EditedSinceAsync(operation, carried);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(before, Is.Empty);
+            Assert.That(after, Is.EquivalentTo(["later.txt", "new.txt", "staged.txt"]));
+        }
+    }
+
+    [Test]
+    public async Task EditedSince_RebaseHasStopped_NamesWhatAbortingWouldReset()
+    {
+        await DivergeAsync();
+        var operation = new Operation(OperationKind.Rebase, null, null);
+        var outcome = await _writer.RebaseAsync("other");
+        var before = await _writer.EditedSinceAsync(operation, null);
+
+        _repository.Write("b.txt", "edited\n");
+        var after = await _writer.EditedSinceAsync(operation, null);
+
+        Assert.That((outcome, before.Count, string.Join(' ', after)), Is.EqualTo((Outcome.Stopped, 0, "b.txt")));
+    }
+
+    [Test]
     public async Task Abort_StashIsGone_ThrowsNothingAway()
     {
         _repository.Write("a.txt", "precious\n");

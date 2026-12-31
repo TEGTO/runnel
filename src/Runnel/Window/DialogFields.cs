@@ -1,6 +1,8 @@
 using Runnel.Diff;
 using Runnel.Git;
+using Runnel.Native;
 using System.Drawing;
+using Windows.Win32;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.Window;
@@ -26,6 +28,12 @@ internal abstract class DialogField : IDisposable
     public abstract void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus);
 
     public virtual bool Key(int key) => false;
+
+    // Else it is the answer of the dialog.
+    public virtual bool TakesEnter => false;
+
+    // To another place in this field, or false to leave it.
+    public virtual bool MoveInside(bool isBack) => false;
 
     public virtual void Scroll(int rows)
     {
@@ -102,6 +110,8 @@ internal sealed class TextField(string label, string value, string hint = "", Fu
     private const int BrowseWidth = 70;
 
     private InlineEdit? _edit;
+    private PopupHost? _host;
+    private bool _isOnButton;
 
     public override InlineEdit? Edit => _edit;
 
@@ -111,7 +121,7 @@ internal sealed class TextField(string label, string value, string hint = "", Fu
         set => _edit!.Text = value;
     }
 
-    public override void Attach(PopupHost host, Func<int, bool> key) => _edit = new InlineEdit(host.Window, hint, key, isSecret: isSecret) { Text = value };
+    public override void Attach(PopupHost host, Func<int, bool> key) => (_host, _edit) = (host, new InlineEdit(host.Window, hint, key, isSecret: isSecret) { Text = value });
 
     public override int Height(Canvas canvas, int width) => canvas.Scaled(LineHeight + 3 + BoxHeight);
 
@@ -122,14 +132,56 @@ internal sealed class TextField(string label, string value, string hint = "", Fu
         if (browse != null)
         {
             var button = Rectangle.FromLTRB(box.Right - canvas.Scaled(BrowseWidth), box.Top, box.Right, box.Bottom);
-            canvas.Button(button, "Choose…", canvas.Palette.Secondary, () => Value = browse() ?? Value);
+            _isOnButton &= hasFocus;
+            if (_isOnButton)
+            {
+                canvas.FocusRing(button);
+            }
+
+            canvas.Button(button, "Choose…", canvas.Palette.Secondary, Browse);
             box.Width -= button.Width + canvas.Scaled(10);
         }
 
-        canvas.Field(box, hasFocus);
-        _ = canvas.Area(box, focus);
+        canvas.Field(box, hasFocus && !_isOnButton);
+        _ = canvas.Area(box, () =>
+        {
+            _isOnButton = false;
+            focus();
+        });
         _edit!.Place(Rectangle.Inflate(box, -canvas.Scaled(5), 0), canvas.Fonts.Text);
     }
+
+    public override bool TakesEnter => _isOnButton;
+
+    public override bool MoveInside(bool isBack)
+    {
+        var wasOnButton = _isOnButton;
+        _isOnButton = browse != null && !isBack && !wasOnButton;
+        if (_isOnButton)
+        {
+            // Else what is typed would replace the path.
+            _ = PInvoke.SetFocus(_host!.Window);
+        }
+        else if (isBack && wasOnButton)
+        {
+            _edit!.Focus();
+        }
+
+        return _isOnButton || (isBack && wasOnButton);
+    }
+
+    public override bool Key(int key)
+    {
+        if (!_isOnButton || key is not (Keyboard.Enter or Keyboard.Space))
+        {
+            return false;
+        }
+
+        Browse();
+        return true;
+    }
+
+    private void Browse() => Value = browse!() ?? Value;
 
     protected override void Dispose(bool disposing)
     {
@@ -313,45 +365,103 @@ internal sealed class TickList(string emptyText) : DialogField
 }
 
 // What a program has said, line by line.
-internal sealed class OutputField(string text) : DialogField
+internal sealed class OutputField(string text, Action<string> copy, Action<Point, IReadOnlyList<MenuItem?>> open) : DialogField
 {
     private const int MaxRows = 14;
     private const int RowHeight = 16;
     private const int Padding = 6;
+    private const int ScrollBarWidth = 14;
 
     private readonly RowList _rows = new();
-    private readonly string[] _lines = WithoutColors(text).ReplaceLineEndings("\n").Split('\n');
+    private readonly string _text = WithoutColors(text).ReplaceLineEndings("\n");
+    private List<string> _lines = [];
+    private int _width;
 
-    public override int Height(Canvas canvas, int width) => (Math.Min(MaxRows, _lines.Length) * canvas.Scaled(RowHeight)) + (2 * canvas.Scaled(Padding));
+    // For tests: the rows as they are shown.
+    public IReadOnlyList<string> Lines => _lines;
+
+    public override int Height(Canvas canvas, int width)
+    {
+        if (_width != width)
+        {
+            _width = width;
+            Wrap(new CodeText(canvas.Fonts.Code.Measure("0"), canvas.Fonts.Code.Measure), width - (2 * canvas.Scaled(Padding)) - canvas.Scaled(ScrollBarWidth));
+        }
+
+        return (Math.Min(MaxRows, _lines.Count) * canvas.Scaled(RowHeight)) + (2 * canvas.Scaled(Padding));
+    }
 
     public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
     {
-        _ = canvas.Area(bounds, focus);
+        _ = canvas.Area(new HotArea(bounds, _ =>
+        {
+            focus();
+            return null;
+        }, at => open(at, [new("Copy", "Ctrl+C", Copy)])));
         canvas.RoundBox(bounds, 6, canvas.Palette.Field, hasFocus ? Palette.Accent : canvas.Palette.FieldBorder);
         var inner = Rectangle.Inflate(bounds, -canvas.Scaled(Padding), -canvas.Scaled(Padding));
         var height = canvas.Scaled(RowHeight);
-        _rows.Layout(_lines.Length, height, inner.Height);
+        _rows.Layout(_lines.Count, height, inner.Height);
         var first = (int)Math.Ceiling(_rows.Y / height);
-        for (var i = first; i < Math.Min(_lines.Length, first + (inner.Height / height)); i++)
+        for (var i = first; i < Math.Min(_lines.Count, first + (inner.Height / height)); i++)
         {
             canvas.Fonts.Code.DrawCode(canvas.Dc, _lines[i], new Rectangle(inner.X, inner.Y + ((i - first) * height), inner.Width, height), canvas.Palette.Text);
         }
 
         canvas.ScrollBar(_rows, inner, focus);
+        // Also without the mouse over it: nothing else says that there is more.
+        canvas.ScrollThumb(_rows, inner);
     }
 
     public override bool Key(int key)
     {
-        if (key is not (Keyboard.Up or Keyboard.Down))
+        if (key == 'C' && Keyboard.IsDown(Keyboard.Control))
         {
-            return false;
+            Copy();
+            return true;
         }
 
-        Scroll(key == Keyboard.Down ? 1 : -1);
-        return true;
+        double? to = key switch
+        {
+            Keyboard.Up => _rows.Y - _rows.RowHeight,
+            Keyboard.Down => _rows.Y + _rows.RowHeight,
+            Keyboard.PageUp => _rows.Y - _rows.View,
+            Keyboard.PageDown => _rows.Y + _rows.View,
+            Keyboard.Home => 0,
+            Keyboard.End => double.MaxValue,
+            _ => null,
+        };
+        if (to is { } y)
+        {
+            _rows.ScrollTo(y);
+        }
+
+        return to != null;
     }
 
     public override void Scroll(int rows) => _rows.ScrollTo(_rows.Y + (rows * _rows.RowHeight));
+
+    // As it was said, not as it is broken here.
+    private void Copy() => copy(_text.ReplaceLineEndings("\r\n"));
+
+    // At the last blank that fits, or within a word that is longer than a row, such as a path.
+    private void Wrap(CodeText measure, int width)
+    {
+        _lines = [];
+        foreach (var line in _text.Split('\n'))
+        {
+            var start = 0;
+            do
+            {
+                var end = measure.End(line, start, width);
+                var blank = end < line.Length ? line.LastIndexOf(' ', end, end - start) : -1;
+                end = blank > start ? blank + 1 : end;
+                _lines.Add(line[start..end]);
+                start = end;
+            }
+            while (start < line.Length);
+        }
+    }
 
     // Many programs colour their output for a console: an escape, a bracket, numbers and one letter. A regular expression would make the program a quarter larger.
     private static string WithoutColors(string text) =>

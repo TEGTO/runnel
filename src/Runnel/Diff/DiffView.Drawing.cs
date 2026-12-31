@@ -158,6 +158,8 @@ internal sealed partial class DiffView
         {
             DrawMarks(canvas, piece);
         }
+
+        DrawCursor(canvas);
     }
 
     private void Fill(Canvas canvas, Rectangle part, uint color) => canvas.Frame.Fill(Rectangle.Intersect(part, _area), color);

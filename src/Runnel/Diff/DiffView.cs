@@ -97,7 +97,7 @@ internal sealed partial class DiffView(DiffActions actions)
 
             // The whole file stays wanted, also of the next one.
             _expansion = _expansion.IsAll ? Expansion.All : Expansion.None;
-            (_diff, _isCurrent, _sidewaysAt) = (value, false, 0);
+            (_diff, _isCurrent, _sidewaysAt, _cursor) = (value, false, 0, -1);
             _digits = Math.Max(MinDigits, $"{value?.Lines.TakeLast(3).Max(l => (int?)Math.Max(l.OldNumber, l.NewNumber)) ?? 0}".Length);
             Build();
         }
@@ -161,6 +161,7 @@ internal sealed partial class DiffView(DiffActions actions)
             return;
         }
 
+        (_press, _menu) = (Press, Menu);
         _ = canvas.Area(new HotArea(area, Press, Menu, Part: Part) { IsText = IsText, TipAt = TipAt });
         canvas.ScrollTrack(Rows, area, actions.RedrawDiff);
         AddSidewaysTrack(canvas, area);

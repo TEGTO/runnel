@@ -26,6 +26,33 @@ internal sealed class RowList
 
     public void ScrollTo(double y) => Y = Math.Clamp(y, 0, Math.Max(0, Content - View));
 
+    // Where a key moves from a row, or null when it doesn't. Headings can't be chosen.
+    public int? Step(int key, int from, int count, Func<int, bool>? canChoose = null)
+    {
+        var page = Math.Max(1, (View / RowHeight) - 1);
+        int? to = key switch
+        {
+            Keyboard.Up => from - 1,
+            Keyboard.Down => from + 1,
+            Keyboard.PageUp => from - page,
+            Keyboard.PageDown => from + page,
+            Keyboard.Home => 0,
+            Keyboard.End => count - 1,
+            _ => null,
+        };
+        if (to is not { } wanted || count == 0)
+        {
+            return null;
+        }
+
+        var target = Math.Clamp(wanted, 0, count - 1);
+        var rows = Enumerable.Range(0, count).Where(i => canChoose?.Invoke(i) != false);
+        // Beyond a heading in the same direction, or back when there is nothing more.
+        return target >= from
+            ? rows.Cast<int?>().FirstOrDefault(i => i >= target) ?? rows.Cast<int?>().LastOrDefault()
+            : rows.Cast<int?>().LastOrDefault(i => i <= target) ?? rows.Cast<int?>().FirstOrDefault();
+    }
+
     public int Top(int row) => (int)(((double)row * RowHeight) - Y);
 
     public int? RowAt(int y) => y >= 0 && y < View && (int)(Y + y) / RowHeight is var row && row < Count ? row : null;

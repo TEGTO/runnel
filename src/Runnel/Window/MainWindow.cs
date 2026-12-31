@@ -14,6 +14,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.Controls;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Runnel.Window;
@@ -148,6 +149,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_TIMER when wParam.Value == DragTimer => Done(DragOn),
         PInvoke.WM_TIMER when wParam.Value == FetchTimer => Done(PlanFetch),
         PInvoke.WM_TIMER => Done(wParam.Value == NoticeTimer ? Forget : ShowTip),
+        PInvoke.WM_MEASUREITEM when _contextMenu is { } menu => Done(() => menu.Measure((MEASUREITEMSTRUCT*)lParam.Value)),
+        PInvoke.WM_DRAWITEM when _contextMenu is { } menu => Done(() => menu.Draw((DRAWITEMSTRUCT*)lParam.Value)),
+        PInvoke.WM_MENUCHAR when _contextMenu is { } menu => menu.Choose((char)(wParam.Value & 0xFFFF), lParam.Value),
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
         PInvoke.WM_CLOSE => Done(Close),
@@ -307,7 +311,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 _ = new ToolTip(dragged, at).Draw(canvas, window);
             }
 
-            _stops = canvas.Stops;
+            (_stops, _stopKeys) = (canvas.Stops, canvas.StopKeys);
             var tip = _tip?.Draw(canvas, window) ?? Rectangle.Empty;
             // Windows has decided already where this frame can be seen, so what was cut out now needs another one.
             var isCut = false;

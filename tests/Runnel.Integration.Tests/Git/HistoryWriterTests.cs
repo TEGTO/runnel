@@ -136,9 +136,30 @@ public sealed class HistoryWriterTests
 
         var stopped = await _writer.CherryPickAsync([Rows()[0]], new Branch("other", string.Empty, default), "main", null, stashes: true);
         await _branches.AbortAsync(new Operation(OperationKind.CherryPick, null, null), null);
-        await _writer.GoBackAsync(stopped);
+        await _writer.AbortedAsync(stopped);
 
         Assert.That((stopped.Outcome, Current(), Text("b.txt"), Text("a.txt")), Is.EqualTo((Outcome.Stopped, "main", "mine", "3")));
+    }
+
+    [Test]
+    public async Task Aborted_BranchHasMovedMeanwhile_StaysThere()
+    {
+        Commit("a2", "a.txt", "2");
+
+        await _writer.AbortedAsync(new Rewrite("main", _repository.Git("rev-parse", "HEAD~1").Trim()) { From = "nowhere", IsNew = true });
+
+        Assert.That(Current(), Is.EqualTo("main"));
+    }
+
+    [Test]
+    public async Task GoBack_NewBranchHasTheOnlyCopyOfACommit_KeepsIt()
+    {
+        _ = _repository.Git("switch", "-q", "-c", "new");
+        _ = _repository.Git("branch", "-f", "main", "main~1");
+
+        await _writer.AbortedAsync(new Rewrite("new", _repository.Git("rev-parse", "HEAD").Trim()) { From = "main", IsNew = true });
+
+        Assert.That((Current(), _repository.Git("branch", "--list", "new").Trim()), Is.EqualTo(("main", "new")));
     }
 
     [Test]

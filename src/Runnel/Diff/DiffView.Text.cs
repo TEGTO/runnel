@@ -93,6 +93,14 @@ internal sealed partial class DiffView
         RevealHit();
     }
 
+    // Which one of how many is shown, or null while nothing is searched for.
+    public string? Found => (_query.Length, _hits.Count) switch
+    {
+        (0, _) => null,
+        (_, 0) => "No results",
+        _ => $"{_hit + 1} of {_hits.Count}",
+    };
+
     // After the last one comes the first.
     public void FindNext(bool isBack)
     {

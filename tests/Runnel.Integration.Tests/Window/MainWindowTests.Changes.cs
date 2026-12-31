@@ -1,4 +1,5 @@
 using Runnel.Changes;
+using Runnel.Diff;
 using Runnel.Git;
 using Runnel.Integration.Tests.Git;
 using Runnel.Window;
@@ -63,12 +64,30 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void List_EndHomeAndPages_MoveTheSelection()
+    {
+        using var repository = WithFiles(100);
+        Open(repository);
+        _ = PixelAt(Client(1, 1));
+
+        List<string> selected = [];
+        foreach (var key in new[] { KeyEnd, KeyHome, KeyPageDown })
+        {
+            Press(key);
+            selected.Add(Changes.Selected!.Path);
+        }
+
+        Assert.That((selected[0], selected[1], string.CompareOrdinal(selected[2], "file 05.txt") > 0), Is.EqualTo(("file 99.txt", "file 00.txt", true)));
+    }
+
+    [Test]
     public void KeysAndWheel_OverTheDiff_ScrollIt()
     {
         using var repository = WithFiles(1);
         Open(repository);
         _ = PixelAt(Client(1, 1));
         var rows = Changes.Diff.Rows;
+        FocusDiff(Changes.Diff);
 
         Press(KeyPageDown);
         var page = rows.Y;
@@ -161,6 +180,18 @@ public sealed partial class MainWindowTests
         _ = SendMessageW(Handle, WmLeftDown, 1, (at.Y << 16) | at.X);
         _ = SendMessageW(Handle, WmLeftUp, 0, (at.Y << 16) | at.X);
         _ = PixelAt(at);
+    }
+
+    // Tab goes there from the list backwards, past the toolbar.
+    private void FocusDiff(DiffView diff)
+    {
+        for (var i = 0; i < 20 && !diff.HasFocus; i++)
+        {
+            Press(KeyTab, KeyShift);
+            _ = PixelAt(Client(1, 1));
+        }
+
+        Assert.That(diff.HasFocus);
     }
 
     private void Press(nint key) => _ = SendMessageW(Handle, WmKeyDown, key, 0);

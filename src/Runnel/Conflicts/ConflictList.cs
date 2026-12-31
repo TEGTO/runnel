@@ -101,6 +101,9 @@ internal sealed class ConflictList(Func<ConflictState> state, ConflictActions ac
         canvas.ScrollBar(_rows, area, focus);
     }
 
+    // With a ring around a button, that is what it presses.
+    public override bool TakesEnter => state() is var now && now.Files.ElementAtOrDefault(_selected) is { } file && (now.Resolved.ContainsKey(file.Path) || !now.IsDone(file));
+
     public override bool Key(int key)
     {
         var files = state().Files;
@@ -110,7 +113,7 @@ internal sealed class ConflictList(Func<ConflictState> state, ConflictActions ac
                 _selected = Math.Clamp(_selected + (key == Keyboard.Down ? 1 : -1), 0, files.Count - 1);
                 _rows.Reveal(_selected);
                 return true;
-            case Keyboard.Space when _selected < files.Count:
+            case Keyboard.Space or Keyboard.Enter when _selected < files.Count:
                 if (state().Resolved.ContainsKey(files[_selected].Path))
                 {
                     actions.Undo(files[_selected]);

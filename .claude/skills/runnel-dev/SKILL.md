@@ -54,6 +54,10 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 - The list of repositories is `repositories.json` beside the settings. Whatever is needed of a repository that isn't open is read from its files (`RepositoryFiles`), without starting Git.
 - Look at every change to the UI in a picture, in both themes; tests alone missed an empty window.
 - Where the PRD says nothing, Desktop Plus decides. Its exact colours and sizes are in `renderer.css` of an installed copy.
+- `Native/ContextMenu` is a menu of Windows whose rows Runnel draws, through `MainWindow.AskMenu`. Windows then knows no first letters, so `WM_MENUCHAR` answers them.
+- Tab: text fields first, then every `Canvas.FocusStop` in the order it is drawn. One with keys of its own (`FocusStop(Func<int, bool>)`, the diff) gets all but Tab and Escape. In a `ListPopup` the filter keeps the keyboard and only the ring moves.
+- What Git doesn't know about a stopped operation (where it came from, what is in the stash) is `Halfway`, saved in `repositories.json`, so that Abort works after a restart.
+- Logs and pictures of authors are in `%LOCALAPPDATA%\runnel-data`, not in the folder of the installer, which every update empties.
 - `TitleBar` computes its layout from sizes alone, for drawing and hit-testing alike. The window has no Windows title bar: `HitTest` in `MainWindow.Frame.cs` tells Windows which part is which.
 - `App/SingleInstance`: a second copy hands its folders to the first and exits. `RUNNEL_HOME` gives a copy its own settings, logs and instance; anything that starts the exe in a test or script must set it (`RunnelProcess.Start` does).
 - `MainWindow.Fetching`: `PlanFetch` decides when the open repository is fetched next. A quiet fetch is in `_quiet`; whatever else works with the remote waits for it. Tests that open a repository set `FetchMinutes = 0`, unless they are about it.
