@@ -8,7 +8,7 @@ Runnel is a small, fast Git client for Windows. It looks and behaves like Deskto
 
 - Platform: Windows 10 1903+ / Windows 11, x64.
 - Works through the Git that is installed. Hooks, LFS, credentials and configuration behave as in the terminal.
-- No accounts, telemetry or update check. The only network traffic is Git's own.
+- No accounts, telemetry or update check. The only network traffic is Git's own and that for pictures of authors (FR-A2), which can be turned off.
 - Licence: MIT.
 
 ## 2. Goals and non-goals
@@ -36,7 +36,7 @@ Runnel must beat SourceGit and Desktop Plus on launch, memory and size. Results 
 
 ### Non-goals (v1)
 
-Merge request and pipeline status, sign-in to hosting services, a built-in merge editor, tabs, several windows, submodule management, avatars, SVG preview, commit message generation, spell checking, an in-app updater, other platforms, localization (English only).
+Merge request and pipeline status, sign-in to hosting services, a built-in merge editor, tabs, several windows, submodule management, SVG preview, commit message generation, spell checking, an in-app updater, other platforms, localization (English only).
 
 ## 3. Technical constraints
 
@@ -188,6 +188,13 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 - FR-O2: The editor can be set per repository.
 - FR-O3: Settings live in `%APPDATA%\runnel`. A corrupt file falls back to the defaults and logs a warning. Writes go to a temporary file that is then swapped in.
 
+### 4.15 People
+
+- FR-A1: Authors have a circle with a picture, or with their initials on a colour made from their name. Initials are there at once; pictures replace them in the background.
+- FR-A2: Pictures are looked up by email without signing in: first where the repository is hosted (GitHub, GitLab, also self-hosted), then at Gravatar. No password or token is ever sent. Those found, and that there is none, are kept on disk for some days.
+- FR-A3: A setting: all sources, only the host of the repository, or only initials. The README says what is sent and where.
+- FR-A4: Co-authors can be added below the commit message, suggested from the authors in the history. They become `Co-Authored-By` lines. The history shows them with their commit.
+
 ## 5. UI
 
 The look is that of Desktop Plus. Where this document says nothing, Desktop Plus decides.
@@ -295,6 +302,7 @@ As in Desktop Plus.
 | M4 | Fetch, pull, push, clone, signing in, branches, merge, rebase onto a branch, force push, conflicts, merge request link | §4.8, §4.11, §4.12; Runnel usable every day |
 | M5 | History, graph, search, tags | §4.6, §4.10; G6 passes |
 | M6 | Rewriting (undo, revert, reset, cherry-pick, squash, reorder), stashes, worktrees | §4.2, §4.7, §4.9; every operation tested with abort |
+| M6b | Pictures of authors, co-authors | §4.15; no slower first frame of the history |
 | M7 | Side by side, syntax colours, image diff | §4.5 |
 | M8 | Status in the repository list, Pull all, background fetch, options | §4.1, §4.14; G8 passes |
 | M9 | Installer, comparison, full parity run, README | All goals pass in `publish.sh`; no open parity defects |
