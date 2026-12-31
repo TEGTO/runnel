@@ -4,57 +4,45 @@
 
 <h1 align="center">Runnel</h1>
 
-A small, fast Git client for Windows that looks like [Desktop Plus](https://github.com/desktop-plus/desktop-plus). One native exe that works through the Git you have installed: no account, no telemetry.
+A small, fast Git client for Windows, heavily inspired by [Desktop Plus](https://github.com/desktop-plus/desktop-plus). No Electron: one native exe that uses only the Windows API and the Git you have installed. No account, no telemetry.
 
-## What it does
+**Windows only:** Windows 10 (version 1903 or later) or Windows 11, 64-bit (x64).
 
-- **Repositories:** a list with groups and pins that says how each one stands; pull all of them at once; they are fetched in the background.
-- **Changes:** commit files, blocks or single lines; discard with the Recycle Bin behind it; amend, undo, co-authors.
-- **Diffs:** in one column or side by side, with changed words, syntax colours, search and pictures.
-- **History:** as a list or a graph of all branches, with a search through all of it.
-- **Rewriting:** squash, reorder, cherry-pick, revert and reset, each with an Undo.
-- **Branches:** switch with your changes, merge, rebase, several named stashes for each branch, tags, worktrees.
-- **Remotes:** fetch, pull, push, clone, forced pushes that don't overwrite the work of others, and links to pull and merge requests.
-- **Conflicts:** a guide through them that can always go back, also after a restart.
-- Everything works with the keyboard, in a dark and a light theme.
+**Not everything from Desktop Plus is here.** Version 1.0.0 has only the features its author uses every day. Others may be added later, or never: use Desktop Plus for those.
 
-What differs from Desktop Plus is in [docs/parity.md](docs/parity.md), and what Runnel is meant to be in [docs/PRD.md](docs/PRD.md).
+**Built heavily with AI.** Not every feature has been fully tested by a human.
+
+| | What you get |
+|---|---|
+| **Repositories** | All of them in one list, with groups and pins, showing which have changes or commits to push and pull; pull them all at once |
+| **Changes** | Commit whole files, blocks or single lines; see diffs in one column or side by side, with syntax colours; stash, amend and undo |
+| **History** | A list, or a graph of all branches, with search; squash, reorder, cherry-pick, revert and reset |
+| **Worktrees** | Create, open and delete them, and switch between them from the toolbar |
+| **Conflicts** | Merge and rebase with a guide through each conflict; you can abort at any point, even after a restart |
+
+![Changed files with ticks beside them, and the diff of a C# file with the changed lines marked](docs/images/changes.png)
+
+![The history in dark mode as a graph of all branches, with the files and the diff of one commit](docs/images/history.png)
+
+![The list of repositories in groups, with arrows for commits to push and pull](docs/images/repositories.png)
+
+![A stopped merge, with the conflicted file and the buttons to continue or abort](docs/images/conflicts.png)
 
 ## Install
 
 You need Windows 10 or 11 (x64) and [Git for Windows](https://git-scm.com/download/win). Download `Runnel-win-Setup.exe` from the [latest release](https://github.com/TEGTO/runnel/releases/latest) and run it. It installs for your user only and needs no administrator. It is not signed, so Windows may warn you first.
 
-Runnel looks for new versions on GitHub, downloads them in the background and installs them when you close it. This can be turned off in the options under Updates; then run a newer Setup.exe over it. Uninstalling keeps your settings in `%APPDATA%\runnel`.
-
-## Compared
-
-The same repository (6,500 commits, 5,200 files, 60 of them changed) opened in each client, medians of 5 runs with `tools/compare-clients.ps1` on one computer:
+## Compared with other clients
 
 | | Runnel | SourceGit 2026.26 | Desktop Plus 4.0.2 |
 |---|---|---|---|
-| Start until everything is shown | **0.10 s** | 0.64 s | 1.73 s |
-| Private memory | **14 MB** | 148 MB | 369 MB |
-| CPU when idle, per second | **0 ms** | 47 ms | 16 ms |
+| Start until everything is shown | **0.33 s** | 1.19 s | 2.87 s |
+| Private memory | **16 MB** | 149 MB | 360 MB |
+| CPU when idle, per second | 0 ms | 23 ms | 0 ms |
 | Processes | 1 | 1 | 4 |
-| On disk | **4.5 MB** | 70 MB | 639 MB |
+| On disk | **4.8 MB** | 70 MB | 639 MB |
 
-`git status` alone took 34 ms. SourceGit opens on the history, which is more to load than a list of changes.
-
-Where the others are ahead:
-
-- Both run on macOS and Linux, too. Runnel is for Windows only.
-- Desktop Plus signs in to GitHub, GitLab, Bitbucket and others, lists your repositories there and shows the state of pull requests and their checks. Runnel has no accounts.
-- Desktop Plus compares branches. Runnel does not.
-- SourceGit manages submodules, Git LFS and several remotes, and shows blame and the history of a file. Runnel does not.
-
-## Pictures of authors
-
-Runnel shows a picture beside each author. To find it, it sends the email address of the author, but never a password, a token or a cookie:
-
-- to the host of the repository. GitHub (`avatars.githubusercontent.com`) and GitLab, also your own, get the address as it is. They know it already if the commits were pushed there.
-- to [Gravatar](https://gravatar.com) if the host has no picture. It gets only a SHA-256 hash of the address, from which an address can still be guessed.
-
-What was found, and that there is nothing, is kept for 7 days in `%LOCALAPPDATA%\runnel-data\pictures`. **File > Options** limits this to the host of the repository, or turns it off: then there are only initials, and Runnel connects to nothing but your Git remotes.
+<sub>Medians of 5 launches on one machine with a generated repository (6,500 commits, 5,200 files, 60 of them changed), measured by `tools/compare-clients.ps1`. An illustration, not a proper benchmark.</sub>
 
 ## Build it yourself
 
