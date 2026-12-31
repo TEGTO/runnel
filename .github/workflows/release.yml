@@ -85,4 +85,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: gh release create "v$VERSION" artifacts/releases/* --title "Runnel $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"
+        run: gh release create "v$VERSION" artifacts/releases/{Runnel-win-Setup.exe,releases.win.json,"Runnel-$VERSION-full.nupkg"} --title "Runnel $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"
