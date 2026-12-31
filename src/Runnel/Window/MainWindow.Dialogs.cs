@@ -1,7 +1,6 @@
 using Runnel.Git;
 using Runnel.Native;
 using Runnel.Repositories;
-using Runnel.Settings;
 using System.Drawing;
 
 namespace Runnel.Window;
@@ -216,6 +215,12 @@ internal sealed partial class MainWindow
                 return;
             }
 
+            if (_syncs.ContainsKey(path))
+            {
+                dialog.Fail("Git is still working in this repository. Try again when it has finished.");
+                return;
+            }
+
             dialog.Wait();
             // Git running in it would keep the folder from being moved.
             var worker = string.Equals(path, _path, StringComparison.OrdinalIgnoreCase) ? _worker : null;
@@ -226,7 +231,7 @@ internal sealed partial class MainWindow
                 _worker = null;
             }
 
-            Do(() => Task.WhenAll(worker?.Stopped ?? Task.CompletedTask, _writingIn == path ? _writing : Task.CompletedTask), _ =>
+            Do(() => Task.WhenAll(worker?.Stopped ?? Task.CompletedTask, _writingIn == path ? _writing : Task.CompletedTask, _quiet.GetValueOrDefault(path) ?? Task.CompletedTask), _ =>
             {
                 if (Shell.Recycle(Handle, path))
                 {
@@ -254,23 +259,6 @@ internal sealed partial class MainWindow
             ClosePopup();
             OpenRepositoryList();
         }).IsReady = () => group.Value.Trim().Length > 0;
-    }
-
-    private void ShowOptions()
-    {
-        // In the order of the Theme enumeration.
-        var theme = new ChoiceField("Theme", ["As in Windows", "Dark", "Light"], (int)_settings.Theme);
-        var editor = new ChoiceField("Editor", [.. _editors.Select(e => e.Name)], Math.Max(0, _editors.ToList().FindIndex(e => e == ChosenEditor)));
-        var order = new ChoiceField("Sort branches", ["Last changed", "Alphabetical"], _settings.SortsBranchesByName ? 1 : 0);
-        // In the order of the PictureSource enumeration.
-        var pictures = new ChoiceField("Pictures of authors", ["From the host of the repository and Gravatar", "Only from the host of the repository", "None, only initials"], (int)_settings.Pictures);
-        Ask("Options", _editors.Count == 0 ? [theme, order, pictures] : [theme, editor, order, pictures], "Save", _ =>
-        {
-            ClosePopup();
-            SaveSettings(_settings with { Theme = (Theme)theme.Chosen, SortsBranchesByName = order.Chosen == 1, Pictures = (PictureSource)pictures.Chosen, Editor = _editors.Count == 0 ? _settings.Editor : _editors[editor.Chosen].Name });
-            UsePictures();
-            ApplyTheme();
-        });
     }
 
     private void ShowAbout() => Ask("About Runnel", [new TextLines($"Runnel {Version}\n\nA small, fast Git client. Its look is that of Desktop Plus.\nLicences are in THIRD-PARTY-NOTICES.txt beside Runnel.exe.")], "Close", _ => ClosePopup()).HasCancel = false;

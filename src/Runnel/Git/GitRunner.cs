@@ -28,6 +28,8 @@ internal sealed class GitRunner(GitExecutable git, Questioner? questioner = null
 {
     private const int BufferBytes = 64 * 1024;
 
+    public string Program => git.FilePath;
+
     private readonly (string Name, string? Value)[] _variables = VariablesFor(git, questioner);
 
     private readonly string _environment = ChildProcess.Environment(VariablesFor(git, questioner));

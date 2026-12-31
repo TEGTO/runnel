@@ -471,6 +471,24 @@ With both versions of a file, colours and changed words, on the hardware of M6b:
 - "Code side by side" is a new test with the most there is to draw: 4000 lines of C#, every other one with changed words.
 - The diff is shown before the whole file is read; colours follow.
 
+### M8
+
+The computer was slower than on the day of M7, so both builds were measured in turns with the same repository, ten times each. The rest was measured once, only with M8.
+
+| Goal | M8 | M7, same day |
+|---|---|---|
+| G1 | 77 to 87 ms, median 86 ms | 74 to 88 ms, median 79 ms |
+| G2 | 114 to 137 ms, median 125 ms; `git status` alone 59 ms | 125 to 137 ms, median 128 ms; 59 ms |
+| G4 | 21 ms for 95% of the switches | |
+| G5 | 14 ms for 95% of frames while selecting files | |
+| G6 | 9 ms for the history, 5 ms for the diff, 7 ms for code side by side | |
+| G7 | 17 MB | |
+| G8 | 0 ms in 10 s | |
+| G9 | 4.3 MB | 4.1 MB |
+
+- The window may be drawn a few milliseconds later than in M7; the ranges overlap too much to be sure. The files are visible as early as before.
+- Waiting for the next fetch is a timer of Windows, so it costs nothing in between.
+
 ## 13. Open questions
 
 None.

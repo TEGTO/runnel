@@ -6,7 +6,7 @@
 
 A small, fast Git client for Windows that looks like [Desktop Plus](https://github.com/desktop-plus/desktop-plus). One native exe that works through the Git you have installed: no account, no telemetry.
 
-**Status:** early development. So far it keeps a list of your repositories, commits changes down to single lines, fetches, pulls, pushes and clones, works with branches, helps to resolve conflicts, shows and searches the history, also as a graph, rewrites it, and knows stashes, worktrees and co-authors. Changes are shown in one column or side by side, with syntax colours and pictures. What it will do is in [docs/PRD.md](docs/PRD.md).
+**Status:** early development. So far it keeps a list of your repositories, commits changes down to single lines, fetches, pulls, pushes and clones, works with branches, helps to resolve conflicts, shows and searches the history, also as a graph, rewrites it, and knows stashes, worktrees and co-authors. Changes are shown in one column or side by side, with syntax colours and pictures. The list of repositories says how each of them stands, all can be pulled at once, and the open one is fetched in the background. What it will do is in [docs/PRD.md](docs/PRD.md).
 
 ## Pictures of authors
 

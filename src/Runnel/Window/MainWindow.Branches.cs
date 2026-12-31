@@ -393,6 +393,23 @@ internal sealed partial class MainWindow
 
     private static string Count(int number, string what) => number == 1 ? $"1 {what}" : $"{number} {what}s";
 
+    private void UpdateFrom(Branch source, Branch current)
+    {
+        if (_settings.UpdatesByRebase && current.Upstream != null)
+        {
+            // It says that a force push will be needed.
+            AskForBranch(isRebase: true, source.Name);
+        }
+        else if (_settings.UpdatesByRebase)
+        {
+            AskAboutChanges("rebase", _ => Rebase(source, current));
+        }
+        else
+        {
+            Merge(source, current);
+        }
+    }
+
     private void Merge(Branch branch, Branch current)
     {
         ChangeBranches("Merging", "Merge failed", writer => writer.MergeAsync(branch.Name), outcome =>

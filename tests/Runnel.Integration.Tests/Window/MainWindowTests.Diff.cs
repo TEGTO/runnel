@@ -46,7 +46,7 @@ public sealed partial class MainWindowTests
         repository.Write("file 00.txt", "one\n");
         repository.Commit();
         repository.Write("file 00.txt", "two\n");
-        using var window = new MainWindow(new Runnel.Settings.AppSettings { Window = Place, Diff = new DiffOptions { HidesWhitespace = true } }, new WindowServices(s => _saved = s, _book, new GitRunner(GitExecutable.Find()!)));
+        using var window = new MainWindow(new Runnel.Settings.AppSettings { FetchMinutes = 0, Window = Place, Diff = new DiffOptions { HidesWhitespace = true } }, new WindowServices(s => _saved = s, _book, new GitRunner(GitExecutable.Find()!)));
         window.Show();
         window.Open(repository.Root, Started(repository));
         PumpUntil(() => window.Changes!.Diff.Diff != null);

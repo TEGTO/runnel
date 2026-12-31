@@ -1,3 +1,4 @@
+using Runnel.App;
 using Runnel.Diff;
 using Runnel.Settings;
 using Runnel.Tests.Shared;
@@ -22,7 +23,7 @@ public sealed class SettingsStoreTests
     [Test]
     public void Save_ChangedSettings_LoadReturnsThem()
     {
-        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, IsTree = true, Pictures = PictureSource.Host, Editor = "Zed", Diff = new DiffOptions { IsSplit = true, HidesWhitespace = true, WrapsLines = false }, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
+        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, IsTree = true, Pictures = PictureSource.Host, Editor = "Zed", Terminal = Terminal.GitBash, FetchMinutes = 15, UpdatesByRebase = true, Diff = new DiffOptions { IsSplit = true, HidesWhitespace = true, WrapsLines = false }, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
 
         SettingsStore.Save(_path, settings);
 
@@ -44,6 +45,14 @@ public sealed class SettingsStoreTests
             Assert.That(warning, Is.Not.Null);
         }
     }
+
+    [TestCase("0", 0)]
+    [TestCase("-3", 0)]
+    [TestCase("1", 5)]
+    [TestCase("1e9", 1440)]
+    [TestCase("true", 60)]
+    public void Deserialize_TimeBetweenFetches_StaysWithinItsLimits(string value, int expected) =>
+        Assert.That(SettingsStore.Deserialize($$"""{ "FetchMinutes": {{value}} }""").FetchMinutes, Is.EqualTo(expected));
 
     [TestCase("[]")]
     [TestCase("""{ "Theme": "Pink", "Newer": 1 }""")]

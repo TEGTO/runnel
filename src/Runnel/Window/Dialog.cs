@@ -27,15 +27,19 @@ internal sealed class Dialog : Popup
     private readonly int _width;
     private readonly bool _isDangerous;
     private readonly Action _submit;
-    private readonly IReadOnlyList<DialogField> _fields;
+    private readonly IReadOnlyList<DialogField> _all;
+    // With several pages. It stands beside their fields and gets the keyboard before them.
+    private readonly PageTabs? _tabs;
     private (string Text, Action Click)? _wayOut;
     // Of the fields that can have the keyboard, then the two buttons.
     private int _focus;
 
     public Dialog(PopupHost host, string title, IReadOnlyList<DialogField> fields, string answer, Action submit, int width = 400, bool isDangerous = false)
     {
-        (_host, _title, _fields, _answer, _submit, _width, _isDangerous) = (host, title, fields, answer, submit, width, isDangerous);
-        foreach (var field in fields)
+        (_host, _title, _answer, _submit, _width, _isDangerous) = (host, title, answer, submit, width, isDangerous);
+        _tabs = fields is [PageTabs tabs] ? tabs : null;
+        _all = _tabs == null ? fields : [_tabs, .. _tabs.Pages.SelectMany(p => p.Fields)];
+        foreach (var field in _all)
         {
             field.Attach(host, Key);
         }
@@ -51,9 +55,13 @@ internal sealed class Dialog : Popup
 
     public override InlineEdit? Edit => Focused?.Edit;
 
-    public override InlineEdit? EditOf(HWND window) => _fields.FirstOrDefault(f => f.Edit?.Handle == window)?.Edit;
+    public override InlineEdit? EditOf(HWND window) => _all.FirstOrDefault(f => f.Edit?.Handle == window)?.Edit;
 
-    public IReadOnlyList<DialogField> Fields => _fields;
+    // Of the page that is open.
+    public IReadOnlyList<DialogField> Fields => _tabs?.Fields ?? _all;
+
+    // For tests: null with a single page.
+    public PageTabs? Tabs => _tabs;
 
     // Said below the fields, with what else can be done about it.
     public string? Error { get; private set; }
@@ -89,7 +97,7 @@ internal sealed class Dialog : Popup
     // While something is being done the answer can't be given again.
     public bool IsBusy { get; private set; }
 
-    private List<DialogField> Focusable => [.. _fields.Where(f => f.CanFocus)];
+    private List<DialogField> Focusable => [.. _tabs == null ? [] : new[] { _tabs }, .. Fields.Where(f => f.CanFocus)];
 
     private DialogField? Focused => Focusable.ElementAtOrDefault(_focus);
 
@@ -122,12 +130,13 @@ internal sealed class Dialog : Popup
         var padding = canvas.Scaled(Padding);
         var gap = canvas.Scaled(Gap);
         var indent = _isDangerous ? canvas.Scaled(WarningWidth) : 0;
+        indent += _tabs == null ? 0 : canvas.Scaled(PageTabs.Width) + padding;
         var inner = canvas.Scaled(_width) - (2 * padding) - indent;
-        var heights = _fields.Select(f => f.Height(canvas, inner)).ToList();
+        var heights = Fields.Select(f => f.Height(canvas, inner)).ToList();
         var iconWidth = canvas.Scaled(Icons.Side + 5);
         var linkHeight = _wayOut == null ? 0 : canvas.Scaled(LinkHeight + LinkGap);
         var errorHeight = Error == null ? 0 : canvas.Fonts.Small.HeightOf(Error, inner - iconWidth) + linkHeight + gap;
-        var height = canvas.Scaled(HeaderHeight + FooterHeight) + (2 * padding) + heights.Sum() + (gap * (heights.Count(h => h > 0) - 1)) + errorHeight;
+        var height = canvas.Scaled(HeaderHeight + FooterHeight) + (2 * padding) + ContentHeight(canvas, inner, gap) + errorHeight;
         var box = new Rectangle(window.X + ((window.Width - canvas.Scaled(_width)) / 2), window.Y + ((window.Height - height) / 2), canvas.Scaled(_width), height);
         canvas.RoundBox(box, 6, canvas.Palette.Background, canvas.Palette.Line);
         DrawHeader(canvas, box with { Height = canvas.Scaled(HeaderHeight) });
@@ -139,9 +148,16 @@ internal sealed class Dialog : Popup
             canvas.Icon(Icons.Warning, new Rectangle(box.X + padding, top, canvas.Scaled(WarningSide), canvas.Scaled(WarningSide)), canvas.Palette.Modified, WarningSide);
         }
 
-        for (var i = 0; i < _fields.Count; i++)
+        if (_tabs != null)
         {
-            var field = _fields[i];
+            var column = new Rectangle(box.X + (padding / 2), top - (padding / 2), canvas.Scaled(PageTabs.Width), 0);
+            _tabs.Draw(canvas, column, _tabs == Focused, () => FocusOn(_tabs));
+            canvas.Fill(Rectangle.FromLTRB(column.Right + (padding / 2), box.Top + canvas.Scaled(HeaderHeight), column.Right + (padding / 2) + canvas.Scaled(1), box.Bottom - canvas.Scaled(FooterHeight)), canvas.Palette.Line);
+        }
+
+        for (var i = 0; i < Fields.Count; i++)
+        {
+            var field = Fields[i];
             field.Draw(canvas, new Rectangle(left, top, inner, heights[i]), field == Focused, () => FocusOn(field));
             top += heights[i] == 0 ? 0 : heights[i] + gap;
         }
@@ -201,7 +217,7 @@ internal sealed class Dialog : Popup
 
     public override void Scroll(int rows)
     {
-        foreach (var field in _fields)
+        foreach (var field in Fields)
         {
             field.Scroll(rows);
         }
@@ -218,7 +234,7 @@ internal sealed class Dialog : Popup
 
     protected override void Dispose(bool disposing)
     {
-        foreach (var field in _fields)
+        foreach (var field in _all)
         {
             field.Dispose();
         }
@@ -226,6 +242,18 @@ internal sealed class Dialog : Popup
         Closed();
 
         base.Dispose(disposing);
+    }
+
+    // Of the tallest page, so that the dialog stays as it is when another one is opened.
+    private int ContentHeight(Canvas canvas, int width, int gap)
+    {
+        return _tabs == null ? HeightOf(Fields) : Math.Max(_tabs.Height(canvas, width), _tabs.Pages.Max(p => HeightOf(p.Fields)));
+
+        int HeightOf(IReadOnlyList<DialogField> fields)
+        {
+            var heights = fields.Select(f => f.Height(canvas, width)).Where(h => h > 0).ToList();
+            return heights.Sum() + (gap * (heights.Count - 1));
+        }
     }
 
     private void DrawHeader(Canvas canvas, Rectangle header)

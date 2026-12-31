@@ -26,6 +26,10 @@ public sealed class SyncStepTests
     }
 
     [Test]
+    public void For_FetchHasFailed_SaysSo() =>
+        Assert.That(SyncStep.For(new RepositoryStatus("here", "main", "origin/main", 0, 0, []), Published, null, Now, failedAt: Now.AddHours(-1)).Description, Is.EqualTo("Fetch failed 1 hour ago"));
+
+    [Test]
     public void For_OnlyNewTags_OffersAPush() =>
         Assert.That(SyncStep.For(new RepositoryStatus("here", "main", "origin/main", 0, 0, []), Published, null, Now, newTags: 1).Action, Is.EqualTo(SyncAction.Push));
 

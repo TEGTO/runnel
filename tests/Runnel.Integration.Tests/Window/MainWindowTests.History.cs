@@ -107,6 +107,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => History.Commits.Count == 1 && History.Selected.Count == 1);
         _ = PixelAt(Client(1, 1));
         var found = History.Commits[0].Summary;
+        Shortcut('F', KeyControl);
         SendToField(History.Search, KeyEscape);
         PumpUntil(() => History.Commits.Count == 20);
 

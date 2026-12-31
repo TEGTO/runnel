@@ -2,6 +2,7 @@ using Runnel.Settings;
 using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -17,6 +18,8 @@ internal sealed unsafe partial class MainWindow
 
     private CaptionButton? _hovered;
     private CaptionButton? _pressed;
+    // Where the window was before it filled the screen. Null while it doesn't.
+    private WindowPlace? _placeBefore;
 
     private bool IsMaximized => PInvoke.IsZoomed(Handle);
 
@@ -24,12 +27,43 @@ internal sealed unsafe partial class MainWindow
     {
         get
         {
+            if (_placeBefore != null)
+            {
+                return _placeBefore;
+            }
+
             var placement = new WINDOWPLACEMENT { length = (uint)sizeof(WINDOWPLACEMENT) };
             _ = PInvoke.GetWindowPlacement(Handle, &placement);
             var normal = placement.rcNormalPosition;
             var isMaximized = placement.showCmd == SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED || (placement.showCmd == SHOW_WINDOW_CMD.SW_SHOWMINIMIZED && placement.flags.HasFlag(WINDOWPLACEMENT_FLAGS.WPF_RESTORETOMAXIMIZED));
             return new WindowPlace(normal.left, normal.top, normal.Width, normal.Height, isMaximized);
         }
+    }
+
+    // Over the task bar too. The title bar stays, because it has the menus.
+    public void ToggleFullScreen()
+    {
+        if (_placeBefore is { } before)
+        {
+            _placeBefore = null;
+            _ = PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE, PInvoke.GetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE) | (nint)WINDOW_STYLE.WS_OVERLAPPEDWINDOW);
+            RestorePlace(before);
+            _ = PInvoke.ShowWindow(Handle, before.IsMaximized ? SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED : SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+            return;
+        }
+
+        var place = Place;
+        if (place.IsMaximized)
+        {
+            _ = PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+        }
+
+        _placeBefore = place;
+        var info = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+        _ = PInvoke.GetMonitorInfo(PInvoke.MonitorFromWindow(Handle, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST), &info);
+        _ = PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE, PInvoke.GetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE) & ~(nint)WINDOW_STYLE.WS_OVERLAPPEDWINDOW);
+        var screen = info.rcMonitor;
+        _ = PInvoke.SetWindowPos(Handle, HWND.Null, screen.left, screen.top, screen.Width, screen.Height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
     }
 
     public void BringToFront()
@@ -86,7 +120,7 @@ internal sealed unsafe partial class MainWindow
 
         var width = ClientSize.Width;
         var zone = (int)(TopResizeZone * _dpiScale);
-        if (!IsMaximized && at.Y < zone)
+        if (!IsMaximized && _placeBefore == null && at.Y < zone)
         {
             var right = at.X >= width - zone ? PInvoke.HTTOPRIGHT : PInvoke.HTTOP;
             return (nint)(at.X < zone ? PInvoke.HTTOPLEFT : right);
@@ -97,7 +131,7 @@ internal sealed unsafe partial class MainWindow
             CaptionButton.Minimize => PInvoke.HTMINBUTTON,
             CaptionButton.Maximize => PInvoke.HTMAXBUTTON, // Windows 11 shows its window layouts there
             CaptionButton.Close => PInvoke.HTCLOSE,
-            null when at.X < _menusEnd || _popup is MenuPopup => PInvoke.HTCLIENT,
+            null when at.X < _menusEnd || _popup is MenuPopup || _placeBefore != null => PInvoke.HTCLIENT,
             null or _ => PInvoke.HTCAPTION,
         });
     }
@@ -134,7 +168,11 @@ internal sealed unsafe partial class MainWindow
 
     private void Release(CaptionButton button)
     {
-        if (button == _pressed)
+        if (button == _pressed && button == CaptionButton.Maximize && _placeBefore != null)
+        {
+            ToggleFullScreen();
+        }
+        else if (button == _pressed)
         {
             var command = button switch
             {

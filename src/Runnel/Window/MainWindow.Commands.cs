@@ -22,7 +22,7 @@ internal sealed partial class MainWindow
         new("Clo&ne repository…", "Ctrl+Shift+O", AskToClone),
         null,
         new("&Options…", "Ctrl+,", ShowOptions),
-        new("Repository options…", "Ctrl+Shift+,", null),
+        new("Repository options…", "Ctrl+Shift+,", ListedPath is { } listed && _services.Book.Find(listed) is { } open ? () => ShowRepositoryOptions(open) : null),
         null,
         new("E&xit", "Alt+F4", Close),
     ]);
@@ -60,7 +60,7 @@ internal sealed partial class MainWindow
             ShowTab(isHistory: false);
             _changes.Filter!.Focus();
         })),
-        new("Toggle &full screen", "F11", null),
+        new("Toggle &full screen", "F11", ToggleFullScreen),
     ]);
 
     private Menu RepositoryMenu => new("Repository",
@@ -68,10 +68,11 @@ internal sealed partial class MainWindow
         new(NextStep?.Action == SyncAction.ForcePush ? "Force &push…" : "&Push", "Ctrl+P", ForRemote(NextStep?.Action == SyncAction.ForcePush ? SyncAction.ForcePush : SyncAction.Push)),
         new("Pu&ll", "Ctrl+Shift+P", ForRemote(SyncAction.Pull)),
         new("&Fetch", "Ctrl+Shift+T", ForRemote(SyncAction.Fetch)),
+        new("Pull all repositories", string.Empty, PullEverything),
         new("&Remove…", "Ctrl+Backspace", ForOpen(AskToRemove)),
         null,
         new("&View in your browser", "Ctrl+Shift+G", WebPage(_path) is { } page ? () => Shell.Open(page) : null),
-        new("O&pen in PowerShell", "Ctrl+`", ForOpenFolder(OpenShell)),
+        new($"O&pen in {Terminals.NameOf(ChosenTerminal)}", "Ctrl+`", ForOpenFolder(OpenShell)),
         new("Show in E&xplorer", "Ctrl+Shift+F", ForOpenFolder(folder => Shell.Open(folder))),
         new($"&Open in {ChosenEditor?.Name ?? "editor"}", "Ctrl+Shift+A", OpenInEditor),
         null,
@@ -87,7 +88,7 @@ internal sealed partial class MainWindow
         new("Discard all changes…", "Ctrl+Shift+Backspace", DiscardAll),
         new("&Stash all changes…", "Ctrl+Shift+S", ForStash()),
         null,
-        new($"&Update from {UpdateSource?.Name ?? "default branch"}", "Ctrl+Shift+U", UpdateSource is { } source ? ForCurrentBranch(current => Merge(source, current)) : null),
+        new($"&Update from {UpdateSource?.Name ?? "default branch"}", "Ctrl+Shift+U", UpdateSource is { } source ? ForCurrentBranch(current => UpdateFrom(source, current)) : null),
         new("&Merge into current branch…", "Ctrl+Shift+M", ForCurrentBranch(_ => AskForBranch(isRebase: false))),
         new("R&ebase current branch…", "Ctrl+Shift+E", ForCurrentBranch(_ => AskForBranch(isRebase: true))),
         null,
@@ -126,7 +127,7 @@ internal sealed partial class MainWindow
             new("Copy repo path", string.Empty, () => Shell.CopyText(Handle, repository.Path)),
             null,
             new("View in your browser", string.Empty, WebPage(repository.Path) is { } page ? () => Shell.Open(page) : null),
-            new("Open in PowerShell", string.Empty, isThere ? () => OpenShell(repository.Path) : null),
+            new($"Open in {Terminals.NameOf(ChosenTerminal)}", string.Empty, isThere ? () => OpenShell(repository.Path) : null),
             new("Show in Explorer", string.Empty, isThere ? () => Shell.Open(repository.Path) : null),
             null,
             new("Remove…", string.Empty, () => AskToRemove(repository.Path)),
@@ -175,6 +176,4 @@ internal sealed partial class MainWindow
     private Action? ForOpenFolder(Action<string> action) => _isMissing ? null : ForOpen(action);
 
     private static string? WebPage(string? path) => path != null && RepositoryFiles.IsRoot(path) ? RepositoryFiles.ReadRemote(path)?.WebPage : null;
-
-    private static void OpenShell(string folder) => Shell.Open("powershell.exe", folder);
 }

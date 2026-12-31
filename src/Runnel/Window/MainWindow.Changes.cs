@@ -23,9 +23,12 @@ internal sealed partial class MainWindow
     private string? _writeTitle;
     private GitProgress _writeProgress = new("Hang on…", null);
 
-    private Editor? ChosenEditor => _editors.FirstOrDefault(e => e.Name == _settings.Editor) ?? (_editors.Count > 0 ? _editors[0] : null);
+    private Editor? ChosenEditorOfAll => Editors.Named(_settings.Editor, _editors) ?? (_editors.Count > 0 ? _editors[0] : Editors.DefaultProgram);
 
-    private Action? OpenInEditor => _path != null && !_isMissing && ChosenEditor is { } editor ? () => Shell.Run(editor.Program, _path) : null;
+    // For the open repository.
+    private Editor? ChosenEditor => (ListedPath is { } listed ? Editors.Named(_services.Book.Find(listed)?.Editor, _editors) : null) ?? ChosenEditorOfAll;
+
+    private Action? OpenInEditor => _path != null && !_isMissing && ChosenEditor is { } editor ? () => OpenWith(editor, _path) : null;
 
     private IReadOnlyList<Suggestion> Suggestions =>
     [
@@ -470,7 +473,7 @@ internal sealed partial class MainWindow
             new(paths.Count == 1 ? $"Copy relative {Kind()} path" : "Copy relative paths", string.Empty, () => Shell.CopyText(Handle, string.Join("\r\n", paths.Select(p => p.Replace('/', '\\'))))),
             null,
             new("Show in Explorer", string.Empty, first == null ? null : () => Shell.ShowInExplorer(first)),
-            new($"Open in {ChosenEditor?.Name ?? "editor"}", string.Empty, first != null && ChosenEditor is { } editor ? () => Shell.Run(editor.Program, [.. full.Where(Path.Exists).Take(MaxListed)]) : null),
+            new($"Open in {ChosenEditor?.Name ?? "editor"}", string.Empty, first != null && ChosenEditor is { } editor ? () => OpenWith(editor, [.. full.Where(Path.Exists).Take(MaxListed)]) : null),
             new("Open with default program", string.Empty, only != null && first != null ? () => OpenFile(first) : null),
         ];
 

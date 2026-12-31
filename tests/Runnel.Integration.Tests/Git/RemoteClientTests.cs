@@ -224,6 +224,41 @@ public sealed class RemoteClientTests
     }
 
     [Test]
+    public async Task Fetch_NobodyAskedForIt_FailsInsteadOfAskingForAPassword()
+    {
+        using var host = new HttpListener();
+        var port = FreePort();
+        host.Prefixes.Add($"http://127.0.0.1:{port}/");
+        host.Start();
+        _ = Task.Run(async () =>
+        {
+            while (host.IsListening)
+            {
+                var context = await host.GetContextAsync();
+                context.Response.StatusCode = 401;
+                context.Response.AddHeader("WWW-Authenticate", "Basic realm=\"test\"");
+                context.Response.Close();
+            }
+        });
+        using var listening = new CancellationTokenSource();
+        var pipe = $"runnel-test-{Guid.NewGuid():N}";
+        var questions = new List<string>();
+        var listener = Questions.ListenAsync(pipe, question =>
+        {
+            questions.Add(question);
+            return Task.FromResult<string?>("x");
+        }, listening.Token);
+        var git = new GitRunner(GitExecutable.Find()!, new Questioner(Path.Combine(TestContext.CurrentContext.TestDirectory, "Runnel.exe").Replace('\\', '/'), Questions.Variable, pipe));
+        _ = _repository.Git("remote", "set-url", "origin", $"http://127.0.0.1:{port}/x.git");
+
+        await Assert.ThatAsync(async () => await new RemoteClient(git, _repository.Root, null, default).FetchAsync("origin"), Throws.TypeOf<GitException>());
+        await listening.CancelAsync();
+        await listener;
+
+        Assert.That(questions, Is.Empty);
+    }
+
+    [Test]
     public async Task PassQuestion_RefusedOrNobodyThere_Fails()
     {
         using var listening = new CancellationTokenSource();

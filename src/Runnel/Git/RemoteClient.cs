@@ -10,12 +10,16 @@ internal sealed record PushRequest(string Remote, string Branch, string RemoteNa
 internal sealed class RejectedException(string message) : GitException(message);
 
 // Everything that talks to a remote. None of it touches files or the index, so it may run beside a commit.
-internal sealed class RemoteClient(GitRunner git, string root, Action<GitProgress> report, CancellationToken cancel)
+// Without a report it is something nobody has asked for: it fails instead of asking for a password, and ends by itself when Runnel is closed.
+internal sealed class RemoteClient(GitRunner git, string root, Action<GitProgress>? report, CancellationToken cancel)
 {
     private const int MaxOutput = 64 << 20;
 
+    // For Git itself, for SSH and for the credential manager of Git for Windows.
+    private static readonly (string, string?)[] Silent = [("GIT_ASKPASS", string.Empty), ("SSH_ASKPASS", string.Empty), ("SSH_ASKPASS_REQUIRE", "never"), ("GCM_INTERACTIVE", "never")];
+
     // Branches that the remote has no more are forgotten here too.
-    public Task FetchAsync(string remote) => RunAsync(["fetch", "--progress", "--prune", "--", remote]);
+    public Task FetchAsync(string remote) => RunAsync(["fetch", report == null ? "--quiet" : "--progress", "--prune", "--", remote]);
 
     public Task PushAsync(PushRequest request)
     {
@@ -106,7 +110,7 @@ internal sealed class RemoteClient(GitRunner git, string root, Action<GitProgres
 
     private async Task RunAsync(string[] arguments)
     {
-        var output = await git.RunAsync(root, arguments, MaxOutput, cancel, report: report);
+        var output = await git.RunAsync(root, arguments, MaxOutput, cancel, report: report, variables: report == null ? Silent : null);
         if (output.ExitCode != 0 && output.Error.Contains("[rejected]", StringComparison.Ordinal))
         {
             throw new RejectedException(output.Error.Trim());

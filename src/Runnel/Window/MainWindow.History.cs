@@ -136,7 +136,7 @@ internal sealed partial class MainWindow
             new("Copy relative file path", string.Empty, () => Shell.CopyText(Handle, file.Path.Replace('/', '\\'))),
             null,
             new("Show in Explorer", string.Empty, isThere ? () => Shell.ShowInExplorer(full) : null),
-            new($"Open in {ChosenEditor?.Name ?? "editor"}", string.Empty, isThere && ChosenEditor is { } editor ? () => Shell.Run(editor.Program, full) : null),
+            new($"Open in {ChosenEditor?.Name ?? "editor"}", string.Empty, isThere && ChosenEditor is { } editor ? () => OpenWith(editor, full) : null),
             new("Open with default program", string.Empty, isThere ? () => OpenFile(full) : null),
         ];
     }

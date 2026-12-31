@@ -79,7 +79,7 @@ internal sealed partial class MainWindow
 
         _worker?.Dispose();
         (_worker, _path, _isMissing, _problem) = (worker, path, worker == null, null);
-        _focusedStop = -1;
+        (_focusedStop, _isJustOpened) = (-1, true);
         // Only its branches: an operation that has stopped may be finished by now.
         _branches = worker == null ? null : _knownBranches.GetValueOrDefault(path);
         (_conflicts, _news) = ([], null);
@@ -311,6 +311,7 @@ internal sealed partial class MainWindow
         _services.Book.Remove(path);
         _ = _known.Remove(path);
         _ = _knownBranches.Remove(path);
+        _ = _states.Remove(path);
         if (!string.Equals(path, _path, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -350,14 +351,14 @@ internal sealed partial class MainWindow
                 }
             },
             at => Choose(at, AddItems),
-            (repository, at) => Choose(at, ItemsFor(repository)));
-        OpenPopup(() => new RepositoryPopup(_host, _services.Book, ListedPath, actions, Shortcut) { Width = SidebarWidth(ClientSize.Width) });
-        var paths = _services.Book.All.Select(r => r.Path).ToList();
-        _ = Task.Run(() =>
+            (repository, at) => Choose(at, ItemsFor(repository)))
         {
-            var missing = paths.Where(p => !RepositoryFiles.IsRoot(p)).ToHashSet();
-            Post(() => (_popup as RepositoryPopup)?.ShowMissing(missing));
-        });
+            ShowGroupMenu = (title, repositories, at) => Choose(at, [new($"Pull all repositories in \"{title}\"", string.Empty, _pulling == null ? () => PullRepositories(repositories) : null)]),
+            PullAll = () => (_pulling == null ? PullEverything : StopPulling)?.Invoke(),
+            Pulling = () => _pulling,
+        };
+        OpenPopup(() => new RepositoryPopup(_host, _services.Book, ListedPath, actions, Shortcut) { Width = SidebarWidth(ClientSize.Width) });
+        ReadStates((RepositoryPopup)_popup!);
     }
 
     private void Choose(System.Drawing.Point at, IReadOnlyList<MenuItem?> items)

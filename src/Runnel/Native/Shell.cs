@@ -3,6 +3,7 @@ using Windows.Win32.Foundation;
 using Windows.Win32.System.Com;
 using Windows.Win32.System.Memory;
 using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.Shell.Common;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Runnel.Native;
@@ -20,11 +21,13 @@ internal static unsafe class Shell
         }
     }
 
-    public static void Run(string program, params string[] arguments)
+    public static void Run(string program, params string[] arguments) => RunIn(null, program, arguments);
+
+    public static void RunIn(string? folder, string program, params string[] arguments)
     {
-        fixed (char* verb = "open", file = program, line = ChildProcess.CommandLine(arguments))
+        fixed (char* verb = "open", file = program, line = ChildProcess.CommandLine(arguments), start = folder)
         {
-            _ = PInvoke.ShellExecute(HWND.Null, verb, file, line, null, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+            _ = PInvoke.ShellExecute(HWND.Null, verb, file, line, start, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
         }
     }
 
@@ -87,7 +90,11 @@ internal static unsafe class Shell
     }
 
     // Null when nothing was chosen.
-    public static string? AskForFolder(HWND owner, string title)
+    public static string? AskForFolder(HWND owner, string title) => Ask(owner, title, FILEOPENDIALOGOPTIONS.FOS_PICKFOLDERS);
+
+    public static string? AskForProgram(HWND owner, string title) => Ask(owner, title, FILEOPENDIALOGOPTIONS.FOS_FILEMUSTEXIST, "*.exe;*.cmd;*.bat");
+
+    private static string? Ask(HWND owner, string title, FILEOPENDIALOGOPTIONS kind, string? programs = null)
     {
         var id = typeof(FileOpenDialog).GUID;
         IFileOpenDialog* dialog;
@@ -107,7 +114,16 @@ internal static unsafe class Shell
                 dialog->SetTitle(text);
             }
 
-            dialog->SetOptions(FILEOPENDIALOGOPTIONS.FOS_PICKFOLDERS | FILEOPENDIALOGOPTIONS.FOS_FORCEFILESYSTEM);
+            if (programs != null)
+            {
+                fixed (char* name = "Programs", pattern = programs)
+                {
+                    var type = new COMDLG_FILTERSPEC { pszName = name, pszSpec = pattern };
+                    dialog->SetFileTypes(1, &type);
+                }
+            }
+
+            dialog->SetOptions(kind | FILEOPENDIALOGOPTIONS.FOS_FORCEFILESYSTEM);
             // Closing it without an answer counts as a failure.
             if (((delegate* unmanaged[Stdcall]<void*, HWND, HRESULT>)(*(void***)dialog)[3])(dialog, owner).Failed)
             {

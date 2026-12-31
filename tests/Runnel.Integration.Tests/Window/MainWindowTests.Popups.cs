@@ -68,7 +68,7 @@ public sealed partial class MainWindowTests
         Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", Path.Combine(folder.Path, "gitconfig"));
         try
         {
-            using var window = new MainWindow(new AppSettings { Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)));
+            using var window = new MainWindow(new AppSettings { FetchMinutes = 0, Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)));
             window.OpenFolder(repository.Root);
             PumpUntil(() => window.Problem != null);
             var problem = window.Problem;
@@ -356,6 +356,9 @@ public sealed partial class MainWindowTests
         Press('O');
         _ = PixelAt(Client(1, 1));
         Press(KeyDown);
+        Press(KeyDown);
+        Press(KeyTab);
+        Press(KeyDown);
         Press(KeyEnter);
 
         using (Assert.EnterMultipleScope())
@@ -470,7 +473,7 @@ public sealed partial class MainWindowTests
     [Test]
     public void Start_NoGit_SaysSoWhateverIsOpened()
     {
-        using var window = new MainWindow(new AppSettings { Window = Place }, new WindowServices(_ => { }, _book, Git: null));
+        using var window = new MainWindow(new AppSettings { FetchMinutes = 0, Window = Place }, new WindowServices(_ => { }, _book, Git: null));
         window.Fail("Runnel needs Git", "Install it");
 
         window.Open(@"C:\r\alpha", worker: null);

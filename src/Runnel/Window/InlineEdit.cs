@@ -130,6 +130,9 @@ internal sealed unsafe class InlineEdit : IDisposable
         SetShown(false);
     }
 
+    // After Hide, when nothing lies over it.
+    public void ShowAgain() => SetShown(true);
+
     public void Appear()
     {
         if (IsDue)

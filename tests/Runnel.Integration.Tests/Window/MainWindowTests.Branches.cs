@@ -384,7 +384,7 @@ public sealed partial class MainWindowTests
         silent.Start();
         using var folder = new TempFolder();
         var address = $"runnel-test-{Guid.NewGuid():N}";
-        using var window = new MainWindow(new Runnel.Settings.AppSettings { Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)) { QuestionAddress = address });
+        using var window = new MainWindow(new Runnel.Settings.AppSettings { FetchMinutes = 0, Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)) { QuestionAddress = address });
         window.Show();
         window.Clone($"http://127.0.0.1:{((IPEndPoint)silent.LocalEndpoint).Port}/x.git", Path.Combine(folder.Path, "copy"));
         var cloning = window.Popup;
@@ -416,7 +416,7 @@ public sealed partial class MainWindowTests
         _ = repository.Git("config", $"url.{remote.Replace('\\', '/')}.insteadOf", "https://gitlab.example.com/me/it.git");
         _ = repository.Git("remote", "set-url", "origin", "https://gitlab.example.com/me/it.git");
         var pages = new List<string>();
-        using var window = new MainWindow(new Runnel.Settings.AppSettings { Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)) { OpenPage = pages.Add });
+        using var window = new MainWindow(new Runnel.Settings.AppSettings { FetchMinutes = 0, Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)) { OpenPage = pages.Add });
         window.Show();
         window.Open(repository.Root, Started(repository));
         PumpUntil(() => window.NextStep != null);

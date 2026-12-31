@@ -12,6 +12,14 @@ public sealed class EditorsTests
         Assert.That(found, Is.EqualTo([new Editor("Zed", @"C:\zed\Zed.exe"), new Editor("Visual Studio Code", @"C:\code\Code.exe"), new Editor("Visual Studio", @"C:\vs\Common7\IDE\devenv.exe")]));
     }
 
+    [TestCase(null, null)]
+    [TestCase("Gone", null)]
+    [TestCase("Zed", @"C:\zed\Zed.exe")]
+    [TestCase("default program", "")]
+    [TestCase(@"C:\tools\my.exe", @"C:\tools\my.exe")]
+    public void Named_WhatIsInTheSettings_IsTheProgram(string? name, string? program) =>
+        Assert.That(Editors.Named(name, [new Editor("Zed", @"C:\zed\Zed.exe")])?.Program, Is.EqualTo(program));
+
     [TestCase(@"C:\zed\", null, @"C:\zed\")]
     [TestCase("\"C:\\zed\"", null, @"C:\zed")]
     [TestCase(" ", "\"C:\\zed\\Zed.exe\",0", @"C:\zed")]

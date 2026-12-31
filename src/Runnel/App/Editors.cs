@@ -2,6 +2,7 @@ using Microsoft.Win32;
 
 namespace Runnel.App;
 
+// Program is empty for the one that Windows has for each file.
 internal sealed record Editor(string Name, string Program);
 
 // The editors that are installed, as their installers told Windows.
@@ -25,6 +26,17 @@ internal static class Editors
         ("PyCharm", "PyCharm", @"bin\pycharm64.exe"),
         ("Visual Studio", "Visual Studio ", @"Common7\IDE\devenv.exe"),
     ];
+
+    public static readonly Editor DefaultProgram = new("default program", string.Empty);
+
+    // As it is in the settings: the name of an editor, or the path of a program that was chosen. Null when there is no such editor any more.
+    public static Editor? Named(string? name, IReadOnlyList<Editor> found) => name switch
+    {
+        null => null,
+        _ when name == DefaultProgram.Name => DefaultProgram,
+        _ when Path.IsPathFullyQualified(name) => new Editor(Path.GetFileNameWithoutExtension(name), name),
+        _ => found.FirstOrDefault(e => e.Name == name),
+    };
 
     public static IReadOnlyList<Editor> Find()
     {

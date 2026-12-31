@@ -146,6 +146,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_ERASEBKGND => 1, // Paint covers everything; erasing first would flicker
         PInvoke.WM_SIZE => Done(Redraw),
         PInvoke.WM_TIMER when wParam.Value == DragTimer => Done(DragOn),
+        PInvoke.WM_TIMER when wParam.Value == FetchTimer => Done(PlanFetch),
         PInvoke.WM_TIMER => Done(wParam.Value == NoticeTimer ? Forget : ShowTip),
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
@@ -171,14 +172,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void Close()
     {
-        var pushing = _syncs.FirstOrDefault(s => s.Value.IsPush).Key;
-        if ((_writingIn ?? pushing) is not { } busy)
+        var (syncing, sync) = _syncs.OrderBy(s => s.Value.IsForAll).FirstOrDefault(s => s.Value.MustFinish);
+        if ((_writingIn ?? syncing) is not { } busy)
         {
             CloseNow();
             return;
         }
 
-        Ask("Runnel is still working", [new TextLines($"Git is changing \"{Path.GetFileName(busy)}\" right now. Closing Runnel could stop it halfway.")], "Close anyway", _ => CloseNow(), isDangerous: true);
+        var what = _writingIn == null && sync.IsForAll ? "Runnel is still pulling repositories." : $"Git is changing \"{Path.GetFileName(busy)}\" right now.";
+        Ask("Runnel is still working", [new TextLines($"{what} Closing Runnel could stop it halfway.")], "Close anyway", _ => CloseNow(), isDangerous: true);
     }
 
     private void CloseNow()

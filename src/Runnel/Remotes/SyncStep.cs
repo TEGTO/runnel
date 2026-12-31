@@ -17,10 +17,12 @@ internal enum SyncAction
 // What the last button of the toolbar offers. Action is null when nothing can be done; Others are behind its arrow.
 internal sealed record SyncStep(SyncAction? Action, string Title, string Description, IReadOnlyList<SyncAction> Others)
 {
-    // RewrittenFrom is where the remote was when the branch was rewritten here.
-    public static SyncStep For(RepositoryStatus status, BranchList branches, string? rewrittenFrom, DateTimeOffset now, int newTags = 0)
+    // RewrittenFrom is where the remote was when the branch was rewritten here, FailedAt when a fetch in the background got no answer since the last good one.
+    public static SyncStep For(RepositoryStatus status, BranchList branches, string? rewrittenFrom, DateTimeOffset now, int newTags = 0, DateTimeOffset? failedAt = null)
     {
         var fetched = branches.FetchedAt is { } at ? $"Last fetched {Ago.Text(at, now)}" : "Never fetched";
+        // Git notes the time of a failed one too.
+        fetched = failedAt is { } failure ? $"Fetch failed {Ago.Text(failure, now)}" : fetched;
         if (branches.Remote is not { } remote)
         {
             return new SyncStep(SyncAction.PublishRepository, "Publish repository", "Publish this repository to a remote", []);

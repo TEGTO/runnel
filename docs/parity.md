@@ -9,7 +9,6 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Title bar | A drop instead of the logo of Desktop Plus | Own logo |
 | Tabs | No Compare | Not in v1 |
 | Menus | No New window, zoom, developer tools, accounts, or anything else outside of v1 | PRD §2 |
-| Menus | Items of later milestones are there, but disabled | Nothing moves when they start to work |
 | Menu File, button Add | "Add all repositories in a folder…" | FR-R3 |
 | Repository list | Groups are named host/owner, for every host | FR-R6 |
 | Repository list | No collapsible groups | The filter is faster |
@@ -25,7 +24,15 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Theme choice | As in Windows, Dark, Light | PRD §4.14 |
 | Empty window | "Add all repositories in a folder…"; no drawing at the side | FR-R3 |
 | Create repository | No choice of Git ignore and licence | Not in the PRD |
-| Options | Only the theme, the editor, the order of branches and the pictures so far | M8 |
+| Options | Three pages: Integrations, Git, Appearance. The options of the diff and the folder tree are only where they are used | One place for each |
+| Options | "Shell" and "Editor" are lists; any program can be chosen as the editor, without arguments of its own | PRD §4.14 |
+| Repository options | Only the editor | No remotes, ignored files or accounts in v1 |
+| Repository list | The branch is always shown, as far as the name leaves room | PRD FR-R7 |
+| Repository list | Changes and ahead/behind are read when the list opens; other repositories are never fetched in the background | PRD FR-R7 |
+| Repository list | Pull all and Add stand above the filter, which has the whole width | More room to type |
+| Pull all | Leaves repositories with local changes or commits of their own alone, and tells afterwards what it did; can be stopped | PRD FR-R8 |
+| Fetching in the background | Only the open repository; never asks for a password, and a failure is only noted on the button | PRD FR-N5 |
+| Full screen | The title bar stays | It has the menus |
 | Above the list of changes | Only a filter by name, no button with more filters | PRD FR-C3 |
 | Commit message | Co-authors are chosen from the authors in the history, or typed as "Name <address>" | PRD FR-A4, no accounts |
 | Commit message | Co-authors can be added in every repository, not only in those on GitHub | They are plain text in the message |
@@ -105,17 +112,15 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Diff | Clicking twice on a word selects only that, also across a changed part | As in an editor |
 | Questions of Git | One dialog for each, as Git asks | Works for every host and for SSH |
 
-## Comes later
-
-| Where | Milestone |
-|---|---|
-| Fetching in the background | M8 |
-| Changes and ahead/behind in the repository list, Pull all | M8 |
-
 ## Open
 
 | Where | Difference |
 |---|---|
+| Repository list | Letters that match the filter are not bold; a heading has no button to pull its group, only a menu |
+| Repository list | The field with the branch has darker text and stays darker in the selected row; that with the arrows is 17 px high instead of 13 |
+| Pull all | When it ends while the list is open, the notice is behind the list |
+| Closing during Pull all | The question stays when Pull all ends in the meantime |
+| Options | Tabs are 40 px wider and closer to each other; no check mark on Save, and nothing says that a missing name keeps it disabled |
 | Diff | Expanding a single gap and choosing single lines need the mouse; the whole file and the options can be reached with Tab |
 | Diff, colours | Names of variables, parameters and many types have no colour of their own; `self` in Python and `<?xml ?>` are red |
 | Diff, colours | Keys in JSON have a colour |
@@ -175,3 +180,4 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M6 | Second review: new files that a file or folder was in the way of were lost after "Done"; "Done" and Abort took the stash of Runnel for one that was restored in a terminal; the way back was forgotten when another repository was opened before the operation had stopped |
 | M6b | First review: co-authors after an indented block of code were lost for Git; a click beside the button for co-authors selected the whole description; a long title in a dialog was scrolled out of sight; many co-authors covered the list of files |
 | M7 | First review: a changed emoji was cut into halves; selecting text beyond the edge scrolled only while the mouse moved; the bar for long lines covered the last line; the whole file was not kept for the next one; the buttons above the diff could not be reached with Tab |
+| M8 | First review: updating by rebase changed a pushed branch without a warning; name and email were invisible after coming back to their page; Pull all could not be stopped while it waited for a fetch in the background, called branches deleted on the remote up to date, and a failure was not noted on the button; a repository could be moved to the Recycle Bin while Git worked in it; an editor that is gone did nothing |

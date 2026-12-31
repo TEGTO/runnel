@@ -30,7 +30,7 @@ internal sealed partial class MainWindow
         {
             if (_path == null || _problem != null)
             {
-                return null;
+                return _pulled;
             }
 
             if (Stopped is { } operation && _writingIn != _path)
@@ -43,7 +43,7 @@ internal sealed partial class MainWindow
                 return new Notice("Your changes will modify the *last commit*.", IsWarning: true, ("Stop amending", ToggleAmend));
             }
 
-            return _news;
+            return _news ?? _pulled;
         }
     }
 
@@ -103,6 +103,7 @@ internal sealed partial class MainWindow
 
         (_popup as Branches.BranchPopup)?.Picker.Refresh(read.Branches);
         ReadHistory();
+        PlanFetch();
         if (Stopped == null)
         {
             _ = _shownConflicts.Remove(_path!);
@@ -172,7 +173,7 @@ internal sealed partial class MainWindow
         {
             if (ChosenEditor is { } editor)
             {
-                Shell.Run(editor.Program, Path.GetFullPath(Path.Combine(_path!, file.Path)));
+                OpenWith(editor, Path.GetFullPath(Path.Combine(_path!, file.Path)));
             }
         }
     }

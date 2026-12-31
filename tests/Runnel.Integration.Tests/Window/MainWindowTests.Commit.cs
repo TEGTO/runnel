@@ -202,7 +202,7 @@ public sealed partial class MainWindowTests
         {
             Array.ForEach(names, n => Environment.SetEnvironmentVariable(n, null));
             Environment.SetEnvironmentVariable(names[0], Path.Combine(folder.Path, "gitconfig"));
-            using var window = new MainWindow(new Runnel.Settings.AppSettings { Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)));
+            using var window = new MainWindow(new Runnel.Settings.AppSettings { FetchMinutes = 0, Window = Place }, new WindowServices(_ => { }, _book, new GitRunner(GitExecutable.Find()!)));
             window.Open(repository.Root, Started(repository));
             PumpUntil(() => window.Changes.Panel!.CanCommit);
             Send(window, KeyEnter, KeyControl);

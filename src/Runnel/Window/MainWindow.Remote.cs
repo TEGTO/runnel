@@ -21,13 +21,17 @@ internal sealed partial class MainWindow
     // What a question of Git lies over.
     private Popup? _below;
 
-    private sealed class Sync(string name, bool isPush) : IDisposable
+    // MustFinish: closing Runnel would stop it halfway.
+    private sealed class Sync(string name, bool mustFinish) : IDisposable
     {
         private readonly CancellationTokenSource _cancel = new();
 
         public string Name => name;
 
-        public bool IsPush => isPush;
+        public bool MustFinish => mustFinish;
+
+        // Part of Pull all.
+        public bool IsForAll { get; init; }
 
         public GitProgress Progress { get; set; } = new("Hang on…", null);
 
@@ -44,7 +48,7 @@ internal sealed partial class MainWindow
 
     // For tests too: what the last button of the toolbar offers.
     public SyncStep? NextStep => _path != null && _branches is { } branches && _changes.Status is { } status
-        ? SyncStep.For(status, branches, _rewritten.GetValueOrDefault((_path, status.Branch ?? string.Empty)), DateTimeOffset.Now, NewTags.Count)
+        ? SyncStep.For(status, branches, _rewritten.GetValueOrDefault((_path, status.Branch ?? string.Empty)), DateTimeOffset.Now, NewTags.Count, FailedAt)
         : null;
 
     private SyncButton? SyncButton
@@ -272,6 +276,7 @@ internal sealed partial class MainWindow
 
         ListenForQuestions();
         var sync = new Sync(title, isPush);
+        var before = _quiet.GetValueOrDefault(path) ?? Task.CompletedTask;
         _syncs[path] = sync;
         Redraw();
         var client = new RemoteClient(git, path, Report, sync.Token);
@@ -280,6 +285,7 @@ internal sealed partial class MainWindow
             Exception? error = null;
             try
             {
+                await before.WaitAsync(sync.Token);
                 await work(client);
             }
             catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or OperationCanceledException)
@@ -317,6 +323,11 @@ internal sealed partial class MainWindow
             else if (error == null && isHere)
             {
                 then?.Invoke();
+            }
+
+            if (error == null)
+            {
+                _ = _tried.Remove(path);
             }
 
             if (isHere)
@@ -417,7 +428,7 @@ internal sealed partial class MainWindow
     public void Clone(string address, string folder)
     {
         ListenForQuestions();
-        var sync = new Sync("Clone", isPush: false);
+        var sync = new Sync("Clone", mustFinish: false);
         var dialog = Ask($"Cloning {Path.GetFileName(folder)}", [new TextLines(folder, isPath: true), new ProgressField(() => sync.Progress)], "Cancel", _ => ClosePopup());
         (dialog.HasCancel, dialog.IsWaiting) = (false, true);
         var isOver = false;

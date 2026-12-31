@@ -56,6 +56,9 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 - Where the PRD says nothing, Desktop Plus decides. Its exact colours and sizes are in `renderer.css` of an installed copy.
 - `TitleBar` computes its layout from sizes alone, for drawing and hit-testing alike. The window has no Windows title bar: `HitTest` in `MainWindow.Frame.cs` tells Windows which part is which.
 - `App/SingleInstance`: a second copy hands its folders to the first and exits. `RUNNEL_HOME` gives a copy its own settings, logs and instance; anything that starts the exe in a test or script must set it (`RunnelProcess.Start` does).
+- `MainWindow.Fetching`: `PlanFetch` decides when the open repository is fetched next. A quiet fetch is in `_quiet`; whatever else works with the remote waits for it. Tests that open a repository set `FetchMinutes = 0`, unless they are about it.
+- `Git/RemoteClient` without a report is quiet: it fails instead of asking for a password. Anything that nobody clicked must use it that way.
+- `Window/PageTabs` gives a `Dialog` several pages; `Dialog.Fields` are those of the open page. The options write the global configuration of Git, so set `GIT_CONFIG_GLOBAL` before saving them in a test or script.
 - `App/InstallerHooks`: Velopack starts the exe with `--veloapp-*`; without its library.
 - `NativeAotVersion` in `Directory.Build.targets` pins the compiler and runtime that go into the exe. A push to `main` with `feat`, `fix` or `perf` commits publishes a release.
 - No DI container, Generic Host or Microsoft.Extensions.Logging. Win32 through CsWin32 (`NativeMethods.txt`).

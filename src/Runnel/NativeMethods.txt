@@ -70,6 +70,7 @@ GetFocus
 GetKeyState
 GetMessage
 GetModuleHandle
+GetMonitorInfo
 GetProcAddress
 GetSystemMetricsForDpi
 GetTextExtentPoint32W
@@ -115,6 +116,7 @@ LoadCursor
 LoadIcon
 LoadLibraryEx
 MINMAXINFO
+MonitorFromWindow
 NCCALCSIZE_PARAMS
 OpenClipboard
 PostMessage
@@ -165,6 +167,7 @@ TranslateMessage
 UnregisterClass
 UpdateProcThreadAttribute
 WaitForSingleObject
+WINDOW_STYLE
 WINHTTP_DISABLE_AUTHENTICATION
 WINHTTP_DISABLE_COOKIES
 WINHTTP_DISABLE_REDIRECTS

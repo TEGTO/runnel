@@ -1,3 +1,4 @@
+using Runnel.App;
 using Runnel.Branches;
 using Runnel.Git;
 using Runnel.Native;
@@ -56,8 +57,8 @@ internal sealed partial class MainWindow
             new("Copy worktree name", string.Empty, () => Shell.CopyText(Handle, worktree.Name)),
             new("Copy worktree path", string.Empty, () => Shell.CopyText(Handle, worktree.Path)),
             null,
-            new($"Open in {ChosenEditor?.Name ?? "editor"}", string.Empty, isThere && ChosenEditor is { } editor ? () => Shell.Run(editor.Program, worktree.Path) : null),
-            new("Open in PowerShell", string.Empty, isThere ? () => OpenShell(worktree.Path) : null),
+            new($"Open in {ChosenEditor?.Name ?? "editor"}", string.Empty, isThere && ChosenEditor is { } editor ? () => OpenWith(editor, worktree.Path) : null),
+            new($"Open in {Terminals.NameOf(ChosenTerminal)}", string.Empty, isThere ? () => OpenShell(worktree.Path) : null),
             new("Show in Explorer", string.Empty, isThere ? () => Shell.Open(worktree.Path) : null),
             null,
             // The current one can only go when there is another one to go to.

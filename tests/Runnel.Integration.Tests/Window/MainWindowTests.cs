@@ -37,7 +37,7 @@ public sealed partial class MainWindowTests
     {
         _saved = null;
         _book = new RepositoryBook([], _ => { });
-        _window = new MainWindow(new AppSettings { Theme = Theme.Dark, Window = Place }, new WindowServices(changed => _saved = changed, _book, new GitRunner(GitExecutable.Find()!)));
+        _window = new MainWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place }, new WindowServices(changed => _saved = changed, _book, new GitRunner(GitExecutable.Find()!)));
         _window.Show();
     }
 
@@ -143,7 +143,7 @@ public sealed partial class MainWindowTests
     [Test]
     public void Show_MaximizedLastTime_IsMaximizedAgain()
     {
-        using var window = new MainWindow(new AppSettings { Theme = Theme.Light, Window = Place with { IsMaximized = true } }, new WindowServices(_ => { }, _book, Git: null));
+        using var window = new MainWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Light, Window = Place with { IsMaximized = true } }, new WindowServices(_ => { }, _book, Git: null));
         window.Show();
 
         unsafe

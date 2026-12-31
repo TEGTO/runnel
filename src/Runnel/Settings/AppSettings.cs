@@ -1,3 +1,4 @@
+using Runnel.App;
 using Runnel.Diff;
 
 namespace Runnel.Settings;
@@ -38,7 +39,19 @@ internal sealed record AppSettings
 
     public bool ShowsAllBranches { get; init; }
 
-    // By name. Null for the first one that is found.
+    // The shortest time between two fetches in the background, and the longest.
+    public const int MinFetchMinutes = 5;
+    public const int MaxFetchMinutes = 24 * 60;
+
+    // Between two fetches of the open repository in the background. 0 for none.
+    public int FetchMinutes { get; init; } = 60;
+
+    public Terminal Terminal { get; init; } = Terminal.PowerShell;
+
+    // How a branch is updated from the default branch, instead of a merge.
+    public bool UpdatesByRebase { get; init; }
+
+    // See Editors.Named. Null for the first one that is found.
     public string? Editor { get; init; }
 
     // In the lists of branches, instead of the last changed first.

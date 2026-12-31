@@ -45,9 +45,9 @@ public sealed class RepositoryBookTests
     [Test]
     public void Serialize_ReadBack_IsTheSame()
     {
-        Repository[] all = [One, new(@"C:\r\ünï", Summary: "half \"written\"", Description: "two\nlines") { NewTags = ["v1"], CoAuthors = "Ada <ada@example.com>" }];
+        Repository[] all = [One, new(@"C:\r\ünï", Summary: "half \"written\"", Description: "two\nlines") { NewTags = ["v1"], CoAuthors = "Ada <ada@example.com>", Editor = "Zed" }];
 
-        Assert.That(RepositoryBook.Serialize(RepositoryBook.Deserialize(RepositoryBook.Serialize(all))), Is.EqualTo(RepositoryBook.Serialize(all)).And.Contains("v1").And.Contains("ada@"));
+        Assert.That(RepositoryBook.Serialize(RepositoryBook.Deserialize(RepositoryBook.Serialize(all))), Is.EqualTo(RepositoryBook.Serialize(all)).And.Contains("v1").And.Contains("ada@").And.Contains("Zed"));
     }
 
     [TestCase("{}")]

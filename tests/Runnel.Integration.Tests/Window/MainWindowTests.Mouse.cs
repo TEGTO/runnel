@@ -16,7 +16,7 @@ public sealed partial class MainWindowTests
     private const uint WmSysChar = 0x0106;
     private const uint WmDropFiles = 0x0233;
     private const nint KeyAlt = 0x12;
-    private const float FirstRepository = 28 + 50 + 45 + 29 + 10;
+    private const float FirstRepository = 28 + 50 + 80 + 29 + 10;
 
     [Test]
     public void ContextMenu_Pin_MovesTheRepositoryToThePinnedOnes()
@@ -138,9 +138,15 @@ public sealed partial class MainWindowTests
     {
         ClickAt(50, 14);
         Press('O');
+        Press(KeyDown);
+        Press(KeyDown);
         var theme = (ChoiceField)((Dialog)_window.Popup!).Fields[0];
 
-        ClickDown(() => theme.Chosen == 2);
+        _ = GetClientRect(Handle, out var client);
+        for (var y = 200; theme.Chosen != 2 && y < 600; y += 6)
+        {
+            ClickAt((client.Right / Scale / 2) - 60, y);
+        }
 
         Assert.That(theme.Chosen, Is.EqualTo(2));
     }
@@ -160,7 +166,7 @@ public sealed partial class MainWindowTests
         _ = SendMessageW(edit, WmChar, 'z', 0);
         _ = PixelAt(Client(1, 1));
         var nothing = popup.Rows.Count;
-        ClickAt(162, 100);
+        ClickAt(229, 135);
         var all = popup.Rows.Count;
         _ = SendMessageW(edit, WmKeyDown, KeyDown, 0);
         _ = SendMessageW(edit, WmChar, KeyEscape, 0);

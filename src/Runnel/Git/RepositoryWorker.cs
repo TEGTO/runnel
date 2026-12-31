@@ -120,6 +120,9 @@ internal sealed class RepositoryWorker : IDisposable
     public void ReadDiff(ChangedFile file, string? from, string? to = null, bool hidesWhitespace = false, bool isForced = false) =>
         (to == null ? _diffs : _oldDiffs).Ask(new DiffRequest(file, from, to, hidesWhitespace, isForced));
 
+    // After the name was changed. Read with the next Refresh.
+    public void ForgetIdentity() => _hasIdentity = false;
+
     public void ReadHistory(HistoryRequest request) => _histories.Ask(request);
 
     public void ReadChanges(Commit oldest, Commit newest) => _changes.Ask(new ChangesRequest(oldest, newest));

@@ -14,6 +14,7 @@ internal static class StatusParser
     {
         string? head = null, branch = null, upstream = null;
         int ahead = 0, behind = 0;
+        var isCompared = false;
         var files = new Dictionary<string, ChangedFile>(StringComparer.Ordinal);
         var rest = output.AsSpan();
         while (Next(ref rest) is { Length: > 1 } entry)
@@ -40,7 +41,7 @@ internal static class StatusParser
             }
         }
 
-        return new RepositoryStatus(head, branch, upstream, ahead, behind, [.. files.Values.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)]);
+        return new RepositoryStatus(head, branch, upstream, ahead, behind, [.. files.Values.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)]) { IsUpstreamGone = upstream != null && !isCompared };
 
         void Add(ChangedFile? file)
         {
@@ -69,6 +70,7 @@ internal static class StatusParser
                     upstream = value.ToString();
                     break;
                 case "branch.ab":
+                    isCompared = true;
                     var middle = value.IndexOf(' ');
                     ahead = int.Parse(value[1..middle], CultureInfo.InvariantCulture);
                     behind = int.Parse(value[(middle + 2)..], CultureInfo.InvariantCulture);

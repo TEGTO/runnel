@@ -141,7 +141,7 @@ public sealed partial class MainWindowTests
         var asked = new ConcurrentBag<(string, string?, PictureSource)>();
         var red = Convert.FromBase64String(PictureDecoderTests.Red);
         _window.Dispose();
-        _window = new MainWindow(new AppSettings { Theme = Theme.Dark, Window = Place, Pictures = PictureSource.Host }, new WindowServices(_ => { }, new RepositoryBook([], _ => { }), new GitRunner(GitExecutable.Find()!))
+        _window = new MainWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place, Pictures = PictureSource.Host }, new WindowServices(_ => { }, new RepositoryBook([], _ => { }), new GitRunner(GitExecutable.Find()!))
         {
             FindPicture = (address, host, source) =>
             {
