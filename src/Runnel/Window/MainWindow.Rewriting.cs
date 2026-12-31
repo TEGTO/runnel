@@ -89,7 +89,7 @@ internal sealed partial class MainWindow
                 Settle(done);
                 then?.Invoke();
             }
-        });
+        }, () => (null, done));
     }
 
     private void Settle(Rewriting done)

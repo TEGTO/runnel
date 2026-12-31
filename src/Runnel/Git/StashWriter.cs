@@ -24,7 +24,7 @@ internal sealed class StashWriter(GitRunner git, string root, BranchWriter branc
     }
 
     // Keeps the stash. The changes are conflicts when they don't fit any more.
-    public Task<Outcome> ApplyAsync(string commit) => branches.MayStopAsync(["stash", "apply", branches.NameOfStash(commit)]);
+    public Task<Outcome> ApplyAsync(string commit) => branches.BringAsync("apply", commit);
 
     // Git can't rename one: a copy with another message is stored first, and only then the old one goes.
     // Returns the new commit.

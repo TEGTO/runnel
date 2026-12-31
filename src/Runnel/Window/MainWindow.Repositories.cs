@@ -30,6 +30,9 @@ internal sealed partial class MainWindow
 
     public string? Problem => _problem?.Title;
 
+    // For tests: whether Git changes a repository.
+    public bool IsWriting => _writingIn != null;
+
     private string? BranchName => _changes.Status switch
     {
         null => null,
@@ -81,7 +84,7 @@ internal sealed partial class MainWindow
         _branches = worker == null ? null : _knownBranches.GetValueOrDefault(path);
         (_conflicts, _news) = ([], null);
         (_carried, _pending) = _halfway.GetValueOrDefault(path);
-        _isCarriedSeen = _carried != null;
+        _isStopSeen = _carried != null || _pending != null;
         _resolved.Clear();
         _history.Clear();
         _changes.Restore(worker == null ? null : _known.GetValueOrDefault(path));

@@ -146,7 +146,32 @@ public sealed partial class MainWindowTests
 
         PumpUntil(() => _window.Notice is { IsWarning: true } && Changes.Status!.Branch == "topic" && _window.Popup == null);
 
-        Assert.That((_window.Notice!.Text, repository.Git("show", "stash@{0}^3:new.txt")), Is.EqualTo(("This branch has *new.txt* already. Your version of it is still in the stash.", "mine\n")));
+        Assert.That((_window.Notice!.Text, repository.Git("show", "stash@{0}^3:new.txt")), Is.EqualTo(("Your new file *new.txt* could not be put here. It is still in the stash.", "mine\n")));
+    }
+
+    [Test]
+    public void Done_AnotherStashWasRestoredInATerminal_DropsNeither()
+    {
+        using var repository = WithBranches();
+        repository.Write("a.txt", "first\n");
+        OpenBranches(repository);
+        Choose("topic", until: false);
+        PumpUntil(() => _window.Popup is Dialog);
+        Press(KeyDown);
+        Press(KeyEnter);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts with your changes" });
+        _ = repository.Git("reset", "-q", "--hard");
+        repository.Write("a.txt", "second\n");
+        _ = repository.Git("stash");
+        repository.Write("a.txt", "third\n");
+        repository.Commit();
+        Assert.That(() => repository.Git("stash", "pop"), Throws.InvalidOperationException);
+
+        _window.Resolve(new Runnel.Git.Conflict("a.txt", 1, IsManual: false, 'U', 'U'), Runnel.Git.Resolution.Theirs);
+        Press(KeyEnter);
+        PumpUntil(() => _window.Notice?.Text.StartsWith("The stash is still there", StringComparison.Ordinal) == true);
+
+        Assert.That((File.ReadAllText(Path.Combine(repository.Root, "a.txt")), repository.Git("stash", "list").Trim().Split('\n').Length), Is.EqualTo(("second\n", 2)));
     }
 
     [Test]

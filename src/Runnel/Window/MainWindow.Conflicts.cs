@@ -19,8 +19,8 @@ internal sealed partial class MainWindow
     private readonly HashSet<string> _shownConflicts = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<Conflict> _conflicts = [];
     private Carried? _carried;
-    // Its conflicts were there, so once they are gone it is over.
-    private bool _isCarriedSeen;
+    // What has stopped here was on screen, so once it is gone it is over, also when it was ended somewhere else.
+    private bool _isStopSeen;
     private Notice? _news;
 
     // For tests: what is said below the toolbar.
@@ -105,13 +105,15 @@ internal sealed partial class MainWindow
         if (Stopped == null)
         {
             _ = _shownConflicts.Remove(_path!);
-            // Finished somewhere else.
-            _pending = _changes.Status?.Head == _pending?.Rewrite.Before ? _pending : null;
-            (_carried, _isCarriedSeen) = (_isCarriedSeen ? null : _carried, false);
+            _pending = !_isStopSeen && _changes.Status?.Head == _pending?.Rewrite.Before ? _pending : null;
+            (_carried, _isStopSeen) = (_isStopSeen ? null : _carried, false);
         }
         else
         {
-            _isCarriedSeen = _carried != null;
+            _isStopSeen = true;
+            // Another one, begun in a terminal.
+            var ours = Stopped.Kind == OperationKind.Rebase ? Stopped.Theirs : Stopped.Ours;
+            _pending = Stopped.Kind == _pending?.Kind && ours == _pending.Rewrite.Branch ? _pending : null;
             if (_conflicts.Count > 0 && _popup == null && _shownConflicts.Add(_path!))
             {
                 ShowConflicts();
@@ -122,12 +124,19 @@ internal sealed partial class MainWindow
     }
 
     // The names of its two sides. Git calls the commit that is moved the changes of the branch, and the branch a commit without a name.
-    private Operation Named(Operation operation) => operation.Kind == OperationKind.Rebase && _pending is { Kind: OperationKind.Rebase } pending
-        ? operation with { Ours = pending.Rewrite.Branch, Theirs = $"{pending.Name} commit" }
-        : operation;
+    private Operation Named(Operation operation)
+    {
+        if (operation.Kind == OperationKind.Rebase && _pending is { Kind: OperationKind.Rebase } pending)
+        {
+            return operation with { Ours = pending.Rewrite.Branch, Theirs = $"{pending.Name} commit" };
+        }
+
+        // Not onto a branch, so maybe within itself, and then its name alone would fit to both sides.
+        return operation.Kind == OperationKind.Rebase && _branches?.Find(operation.Ours ?? string.Empty) == null ? operation with { Theirs = $"the moved commit of {operation.Theirs}" } : operation;
+    }
 
     private void TellLeftOut(IReadOnlyList<string> files) =>
-        Tell($"This branch has *{Plain(files[0])}*{(files.Count == 1 ? " already. Your version of it is" : $" and {files.Count - 1} more already. Your versions of them are")} still in the stash.", isWarning: true);
+        Tell(files.Count == 1 ? $"Your new file *{Plain(files[0])}* could not be put here. It is still in the stash." : $"Your new file *{Plain(files[0])}* and {files.Count - 1} more could not be put here. They are still in the stash.", isWarning: true);
 
     private void ShowConflicts()
     {
@@ -188,16 +197,19 @@ internal sealed partial class MainWindow
         var resolved = _conflicts.ToDictionary(c => c.Path, c => _resolved.GetValueOrDefault(c.Path, Resolution.AsItIs));
         var (carried, name) = (_carried, NameOf(operation));
         var finished = _pending is { } pending && pending.Kind == operation.Kind ? pending : null;
+        var isOther = false;
         ClosePopup();
         ChangeBranches($"Continuing {name}", $"The {name} did not go on", async writer =>
         {
+            // Another stash may have been restored in a terminal meanwhile.
+            isOther = carried != null && !await writer.HasConflictsOfAsync(carried.Commit);
             var outcome = await writer.ContinueAsync(operation, resolved);
             if (outcome != Outcome.Stopped && finished != null)
             {
                 finished = finished with { Rewrite = await writer.History.FinishAsync(finished.Rewrite) };
             }
 
-            if (operation.Kind == OperationKind.Stash && carried is { LeftOut.Count: 0 })
+            if (operation.Kind == OperationKind.Stash && carried is { LeftOut.Count: 0 } && !isOther)
             {
                 // All of it is in the folder now.
                 await writer.DropAsync(carried.Commit);
@@ -215,11 +227,11 @@ internal sealed partial class MainWindow
                 _pending = null;
                 Settle(finished);
             }
-            else if (operation.Kind == OperationKind.Stash && carried is { LeftOut.Count: > 0 })
+            else if (operation.Kind == OperationKind.Stash && carried is { LeftOut.Count: > 0 } && !isOther)
             {
                 TellLeftOut(carried.LeftOut);
             }
-            else if (operation.Kind == OperationKind.Stash && carried == null)
+            else if (operation.Kind == OperationKind.Stash && (carried == null || isOther))
             {
                 Tell("The stash is still there. Discard it when you don't need it any more.");
             }
@@ -256,6 +268,8 @@ internal sealed partial class MainWindow
             {
                 (_carried, _pending) = (null, null);
                 _resolved.Clear();
+                // What was said when it stopped is not true any more.
+                Forget();
             });
         }, isDangerous: true);
         (dialog.Cancel, dialog.IsCancelOnly) = (ShowConflicts, true);

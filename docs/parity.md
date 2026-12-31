@@ -90,6 +90,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Cherry-pick | One target branch at a time | One result to look at, and one Undo |
 | Squash by menu | Onto the oldest of the selected commits | Its place in the history stays |
 | Worktrees | No "Open worktree in new window" | One window |
+| Worktrees | A tree as the icon instead of a folder | The folder stands for repositories already |
 | Questions of Git | One dialog for each, as Git asks | Works for every host and for SSH |
 
 ## Comes later
@@ -134,6 +135,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Cherry-pick, squash | Dialogs are laid out differently, and there is none with the progress |
 | Squash | A commit in between that becomes empty is folded in, and its title is not in the message |
 | Conflicts | No "Open with default program" |
+| Conflicts | After Runnel was started again, Abort of a cherry-pick stays on the branch it went to, and changes that were put aside stay in the stash |
 
 ## Fixed
 
@@ -147,3 +149,4 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M4 | First review: a rebase with changes only showed the error of Git; the time of the last fetch ran under the numbers; tooltips stayed after their list was gone; Escape in the question about aborting closed the conflicts too; cloning into a folder in use threw away what was typed |
 | M5 | First review: a range of commits was lost when more were loaded, and showed the files of rewritten ones; long titles were cut; commits were marked as not pushed without a remote, but those with new tags were not; the empty history said nothing; branches of the remote had no names in the graph |
 | M6 | First review: a new file was lost after bringing changes to a branch that has one with its name; a dialog stayed open for another repository and acted on that; Abort forgot where to go back to after another repository was open; the sides of a conflict in a reorder had each other's names; a switch that had worked was called a failure; diffs in the history stayed empty; the toolbar said "Detached HEAD" while commits were reordered; menus and the line below the toolbar could not be reached with the keyboard |
+| M6 | Second review: new files that a file or folder was in the way of were lost after "Done"; "Done" and Abort took the stash of Runnel for one that was restored in a terminal; the way back was forgotten when another repository was opened before the operation had stopped |

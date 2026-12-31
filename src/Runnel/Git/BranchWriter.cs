@@ -43,7 +43,7 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
     public async Task<Carried?> SwitchWithChangesAsync(Branch branch, string? current)
     {
         var output = await git.RunAsync(root, SwitchTo(branch), MaxOutput, CancellationToken.None, report: report);
-        if (output.ExitCode == 0 || !output.Error.Contains("would be overwritten", StringComparison.Ordinal) || current == null)
+        if (output.ExitCode == 0 || !(output.Error.Contains("would be overwritten", StringComparison.Ordinal) || output.Error.Contains("would lose untracked files", StringComparison.Ordinal)) || current == null)
         {
             _ = RepositoryWriter.Checked(output);
             return null;
@@ -93,7 +93,35 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
     }
 
     // Brings back what was put aside. With conflicts Git keeps the stash.
-    public async Task<Outcome> RestoreAsync(string commit) => await MayStopAsync(["stash", "pop", NameOfStash(commit)]);
+    public Task<Outcome> RestoreAsync(string commit) => BringAsync("pop", commit);
+
+    // Git keeps the stash too when it could not restore every new file, for whatever reason, but doesn't name all of them.
+    public async Task<Outcome> BringAsync(string command, string commit)
+    {
+        var output = await git.RunAsync(root, ["stash", command, NameOfStash(commit)], MaxOutput, CancellationToken.None, report: report);
+        LeftOut = [];
+        if (output.Error.Contains("could not restore untracked files", StringComparison.Ordinal))
+        {
+            var named = output.Error.Split('\n').Select(l => l.TrimEnd()).Where(l => l.EndsWith(ExistsAlready, StringComparison.Ordinal)).Select(l => l[..^ExistsAlready.Length]).ToHashSet();
+            var added = await NewFilesOfAsync(commit);
+            var missing = added.Where(p => named.Contains(p) || !File.Exists(Path.Combine(root, p))).ToList();
+            LeftOut = missing.Count > 0 ? missing : added;
+            return HasConflicts(output) ? Outcome.Stopped : Outcome.Done;
+        }
+
+        return ResultOf(output);
+    }
+
+    // Whether the conflicts in the folder are those of this stash and not of another one: its files are one side of them.
+    public async Task<bool> HasConflictsOfAsync(string commit)
+    {
+        var sides = (await ReadAsync(["ls-files", "--unmerged", "-z"])).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(e => e.Split('\t', 2)).ToList();
+        var files = (await ReadAsync(["ls-tree", "-r", "-z", commit])).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(e => e.Split('\t', 2)).ToDictionary(e => e[1], e => e[0].Split(' ')[2]);
+        var theirs = sides.Where(e => e[0].EndsWith(" 3", StringComparison.Ordinal)).ToDictionary(e => e[1], e => e[0].Split(' ')[1]);
+        var contents = files.Values.ToHashSet();
+        // Not by name alone: the branch may have renamed the file.
+        return sides.Count > 0 && sides.Select(e => e[1]).Distinct().All(p => theirs.TryGetValue(p, out var content) ? contents.Contains(content) : !files.ContainsKey(p));
+    }
 
     // Changes that Git put aside itself didn't fit afterwards: they are conflicts now, and a copy is still in the stash.
     public bool HasKeptChanges { get; private set; }
@@ -160,17 +188,29 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
         {
             // Before anything is thrown away: the changes must still be there.
             _ = NameOfStash(carried.Commit);
-            // Files that were new are not part of the commit the folder goes back to, and would be in the way of their own return.
-            var added = await git.RunAsync(root, ["ls-tree", "-r", "-z", "--name-only", $"{carried.Commit}^3"], MaxOutput, CancellationToken.None);
-            await RunAsync(["reset", "-q", "--hard"]);
-            foreach (var path in added.ExitCode == 0 ? added.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries) : [])
+            if (!await HasConflictsOfAsync(carried.Commit))
             {
-                File.Delete(Path.Combine(root, path));
+                throw new GitException("These conflicts are not from the changes that were brought here. Nothing was done.");
+            }
+
+            // Files that were new are not part of the commit the folder goes back to, and would be in the way of their own return.
+            var added = await NewFilesOfAsync(carried.Commit);
+            await RunAsync(["reset", "-q", "--hard"]);
+            foreach (var path in added.Select(p => Path.Combine(root, p)).Where(File.Exists))
+            {
+                File.Delete(path);
             }
 
             await RunAsync(["switch", "--no-guess", carried.From]);
             _ = await RestoreAsync(carried.Commit);
         }
+    }
+
+    // Git keeps them in a commit of their own, which is only there when there were any.
+    private async Task<IReadOnlyList<string>> NewFilesOfAsync(string stash)
+    {
+        var output = await git.RunAsync(root, ["ls-tree", "-r", "-z", "--name-only", $"{stash}^3"], MaxOutput, CancellationToken.None);
+        return output.ExitCode == 0 ? output.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
     }
 
     // How many commits would be found nowhere else once the branch is gone, also not on the remote if that one goes too.
@@ -233,18 +273,16 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
     {
         var output = await git.RunAsync(root, arguments, MaxOutput, CancellationToken.None, report: report);
         HasKeptChanges |= output.Error.Contains("safe in the stash", StringComparison.Ordinal);
-        // Everything else is in the folder then.
-        LeftOut = output.Error.Contains("could not restore untracked files", StringComparison.Ordinal)
-            ? [.. output.Error.Split('\n').Select(l => l.TrimEnd()).Where(l => l.EndsWith(ExistsAlready, StringComparison.Ordinal)).Select(l => l[..^ExistsAlready.Length])]
-            : [];
-        if (output.ExitCode != 0 && output.Text.Contains("CONFLICT (", StringComparison.Ordinal))
+        return ResultOf(output);
+    }
+
+    private static bool HasConflicts(GitOutput output) => output.ExitCode != 0 && output.Text.Contains("CONFLICT (", StringComparison.Ordinal);
+
+    private static Outcome ResultOf(GitOutput output)
+    {
+        if (HasConflicts(output))
         {
             return Outcome.Stopped;
-        }
-
-        if (LeftOut.Count > 0)
-        {
-            return Outcome.Done;
         }
 
         var text = RepositoryWriter.Checked(output).Text;

@@ -333,6 +333,29 @@ public sealed partial class MainWindowTests
         Assert.That(Subjects(repository), Is.EqualTo(before));
     }
 
+    [Test]
+    public void CherryPick_AnotherRepositoryOpenedWhileItRuns_AbortStillGoesBack()
+    {
+        using var repository = WithCommits(3);
+        using var other = WithBranches();
+        _ = repository.Git("branch", "other", "HEAD~2");
+        repository.Write(".git/hooks/post-checkout", "#!/bin/sh\nsleep 2\n");
+        OpenHistory(repository);
+        _window.AskToCherryPick([History.Commits[0]]);
+        ((BranchField)Dialog.Fields[0]).Picker.Select("other");
+        SendToField(Dialog.Edit!, KeyEnter);
+
+        _window.OpenFolder(other.Root);
+        PumpUntil(() => File.Exists(Path.Combine(repository.Root, ".git", "CHERRY_PICK_HEAD")) && !File.Exists(Path.Combine(repository.Root, ".git", "index.lock")) && !_window.IsWriting);
+        _window.OpenFolder(repository.Root);
+        PumpUntil(() => _window.Popup is Dialog { Title: "Resolve conflicts before Cherry-pick" });
+        Dialog.Cancel!();
+        AnswerDangerous();
+        PumpUntil(() => Changes.Status!.Branch == "main");
+
+        Assert.That(_window.Popup, Is.Null);
+    }
+
     private void DragCommit(float from, float x, float to)
     {
         _ = SendMessageW(Handle, WmLeftDown, 1, Packed(x, from));

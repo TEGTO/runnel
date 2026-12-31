@@ -387,6 +387,45 @@ public sealed class BranchWriterTests
         Assert.That((there.Operation?.Kind, (await ReadAsync()).Operation), Is.EqualTo(((OperationKind?)OperationKind.Merge, (Operation?)null)));
     }
 
+    [Test]
+    public async Task SwitchWithChanges_FileInPlaceOfAFolder_KeepsWhatWasLeftOutAndAbortGoesBack()
+    {
+        await OtherAsync("ONE\n2\n3\n4\n5\n");
+        _ = _repository.Git("switch", "-q", "other");
+        _repository.Write("lib", "a file\n");
+        _repository.Commit();
+        _ = _repository.Git("switch", "-q", "main");
+        _repository.Write("a.txt", "one\n2\n3\n4\n5\n");
+        _repository.Write("lib/inner.txt", "inner\n");
+        _repository.Write("zeta.txt", "zeta\n");
+
+        var carried = await _writer.SwitchWithChangesAsync(await FindAsync("other"), "main");
+        var left = string.Join(" ", carried!.LeftOut);
+        await _writer.AbortAsync(new Operation(OperationKind.Stash, "other", "your changes"), carried);
+
+        Assert.That((left, Current(), Text("a.txt"), Text("lib/inner.txt"), Text("zeta.txt"), _repository.Git("stash", "list")), Is.EqualTo(("lib/inner.txt zeta.txt", "main", "one\n2\n3\n4\n5\n", "inner\n", "zeta\n", string.Empty)));
+    }
+
+    [Test]
+    public async Task Abort_ConflictsAreOfAnotherStash_ThrowsNothingAway()
+    {
+        await OtherAsync("ONE\n2\n3\n4\n5\n");
+        _repository.Write("a.txt", "one\n2\n3\n4\n5\n");
+        var carried = await _writer.SwitchWithChangesAsync(await FindAsync("other"), "main");
+        _ = _repository.Git("reset", "-q", "--hard");
+        _repository.Write("a.txt", "second\n2\n3\n4\n5\n");
+        _ = _repository.Git("stash");
+        _repository.Write("a.txt", "third\n2\n3\n4\n5\n");
+        _repository.Commit();
+        Assert.That(() => _repository.Git("stash", "pop"), Throws.InvalidOperationException);
+        var before = Text("a.txt");
+
+        var isOfIt = await _writer.HasConflictsOfAsync(carried!.Commit);
+        await Assert.ThatAsync(async () => await _writer.AbortAsync(new Operation(OperationKind.Stash, "other", "your changes"), carried), Throws.TypeOf<GitException>());
+
+        Assert.That((isOfIt, Text("a.txt"), Current(), _repository.Git("stash", "list").Trim().Split('\n').Length), Is.EqualTo((false, before, "other", 2)));
+    }
+
     private Task OtherAsync(string content)
     {
         _ = _repository.Git("switch", "-q", "-c", "other");

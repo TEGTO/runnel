@@ -137,7 +137,7 @@ internal sealed partial class MainWindow
             }
 
             twins = await writer.FindTwinsAsync();
-            return Outcome.Done;
+            return carried == null ? Outcome.Done : Outcome.Stopped;
         }, _ =>
         {
             _carried = carried;
@@ -145,7 +145,7 @@ internal sealed partial class MainWindow
             {
                 Tell($"Windows can't hold files whose names differ only in case: *{twins[0]}*{(twins.Count == 1 ? string.Empty : $" and {twins.Count - 1} more")}", isWarning: true);
             }
-        });
+        }, () => (carried, null));
     }
 
     // Typed is what is in the filter already.
@@ -426,8 +426,9 @@ internal sealed partial class MainWindow
     }
 
     // Done is only called when its repository is still the open one.
-    private void ChangeBranches(string title, string problem, Func<BranchWriter, Task<Outcome>> work, Action<Outcome> done)
+    private void ChangeBranches(string title, string problem, Func<BranchWriter, Task<Outcome>> work, Action<Outcome> done, Func<(Carried?, Rewriting?)>? halfway = null)
     {
+        var path = _path!;
         var (outcome, hasKeptChanges, leftOut) = (Outcome.Done, false, (IReadOnlyList<string>)[]);
         Change(problem, async (git, root) =>
         {
@@ -440,6 +441,12 @@ internal sealed partial class MainWindow
             (hasKeptChanges, leftOut) = (writer.HasKeptChanges, writer.LeftOut);
         }, isHere =>
         {
+            if (!isHere && outcome == Outcome.Stopped && halfway != null)
+            {
+                // For when it is opened again.
+                _halfway[path] = halfway();
+            }
+
             if (isHere)
             {
                 done(outcome);
@@ -452,6 +459,6 @@ internal sealed partial class MainWindow
                     Tell("Your changes didn't fit everywhere. A copy of them is still in the stash.", isWarning: true);
                 }
             }
-        }, () => ChangeBranches(title, problem, work, done), title);
+        }, () => ChangeBranches(title, problem, work, done, halfway), title);
     }
 }

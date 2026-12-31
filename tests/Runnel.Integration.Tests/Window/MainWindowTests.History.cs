@@ -104,7 +104,7 @@ public sealed partial class MainWindowTests
 
         Shortcut('F', KeyControl);
         History.Search!.Text = "change 7";
-        PumpUntil(() => History.Commits.Count == 1);
+        PumpUntil(() => History.Commits.Count == 1 && History.Selected.Count == 1);
         _ = PixelAt(Client(1, 1));
         var found = History.Commits[0].Summary;
         SendToField(History.Search, KeyEscape);
