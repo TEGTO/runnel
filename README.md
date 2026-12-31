@@ -8,7 +8,7 @@ A small, fast Git client for Windows that looks like [Desktop Plus](https://gith
 
 ## What it does
 
-- **Repositories:** a list with groups and pins that says how each one stands; pull all of them at once; the open one is fetched in the background.
+- **Repositories:** a list with groups and pins that says how each one stands; pull all of them at once; they are fetched in the background.
 - **Changes:** commit files, blocks or single lines; discard with the Recycle Bin behind it; amend, undo, co-authors.
 - **Diffs:** in one column or side by side, with changed words, syntax colours, search and pictures.
 - **History:** as a list or a graph of all branches, with a search through all of it.

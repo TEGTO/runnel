@@ -1,6 +1,7 @@
 using Runnel.Git;
 using Runnel.Native;
 using Runnel.People;
+using Runnel.Repositories;
 using Runnel.Settings;
 using Runnel.Tests.Shared;
 using System.Diagnostics;
@@ -37,6 +38,8 @@ public sealed partial class FootprintTests
     // Where the first row of either list is.
     private const int FirstFile = 173;
     private const int HistoryRow = 150;
+    // Scrolls at once, as a touchpad does. A whole notch is spread over many frames.
+    private const int PartOfANotch = -119;
     private const nint PerMonitorV2 = -4;
 
     private static readonly string[] StatusCommand = ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"];
@@ -99,7 +102,7 @@ public sealed partial class FootprintTests
             await Task.Delay(SettleTime);
             for (var i = 0; i < 40; i++)
             {
-                _ = SendMessageW(app.MainWindowHandle, WmMouseWheel, -120 << 16, ScreenPointIn(app.MainWindowHandle, 100, 400));
+                _ = SendMessageW(app.MainWindowHandle, WmMouseWheel, PartOfANotch << 16, ScreenPointIn(app.MainWindowHandle, 100, 400));
                 await Task.Delay(20);
             }
 
@@ -194,7 +197,7 @@ public sealed partial class FootprintTests
 
     [Test]
     public Task ScrollDiff_EveryFrame_StaysWithinBudget() =>
-        MeasureFramesAsync("scroll", (window, i) => SendMessageW(window, WmMouseWheel, (i < 200 ? -120 : 120) << 16, 0));
+        MeasureFramesAsync("scroll", (window, i) => SendMessageW(window, WmMouseWheel, (i < 200 ? PartOfANotch : -PartOfANotch) << 16, 0));
 
     // The most there is to draw: both versions, with colours, and words that have changed in every other line.
     [Test]
@@ -208,7 +211,7 @@ public sealed partial class FootprintTests
         _ = GitCommand.Run(folder.Path, null, "-c", "user.name=Test", "-c", "user.email=nobody@example.com", "commit", "--quiet", "-m", "first");
         await File.WriteAllTextAsync(Path.Combine(folder.Path, "Code.cs"), Code("total"));
 
-        await MeasureFramesAsync("code", (window, i) => SendMessageW(window, WmMouseWheel, (i < 200 ? -120 : 120) << 16, 0), repository: folder.Path);
+        await MeasureFramesAsync("code", (window, i) => SendMessageW(window, WmMouseWheel, (i < 200 ? PartOfANotch : -PartOfANotch) << 16, 0), repository: folder.Path);
 
         static string Code(string name) => string.Concat(Enumerable.Range(0, 2000).Select(i => $"    public static string Line{i}(int {name}) => {name} > {i} ? \"text {i}\" : string.Empty; // note {i}\n    private readonly int _field{i} = 0x{i:X};\n"));
     }
@@ -261,7 +264,19 @@ public sealed partial class FootprintTests
 
     [Test]
     public Task ScrollHistory_EveryFrame_StaysWithinBudget() =>
-        MeasureFramesAsync("history", (window, _) => SendMessageW(window, WmMouseWheel, -120 << 16, ScreenPointIn(window, 100, 400)), OpenHistory);
+        MeasureFramesAsync("history", (window, _) => SendMessageW(window, WmMouseWheel, PartOfANotch << 16, ScreenPointIn(window, 100, 400)), OpenHistory);
+
+    [Test]
+    public async Task ScrollRepositories_EveryFrame_StaysWithinBudget()
+    {
+        List<Repository> all = [new(_repository), .. Enumerable.Range(0, 200).Select(i => new Repository(Path.Combine(_home.Path, $"repository {i}")))];
+        _ = _home.Write("repositories.json", System.Text.Encoding.UTF8.GetBytes(RepositoryBook.Serialize(all)));
+        await MeasureFramesAsync("repositories", (window, i) => SendMessageW(window, WmMouseWheel, (i / 20 % 2 == 0 ? PartOfANotch : -PartOfANotch) << 16, ScreenPointIn(window, 100, 400)), window =>
+        {
+            var scale = GetDpiForWindow(window) / 96f;
+            _ = SendMessageW(window, WmLeftDown, 1, ((int)(50 * scale) << 16) | (int)(100 * scale));
+        });
+    }
 
     // Until the first commits are on screen, beside what Git alone takes for them. The list has a line below every row.
     [Test]

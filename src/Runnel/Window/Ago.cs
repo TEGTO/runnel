@@ -1,19 +1,30 @@
-using System.Globalization;
-
 namespace Runnel.Window;
 
 // How long something is past, in words.
 internal static class Ago
 {
-    public static string Text(DateTimeOffset at, DateTimeOffset now) => (now - at) switch
+    // Each unit is rounded from the one before, as Desktop Plus does it.
+    public static string Text(DateTimeOffset at, DateTimeOffset now)
     {
-        { TotalMinutes: < 1 } => "just now",
-        { TotalHours: < 1 } past => Count((int)past.TotalMinutes, "minute"),
-        { TotalDays: < 1 } past => Count((int)past.TotalHours, "hour"),
-        { TotalDays: < 2 } => "yesterday",
-        { TotalDays: < 31 } past => Count((int)past.TotalDays, "day"),
-        _ => at.LocalDateTime.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
-    };
+        var past = now - at;
+        var minutes = Rounded(past.TotalSeconds / 60);
+        var hours = Rounded(minutes / 60.0);
+        var days = Rounded(hours / 24.0);
+        var months = Rounded(days / 30.0);
+        return (past.TotalMinutes, minutes, hours, days, months) switch
+        {
+            ( < 1, _, _, _, _) => "just now",
+            (_, < 45, _, _, _) => Count(minutes, "minute"),
+            (_, _, < 24, _, _) => Count(hours, "hour"),
+            (_, _, _, 1, _) => "yesterday",
+            (_, _, _, < 30, _) => Count(days, "day"),
+            (_, _, _, _, 1) => "last month",
+            (_, _, _, _, < 18) => Count(months, "month"),
+            _ => Count(Rounded(months / 12.0), "year"),
+        };
+    }
+
+    private static int Rounded(double number) => (int)Math.Round(number, MidpointRounding.AwayFromZero);
 
     private static string Count(int number, string unit) => number == 1 ? $"1 {unit} ago" : $"{number} {unit}s ago";
 }

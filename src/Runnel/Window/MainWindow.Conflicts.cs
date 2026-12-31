@@ -157,7 +157,7 @@ internal sealed partial class MainWindow
             Redraw();
         }));
         var dialog = Ask(isStash ? "Resolve conflicts with your changes" : $"Resolve conflicts before {char.ToUpperInvariant(name[0])}{name[1..]}",
-            [list, new TextLines(() => State().Open == 0 ? string.Empty : "Open the files in your tool of choice, or close to resolve them later.", isQuiet: true)],
+            [list, new TextLines(() => State().Open == 0 ? string.Empty : "Open the files in your tool of choice, or close to resolve them later.")],
             isStash ? "Done" : $"Continue {name}", _ => Continue(operation), width: 500);
         dialog.IsReady = () => State().Open == 0;
         dialog.AnswerWidth = 140;

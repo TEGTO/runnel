@@ -38,21 +38,24 @@ internal static class TitleBar
         return null;
     }
 
-    public static void Draw(Canvas canvas, float dpiScale, bool isMaximized, CaptionButton? hovered, Action<int> openMenu)
+    public static void Draw(Canvas canvas, float dpiScale, bool isMaximized, CaptionButton? hovered, CaptionButton? pressed, Action<int> openMenu, bool isActive = true)
     {
+        // Fainter while another window has the keyboard.
+        var faint = isActive ? 255 : 153;
         var bar = new Rectangle(0, 0, canvas.Frame.Size.Width, Height(dpiScale));
         canvas.Fill(bar, Palette.TitleBar);
-        canvas.Icon(Icons.Drop, new Rectangle(canvas.Scaled(IconLeft), 0, canvas.Scaled(Icons.Side), bar.Height), canvas.Palette.ToolbarSecondaryText);
-        MenuBar.Draw(canvas, open: null, showKeys: false, openMenu);
+        canvas.Icon(Icons.Drop, new Rectangle(canvas.Scaled(IconLeft), 0, canvas.Scaled(Icons.Side), bar.Height), Strokes.Mix(Palette.TitleBar, canvas.Palette.ToolbarSecondaryText, faint));
+        MenuBar.Draw(canvas, open: null, showKeys: false, openMenu, faint);
         foreach (var button in Enum.GetValues<CaptionButton>())
         {
             var bounds = Bounds(button, bar.Width, dpiScale);
             if (button == hovered)
             {
-                canvas.Fill(bounds, button == CaptionButton.Close ? Palette.CloseHover : Palette.CaptionHover);
+                var (rest, down) = button == CaptionButton.Close ? (Palette.CloseHover, Palette.CloseDown) : (Palette.CaptionHover, Palette.CaptionDown);
+                canvas.Fill(bounds, button == pressed ? down : rest);
             }
 
-            DrawGlyph(canvas, button, bounds, dpiScale, isMaximized, button == hovered ? Palette.White : Palette.TitleBarText);
+            DrawGlyph(canvas, button, bounds, dpiScale, isMaximized, button == hovered ? Palette.White : Strokes.Mix(Palette.TitleBar, Palette.TitleBarText, faint));
         }
 
         var line = Math.Max(1, (int)dpiScale);

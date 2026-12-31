@@ -3,6 +3,7 @@ using Runnel.Diff;
 using Runnel.Git;
 using Runnel.Integration.Tests.Git;
 using Runnel.Repositories;
+using Runnel.Settings;
 using Runnel.Tests.Shared;
 using Runnel.Window;
 using System.Runtime.InteropServices;
@@ -117,7 +118,7 @@ public sealed partial class MainWindowTests
 
         _window.ToggleAmend();
         var before = (_window.Popup is Dialog, Panel.IsAmending);
-        Press(KeyTab);
+        Press(KeyTab, KeyShift);
         _ = PixelAt(Client(1, 1));
         Press(KeyEnter);
 
@@ -178,7 +179,7 @@ public sealed partial class MainWindowTests
         Press(KeyEnter);
         var isCancelled = _window.Popup == null && !Changes.IsBusy;
         Press(KeyEnter, KeyControl);
-        Press(KeyTab);
+        Press(KeyTab, KeyShift);
         _ = PixelAt(Client(1, 1));
         Press(KeyEnter);
         PumpUntil(() => Changes.Status!.Files.Count == 0);
@@ -367,12 +368,35 @@ public sealed partial class MainWindowTests
         Press(KeyEnter);
         var isCancelled = _window.Popup == null && Changes.Status!.Files.Count == 1;
         Press(KeyDelete);
-        Press(KeyTab);
+        Press(KeyTab, KeyShift);
         _ = PixelAt(Client(1, 1));
         Press(KeyEnter);
         PumpUntil(() => Changes.Status!.Files.Count == 0);
 
         Assert.That((isCancelled, File.Exists(Path.Combine(repository.Root, "file 00.txt"))), Is.EqualTo((true, true)));
+    }
+
+    [Test]
+    public void Discard_NotToBeAskedAgain_IsDoneAtOnceTheNextTime()
+    {
+        using var repository = WithIdentity(2);
+        repository.Commit();
+        File.Delete(Path.Combine(repository.Root, "file 00.txt"));
+        File.Delete(Path.Combine(repository.Root, "file 01.txt"));
+        Open(repository);
+        Press(KeyDelete);
+        // From Cancel to the tick, and then to the answer.
+        Press(KeyTab);
+        Press(KeySpace);
+        Press(KeyTab);
+        Press(KeyEnter);
+        PumpUntil(() => Changes.Status!.Files.Count == 1 && !Changes.IsBusy);
+
+        Press(KeyDelete);
+        var isAsked = _window.Popup != null;
+        PumpUntil(() => Changes.Status!.Files.Count == 0);
+
+        Assert.That((isAsked, _saved!.Skipped), Is.EqualTo((false, Prompts.Discard)));
     }
 
     [Test]
@@ -386,7 +410,7 @@ public sealed partial class MainWindowTests
         _ = PixelAt(Client(1, 1));
 
         ChooseFromMenu(300, FirstDiffRow + 70, KeyDown);
-        Press(KeyTab);
+        Press(KeyTab, KeyShift);
         _ = PixelAt(Client(1, 1));
         Press(KeyEnter);
         PumpUntil(() => !Changes.IsBusy && File.ReadAllText(Path.Combine(repository.Root, "file 00.txt")).Length == 13);
@@ -480,13 +504,14 @@ public sealed partial class MainWindowTests
         var description = Panel.Description.HasFocus;
         SendToField(Panel.Description, KeyTab);
         _ = PixelAt(Client(1, 1));
-        // Commit, list or tree, the diff options, the diff and the two lists in the toolbar.
         for (var i = 0; i < 20 && !Changes.Diff.HasFocus; i++)
         {
             Press(KeyTab);
             _ = PixelAt(Client(1, 1));
         }
 
+        // Past the diff options, list or tree and the author to Commit.
+        Press(KeyTab, KeyShift);
         Press(KeyTab, KeyShift);
         Press(KeyTab, KeyShift);
         Press(KeyTab, KeyShift);

@@ -10,6 +10,8 @@ namespace Runnel.Window;
 internal sealed partial class MainWindow
 {
     private const int MaxTagName = 245;
+    private const nuint CopiedTimer = 7;
+    private const uint CopiedTime = 2000;
 
     private readonly HistoryView _history;
     private bool _isHistory;
@@ -29,15 +31,40 @@ internal sealed partial class MainWindow
         ChooseTab = ShowTab,
         ShowMenu = at => Choose(at, ItemsFor(_history.Selected)),
         ShowFileMenu = (file, at) => Choose(at, ItemsFor(file)),
+        Open = file => OpenInChosenEditor(FullPath(file)),
+        Explore = Explore,
+        Branch = () => CurrentBranch?.Name,
+        FilesWidth = () => _files ?? _settings.FilesWidth,
+        ResizeFiles = ResizeFiles,
         NewTags = () => NewTags,
         CanMove = () => CanMoveCommits,
         Move = MoveCommits,
         Squash = AskToSquash,
         Dragged = Dragged,
         Dropped = (_, at) => Dropped(at),
-        Copy = text => Shell.CopyText(Handle, text),
+        Copy = CopyHash,
         SaveMode = (isGraph, isAll) => SaveSettings(_settings with { IsGraph = isGraph, ShowsAllBranches = isAll }),
     });
+
+    private void CopyHash(string hash, Rectangle button)
+    {
+        Shell.CopyText(Handle, hash);
+        (_history.Copied, _tip) = (hash, new ToolTip("Copied!", button));
+        unsafe
+        {
+            _ = PInvoke.SetTimer(Handle, CopiedTimer, CopiedTime, null);
+        }
+
+        Redraw();
+    }
+
+    private void ForgetCopied()
+    {
+        _ = PInvoke.KillTimer(Handle, CopiedTimer);
+        _history.Copied = null;
+        HideTip();
+        Redraw();
+    }
 
     private void ReadDiff(ChangedFile file, CommitChanges changes, bool isForced)
     {
@@ -151,8 +178,8 @@ internal sealed partial class MainWindow
     {
         var name = new TextField("Name", string.Empty);
         var message = new TextField("Message (optional)", string.Empty);
-        var correction = new TextLines(() => RefName.For(name.Value) is { Length: > 0 } allowed && allowed != name.Value.Trim() ? $"Will be created as {allowed}" : string.Empty, isWarning: true);
-        var isTaken = new TextLines(() => IsTaken() ? $"A tag named {RefName.For(name.Value)} already exists." : string.Empty, isWarning: true);
+        var correction = Corrected(name, RefName.For, "created as");
+        var isTaken = new TextLines(() => IsTaken() ? $"A tag named {RefName.For(name.Value)} already exists." : string.Empty) { IsProblem = true };
         Ask("Create a tag", [name, correction, isTaken, message, new RichLines($"On *{commit.ShortHash}* {commit.Summary.Replace("*", string.Empty, StringComparison.Ordinal)}")], "Create tag", _ =>
         {
             var (chosen, text, path) = (RefName.For(name.Value), message.Value.Trim(), _path!);

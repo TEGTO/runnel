@@ -4,6 +4,7 @@ using Runnel.Conflicts;
 using Runnel.Git;
 using Runnel.Integration.Tests.Git;
 using Runnel.Remotes;
+using Runnel.Settings;
 using Runnel.Tests.Shared;
 using Runnel.Window;
 using System.Net;
@@ -104,6 +105,21 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Changes.Status!.Branch == "other");
 
         Assert.That(repository.Git("rev-parse", "other"), Is.EqualTo(repository.Git("rev-parse", "main")));
+    }
+
+    [TestCase(false, "in progress\n", 0)]
+    [TestCase(true, "topic\n", 1)]
+    public void Switch_WithChangesAndAChoiceInTheOptions_AsksNothing(bool leaves, string expected, int stashes)
+    {
+        using var repository = WithBranches();
+        repository.Write(leaves ? "a.txt" : "new.txt", "in progress\n");
+        UseWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place, OnSwitch = leaves ? ChangesOnSwitch.Leave : ChangesOnSwitch.Bring });
+        OpenBranches(repository);
+
+        Choose("topic");
+
+        var text = File.ReadAllText(Path.Combine(repository.Root, leaves ? "a.txt" : "new.txt"));
+        Assert.That((_window.Popup, text, repository.Git("stash", "list").Split('\n', StringSplitOptions.RemoveEmptyEntries).Length), Is.EqualTo(((Popup?)null, expected, stashes)));
     }
 
     [Test]

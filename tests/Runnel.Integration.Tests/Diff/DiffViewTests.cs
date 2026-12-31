@@ -234,7 +234,7 @@ public sealed class DiffViewTests
         Read(Show(Middle));
         _view.ToggleWholeFile();
 
-        _view.Diff = null;
+        _view.Replace(null);
         Read(Show(Middle));
 
         Assert.That(_view.Rows.Count, Is.EqualTo(102));
@@ -342,7 +342,7 @@ public sealed class DiffViewTests
     public void Numbers_WhileWhitespaceIsHidden_AskForIt()
     {
         _options = new DiffOptions { HidesWhitespace = true };
-        _view.Diff = DiffParser.Parse(Pairs) with { HasChoice = false };
+        _view.Replace(DiffParser.Parse(Pairs) with { HasChoice = false });
         Draw();
 
         Click(new Point(50, 50));
@@ -355,7 +355,7 @@ public sealed class DiffViewTests
     {
         var reads = 0;
         _view.Read = () => reads++;
-        _view.Diff = FileDiff.Only("Too large.") with { IsHeldBack = true };
+        _view.Replace(FileDiff.Only("Too large.") with { IsHeldBack = true });
         Draw();
 
         Click(new Point(400, 200 + 10 + 10 + 12));
@@ -367,7 +367,7 @@ public sealed class DiffViewTests
     public void Draw_TwoPictures_StandBesideEachOther()
     {
         var diff = FileDiff.Only("This binary file has changed.") with { IsBinary = true };
-        _view.Diff = diff;
+        _view.Replace(diff);
         _ = _view.Show(diff, new FileContents { OldPicture = Filled(0xFFFF0000), NewPicture = Filled(0xFF0000FF), OldSize = 1000, NewSize = 2000 });
         Draw();
 
@@ -386,7 +386,8 @@ public sealed class DiffViewTests
     private FileDiff Show(string patch)
     {
         var diff = DiffParser.Parse(patch);
-        (_view.Diff, _view.Choice) = (diff, LineChoice.All(diff));
+        _view.Replace(diff);
+        _view.Choice = LineChoice.All(diff);
         Draw();
         return diff;
     }
@@ -420,7 +421,9 @@ public sealed class DiffViewTests
 
     private void Click(Point at)
     {
-        _ = _canvas.Areas.Last(a => a.Bounds.Contains(at)).Press!(at);
+        var area = _canvas.Areas.Last(a => a.Bounds.Contains(at));
+        _ = area.Press!(at);
+        area.Drop?.Invoke(at);
         Draw();
     }
 

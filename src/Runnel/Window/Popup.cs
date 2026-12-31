@@ -12,18 +12,28 @@ internal abstract class Popup : IDisposable
     // Nothing else can be done before it is answered: shortcuts are off.
     public virtual bool IsDialog => false;
 
+    // It belongs to what is below it, which works as if it was not there. Closed by a click there.
+    public virtual bool IsPart => false;
+
+    // The toolbar and the menu above it can be used at once, without closing it first.
+    public virtual bool IsInToolbar => false;
+
     // The one edit box the user is typing in, if any.
     public virtual InlineEdit? Edit => null;
 
     // By its window, also without the focus.
     public virtual InlineEdit? EditOf(HWND window) => Edit;
 
+    public virtual void EditFocused(InlineEdit edit)
+    {
+    }
+
     public abstract void Draw(Canvas canvas, Rectangle window);
 
     // Returns whether it took the key.
     public abstract bool Key(int key);
 
-    public virtual void Scroll(int rows)
+    public virtual void Scroll(int pixels)
     {
     }
 

@@ -213,7 +213,7 @@ internal sealed partial class MainWindow
                 case DiffRead { To: not null } read:
                     // Also for the one that is not on screen now, because it doesn't ask again.
                     var (isCommit, isStash) = (_history.Show(read), _changes.Stashed.Show(read));
-                    if ((isCommit || isStash) && read.Diff.Note == null)
+                    if ((isCommit || isStash) && !(isCommit ? _history.Diff : _changes.Stashed.Diff).HasOtherTools)
                     {
                         RedrawDiff();
                     }
@@ -336,6 +336,8 @@ internal sealed partial class MainWindow
         Redraw();
     }
 
+    private readonly HashSet<string> _closedGroups = new(StringComparer.Ordinal);
+
     private void OpenRepositoryList()
     {
         if (_popup is RepositoryPopup)
@@ -359,6 +361,7 @@ internal sealed partial class MainWindow
             ShowGroupMenu = (title, repositories, at) => Choose(at, [new($"Pull all repositories in \"{title}\"", string.Empty, _pulling == null ? () => PullRepositories(repositories) : null)]),
             PullAll = () => (_pulling == null ? PullEverything : StopPulling)?.Invoke(),
             Pulling = () => _pulling,
+            Closed = _closedGroups,
         };
         OpenPopup(() => new RepositoryPopup(_host, _services.Book, ListedPath, actions, Shortcut) { Width = SidebarWidth(ClientSize.Width) });
         ReadStates((RepositoryPopup)_popup!);
@@ -372,6 +375,7 @@ internal sealed partial class MainWindow
 
     private void AskMenu(System.Drawing.Point at, IReadOnlyList<MenuItem?> items)
     {
+        HideTip();
         var (background, selected, line, text, quietText) = _palette.ContextMenu;
         _contextMenu = new ContextMenu(new MenuLook(_fonts.Text, _dpiScale, _palette.IsDark, background, selected, line, text, quietText));
         var chosen = _contextMenu.Ask(Handle, ScreenPoint(at), items);

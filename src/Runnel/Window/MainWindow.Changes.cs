@@ -3,6 +3,7 @@ using Runnel.Changes;
 using Runnel.Diff;
 using Runnel.Git;
 using Runnel.Native;
+using Runnel.Settings;
 using System.Drawing;
 
 namespace Runnel.Window;
@@ -32,10 +33,10 @@ internal sealed partial class MainWindow
 
     private IReadOnlyList<Suggestion> Suggestions =>
     [
-        .. StashSuggestion is { } stash ? [stash] : Array.Empty<Suggestion>(),
-        .. NextSuggestion is { } next ? [next] : Array.Empty<Suggestion>(),
+        .. (StashSuggestion ?? NextSuggestion) is { } next ? [next] : Array.Empty<Suggestion>(),
         .. OpenInEditor is { } open ? [new Suggestion("Open the repository in your external editor", ("Select your editor in ", "Options", ShowOptions), "Repository", "Ctrl+Shift+A", Icons.Code, $"Open in {ChosenEditor!.Name}", open)] : Array.Empty<Suggestion>(),
         new("View the files of your repository in Explorer", null, "Repository", "Ctrl+Shift+F", Icons.Folder, "Show in Explorer", () => Shell.Open(_path!)),
+        .. WebPage(_path) is { } page ? [new Suggestion($"Open the repository page {WhereOf(_path)}", null, "Repository", "Ctrl+Shift+G", Icons.Outside, $"View {WhereOf(_path)}", () => _services.OpenPage(page))] : Array.Empty<Suggestion>(),
     ];
 
     // In the background, because it reads a few hundred entries of the registry.
@@ -73,11 +74,7 @@ internal sealed partial class MainWindow
         var hidden = chosen.Select(c => c.File).Except(_changes.Rows.Files).Count();
         if (hidden > 0 && !takesHidden)
         {
-            Ask("Commit hidden changes too?", [new TextLines($"{(hidden == 1 ? "One file" : $"{hidden} files")} of this commit can't be seen, because the filter hides {(hidden == 1 ? "it" : "them")}.")], "Commit all", _ =>
-            {
-                ClosePopup();
-                Commit(skipsHooks, takesHidden: true, takesConflicts, takesDetached: true);
-            }, isDangerous: true);
+            Confirm(Prompts.CommitHidden, "Commit filtered changes?", [new TextLines($"You have a filter applied. There {(hidden == 1 ? "is a hidden change" : $"are {hidden} hidden changes")} that will be committed. Are you sure you want to commit these changes?")], "Commit anyway", () => Commit(skipsHooks, takesHidden: true, takesConflicts, takesDetached: true));
             return;
         }
 
@@ -172,11 +169,7 @@ internal sealed partial class MainWindow
         }
         else if (_changes.Last is { IsPushed: true })
         {
-            Ask("Amend a pushed commit?", [new TextLines("The last commit is on a remote already. Amending replaces it by a new one, so the next push has to be a force push, and everybody who has the old one gets a conflict.")], "Amend anyway", _ =>
-            {
-                ClosePopup();
-                Start();
-            }, isDangerous: true);
+            Confirm(Prompts.ForcePush, "Amend a pushed commit?", [new TextLines("The last commit is on a remote already. Amending replaces it by a new one, so the next push has to be a force push, and everybody who has the old one gets a conflict.")], "Amend anyway", Start);
         }
         else
         {
@@ -264,11 +257,11 @@ internal sealed partial class MainWindow
                 }, width: 640, isDangerous: true).AnswerWidth = 160;
                 break;
             case ConflictException conflicts when again != null:
-                Ask("Commit files with conflicts?", [new TextLines("These files still have the marks that Git left where both sides changed the same lines:"), new TextLines(Listed(conflicts.Files), isPath: true)], "Commit anyway", _ =>
+                Ask("Confirm committing conflicted files", [new TextLines("These files still have the marks that Git left where both sides changed the same lines:"), new TextLines(Listed(conflicts.Files), isPath: true)], "Yes, commit files", _ =>
                 {
                     ClosePopup();
                     Commit(takesHidden: true, takesConflicts: true);
-                }, width: 450, isDangerous: true);
+                }, width: 450, isDangerous: true).AnswerWidth = 140;
                 break;
             case NoIdentityException when again != null:
                 AskForIdentity(again);
@@ -285,7 +278,8 @@ internal sealed partial class MainWindow
                 Ask("The file has changed", [new TextLines($"{error.Message} Nothing was done. Look at the lines again.")], "OK", _ => ClosePopup()).HasCancel = false;
                 break;
             default:
-                Ask(problem, [Output(error.Message)], "Close", _ => ClosePopup(), width: 640).HasCancel = false;
+                var dialog = Ask(problem, [Output(error.Message)], "Close", _ => ClosePopup(), width: 640);
+                (dialog.HasCancel, dialog.ClosesOutside, dialog.IsProblem) = (false, false, true);
                 break;
         }
     }
@@ -305,7 +299,7 @@ internal sealed partial class MainWindow
         }).IsReady = () => name.Value.Trim().Length > 0 && address.Value.Trim().Length > 0;
     }
 
-    private void AskToDiscard(IReadOnlyList<ChangedFile> chosen)
+    private void AskToDiscard(IReadOnlyList<ChangedFile> chosen, bool isEverything = false)
     {
         // A folder with a repository of its own is more than a change.
         var files = chosen.Where(f => f.Kind != ChangeKind.Conflicted && !Directory.Exists(FullPath(f))).ToList();
@@ -323,13 +317,8 @@ internal sealed partial class MainWindow
             .. files.Count < chosen.Count ? [new TextLines("Files with conflicts and folders with a repository of their own are left as they are.")] : Array.Empty<DialogField>(),
             new TextLines("Changes can be restored by retrieving them from the Recycle Bin."),
         ];
-        var dialog = Ask(isAll ? "Confirm discard all changes" : "Confirm discard changes", fields, isAll ? "Discard all" : "Discard changes", _ =>
-        {
-            ClosePopup();
-            Discard(files);
-        }, width: 450, isDangerous: true);
-        dialog.AnswerIcon = Icons.Trash;
-        dialog.AnswerWidth = 140;
+        // As in Desktop Plus: always asked for everything at once.
+        Confirm(isEverything ? Prompts.None : Prompts.Discard, isAll ? "Confirm discard all changes" : "Confirm discard changes", fields, isAll ? "Discard all" : "Discard changes", () => Discard(files), width: 450, answerWidth: 140, Icons.Trash);
     }
 
     private void Discard(IReadOnlyList<ChangedFile> files)
@@ -349,18 +338,15 @@ internal sealed partial class MainWindow
 
     private void AskToDiscardForGood(List<ChangedFile> files)
     {
-        var dialog = Ask("Discard without Recycle Bin?", [new TextLines("These files could not be moved to the Recycle Bin, so nothing was done to them:"), new TextLines(Listed(files), isPath: true), new TextLines("Changes CANNOT be restored after deletion!")], "Discard for good", _ =>
+        Confirm(Prompts.DiscardForGood, "Discard without Recycle Bin?", [new TextLines("These files could not be moved to the Recycle Bin, so nothing was done to them:"), new TextLines(Listed(files), isPath: true), new TextLines("Changes CANNOT be restored after deletion!")], "Discard for good", () =>
         {
-            ClosePopup();
             var paths = files.Where(f => f.Kind is ChangeKind.New or ChangeKind.Renamed).Select(FullPath).ToList();
             Write("Not everything was discarded", async writer =>
             {
                 paths.ForEach(File.Delete);
                 await writer.RestoreAsync(files);
             }, _ => { }, () => Restore(files, () => { }));
-        }, width: 450, isDangerous: true);
-        dialog.AnswerIcon = Icons.Trash;
-        dialog.AnswerWidth = 140;
+        }, width: 450, answerWidth: 140, Icons.Trash);
     }
 
     private static string Listed(IReadOnlyList<ChangedFile> files) => Listed([.. files.Select(f => f.Path)]);
@@ -390,11 +376,7 @@ internal sealed partial class MainWindow
     {
         var count = Enumerable.Range(0, lines.Diff.Lines.Count).Count(lines.Has);
         var what = count == 1 ? "this line" : $"these {count} lines";
-        Ask("Confirm discard changes", [new TextLines($"Are you sure you want to discard {what} of:"), new TextLines(file.Path.Replace('/', '\\'), isPath: true), new TextLines("Changes CANNOT be restored after deletion!")], "Discard changes", _ =>
-        {
-            ClosePopup();
-            DiscardLines();
-        }, width: 450, isDangerous: true).AnswerWidth = 140;
+        Confirm(Prompts.Discard, "Confirm discard changes", [new TextLines($"Are you sure you want to discard {what} of:"), new TextLines(file.Path.Replace('/', '\\'), isPath: true), new TextLines("Changes CANNOT be restored after deletion!")], "Discard changes", DiscardLines, width: 450, answerWidth: 140, Icons.Trash);
 
         void DiscardLines()
         {
@@ -432,20 +414,23 @@ internal sealed partial class MainWindow
     private void ShowHeaderMenu(Point at) => Choose(at,
     [
         new("Discard all changes…", string.Empty, DiscardAll),
-        new("Stash all changes…", string.Empty, ForStash()),
-        new("Stash ticked changes…", string.Empty, Ticked is { Count: > 0 } ticked && ticked.Count < _changes.Status!.Files.Count ? ForStash(ticked) : null),
+        new("Stash all changes", string.Empty, ForStash()),
+        new("Stash ticked changes", string.Empty, Ticked is { Count: > 0 } ticked && ticked.Count < _changes.Status!.Files.Count ? ForStash(ticked) : null),
     ]);
 
     // Also those of which only some lines are ticked.
     private IReadOnlyList<ChangedFile>? Ticked => _changes.Status is { } status ? [.. _changes.Choices.Chosen(status.Files).Select(c => c.File)] : null;
 
-    private Action? DiscardAll => _changes.Status is { Files.Count: > 0 } status && _path != null ? () => AskToDiscard(status.Files) : null;
+    private Action? DiscardAll => _changes.Status is { Files.Count: > 0 } status && _path != null ? () => AskToDiscard(status.Files, isEverything: true) : null;
 
     private void ShowLinesMenu(Point at, LineChoice lines)
     {
         var file = _changes.Selected!;
         var chosen = Enumerable.Range(0, lines.Diff.Lines.Count).Where(lines.Has).Select(i => lines.Diff.Lines[i].Kind).ToList();
-        var kind = (chosen.Contains(DiffLineKind.Added), chosen.Contains(DiffLineKind.Deleted)) switch
+        // Of all that stands together, as in Desktop Plus: a line that was taken away is half of a change if another one was put there.
+        var (first, last) = LineChoice.All(lines.Diff).BlockAt(Enumerable.Range(0, lines.Diff.Lines.Count).FirstOrDefault(lines.Has));
+        var kinds = lines.Diff.Lines.Skip(first).Take(last - first + 1).Select(l => l.Kind).ToList();
+        var kind = (kinds.Contains(DiffLineKind.Added), kinds.Contains(DiffLineKind.Deleted)) switch
         {
             (true, false) => "added",
             (false, true) => "removed",
@@ -453,7 +438,7 @@ internal sealed partial class MainWindow
         };
         // There is no file to put single lines back into.
         var canDiscard = file.Kind is not (ChangeKind.Deleted or ChangeKind.Conflicted) && _writingIn == null;
-        Choose(at, [new($"Discard {kind} line{(chosen.Count == 1 ? string.Empty : "s")}…", string.Empty, canDiscard ? () => AskToDiscardLines(file, lines) : null)]);
+        Choose(at, [new($"Discard {kind} line{(chosen.Count == 1 ? string.Empty : "s")}{Dots(Prompts.Discard)}", string.Empty, canDiscard ? () => AskToDiscardLines(file, lines) : null)]);
     }
 
     private IReadOnlyList<MenuItem?> ItemsFor(IReadOnlyList<ChangedFile> files, string? folder)
@@ -467,7 +452,7 @@ internal sealed partial class MainWindow
         return
         [
             new(DiscardText(), "Del", _writingIn == null ? () => AskToDiscard(files) : null),
-            new("Stash changes…", string.Empty, ForStash(files)),
+            new(StashText(), string.Empty, ForStash(files)),
             null,
             .. IgnoreItems(only, folder, files, isNew),
             null,
@@ -485,10 +470,20 @@ internal sealed partial class MainWindow
         {
             if (folder != null)
             {
-                return "Discard changes in folder…";
+                return $"Discard changes in folder{Dots(Prompts.Discard)}";
             }
 
-            return files.Count == 1 ? "Discard changes…" : $"Discard {files.Count} selected changes…";
+            return files.Count == 1 ? $"Discard changes{Dots(Prompts.Discard)}" : $"Discard {files.Count} selected changes{Dots(Prompts.Discard)}";
+        }
+
+        string StashText()
+        {
+            if (folder != null)
+            {
+                return "Stash changes in folder";
+            }
+
+            return files.Count == 1 ? "Stash changes" : $"Stash {files.Count} selected changes";
         }
 
         string Kind() => folder == null ? "file" : "folder";
@@ -550,7 +545,7 @@ internal sealed partial class MainWindow
     }
 
     // A program or a script would run instead of being shown.
-    private static void OpenFile(string path)
+    private void OpenFile(string path)
     {
         if (Shell.IsDangerous(path))
         {
@@ -558,7 +553,7 @@ internal sealed partial class MainWindow
         }
         else
         {
-            Shell.Open(path);
+            _services.OpenFile(path);
         }
     }
 

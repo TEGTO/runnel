@@ -38,18 +38,26 @@ DragQueryFile
 DRAWITEMSTRUCT
 DrawText
 DWM_WINDOW_CORNER_PREFERENCE
+DwmFlush
 DwmSetWindowAttribute
 EC_LEFTMARGIN
 EC_RIGHTMARGIN
+EM_CHARFROMPOS
+EM_GETFIRSTVISIBLELINE
+EM_GETLINECOUNT
 EM_GETSEL
+EM_LINEINDEX
+EM_LINESCROLL
 EM_REPLACESEL
 EM_SCROLLCARET
 EM_SETMARGINS
+EM_SETREADONLY
 EM_SETSEL
 EmptyClipboard
 EN_CHANGE
 EN_KILLFOCUS
 EN_SETFOCUS
+EN_VSCROLL
 EndMenu
 EndPaint
 ES_AUTOHSCROLL
@@ -67,6 +75,7 @@ FO_DELETE
 GdiFlush
 GetClientRect
 GetDC
+GetDoubleClickTime
 GetDpiForWindow
 GetExitCodeProcess
 GetFocus
@@ -77,6 +86,7 @@ GetMonitorInfo
 GetProcAddress
 GetSystemMetrics
 GetSystemMetricsForDpi
+GetTextExtentExPoint
 GetTextExtentPoint32W
 GetTextMetrics
 GetWindowLongPtr
@@ -107,6 +117,7 @@ InitializeProcThreadAttributeList
 IntersectClipRect
 InvalidateRect
 IsIconic
+IsWindowVisible
 IsZoomed
 IWICBitmapDecoder
 IWICBitmapFrameDecode
@@ -118,6 +129,9 @@ IWICStream
 KillTimer
 LoadCursor
 LoadIcon
+LoadImage
+DrawIconEx
+DestroyIcon
 LoadLibraryEx
 MEASUREITEMSTRUCT
 MENUINFO
@@ -174,6 +188,8 @@ TrackPopupMenuEx
 TranslateMessage
 UnregisterClass
 UpdateProcThreadAttribute
+UpdateWindow
+WA_INACTIVE
 WaitForSingleObject
 WINDOW_STYLE
 WindowFromDC
@@ -193,6 +209,7 @@ WinHttpReceiveResponse
 WinHttpSendRequest
 WinHttpSetOption
 WinHttpSetTimeouts
+WM_ACTIVATE
 WM_ACTIVATEAPP
 WM_APP
 WM_CAPTURECHANGED
@@ -203,6 +220,7 @@ WM_COMMAND
 WM_COPY
 WM_COPYDATA
 WM_CTLCOLOREDIT
+WM_CTLCOLORSTATIC
 WM_CUT
 WM_DESTROY
 WM_DPICHANGED
@@ -233,6 +251,7 @@ WM_PAINT
 WM_PASTE
 WM_RBUTTONUP
 WM_SETCURSOR
+WM_SETFOCUS
 WM_SETFONT
 WM_SETTINGCHANGE
 WM_SIZE

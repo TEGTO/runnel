@@ -18,7 +18,7 @@ internal sealed class BranchReader(GitRunner git, string root)
     public async Task<BranchList> ReadAsync(string? current, CancellationToken cancel)
     {
         // A line feed can't be part of a name.
-        var output = await git.RunAsync(root, ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(symref)", "refs/heads", "refs/remotes", "refs/tags"], MaxOutput, cancel);
+        var output = await git.RunAsync(root, ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(symref)%00%(*objectname)", "refs/heads", "refs/remotes", "refs/tags"], MaxOutput, cancel);
         var list = Parse(RepositoryReader.Checked(output).Text, RepositoryFiles.ReadRemotes(root), current);
         return RepositoryFiles.GitFolders(root) is not var (own, shared) ? list : list with
         {
@@ -46,6 +46,8 @@ internal sealed class BranchReader(GitRunner git, string root)
         {
             RemoteUrl = remote == null ? null : remotes[remote],
             Tags = entries.Where(e => e[0].StartsWith(TagPrefix, StringComparison.Ordinal)).Select(e => e[0][TagPrefix.Length..]).ToHashSet(StringComparer.Ordinal),
+            // The second one is of a tag with a message.
+            Tagged = entries.Where(e => e[0].StartsWith(TagPrefix, StringComparison.Ordinal)).Select(e => e[7].Length > 0 ? e[7] : e[1]).ToHashSet(StringComparer.Ordinal),
             Fingerprint = entries.Aggregate(0, (hash, e) => HashCode.Combine(hash, e[0], e[1])),
         };
     }

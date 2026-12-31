@@ -14,6 +14,9 @@ internal sealed record Suggestion(string Title, (string Text, string Link, Actio
 {
     // Why, above the keys. Such a suggestion is one of what to do next.
     public string? Text { get; init; }
+
+    // Else found in, instead of the menu. What ends in a full stop needs no keys.
+    public string? Where { get; init; }
 }
 
 // What the view can't do itself.
@@ -44,7 +47,21 @@ internal sealed record ChangesActions
 
     public Action<bool> SaveIsTree { get; init; } = _ => { };
 
-    public Action<ChangedFile> ShowInExplorer { get; init; } = _ => { };
+    // In the editor.
+    public Action<ChangedFile> Open { get; init; } = _ => { };
+
+    // Of the files in a stash, at 96 dpi.
+    public Func<int> FilesWidth { get; init; } = () => CommittedFiles.UsualWidth;
+
+    public Action<int> ResizeFiles { get; init; } = _ => { };
+
+    // Null when it isn't there.
+    public Func<ChangedFile, Action?> Explore { get; init; } = _ => null;
+
+    public Func<string, bool> IsTagged { get; init; } = _ => false;
+
+    // Above the picture of who commits.
+    public Action<Rectangle> ShowAuthor { get; init; } = _ => { };
 
     public StashActions Stashes { get; init; } = new();
 
@@ -53,6 +70,10 @@ internal sealed record ChangesActions
     public Action<ChangedFile, Point> ShowStashFileMenu { get; init; } = (_, _) => { };
 
     public Action AddCoAuthor { get; init; } = () => { };
+
+    public Func<bool> IsAddingCoAuthor { get; init; } = () => false;
+
+    public Func<bool> WarnsOfLongSummary { get; init; } = () => true;
 
     public Func<IReadOnlyList<Suggestion>> Suggestions { get; init; } = () => [];
 }
@@ -73,6 +94,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     private bool _isTree;
     private bool _isBusy;
     private Rectangle _diffArea;
+    private readonly Clicks _clicks = new();
 
     // Where the last frame had the diff.
     public Rectangle DiffArea => OpenedStash == null ? _diffArea : _stashed.DiffArea;
@@ -157,8 +179,9 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
 
     public void Attach(HWND window, Func<int, bool> key)
     {
-        Panel = new CommitPanel(window, key, new CommitActions(actions.Commit, actions.Undo, actions.Redraw, actions.AddCoAuthor));
+        Panel = new CommitPanel(window, key, new CommitActions(actions.Commit, actions.Undo, actions.Redraw, actions.AddCoAuthor) { IsTagged = actions.IsTagged, ShowAuthor = actions.ShowAuthor, IsAddingCoAuthor = actions.IsAddingCoAuthor, WarnsOfLongSummary = actions.WarnsOfLongSummary });
         Filter = new InlineEdit(window, "Filter", key);
+        _stashed.Chosen = () => (_hasFocus, _isInStash) = (true, true);
         HideFields();
     }
 
@@ -167,7 +190,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     {
         // Clearing the filter lists the files again, and these are still the ones of the other repository.
         _status = null;
-        (_stash, _showsOthers) = (null, false);
+        _stash = null;
         _stashed.Show(null as CommitChanges);
         Filter?.Clear();
         (_status, _last, _hasFocus, Choices) = (state?.Status, state?.Last, false, state?.Choices ?? new FileChoices());
@@ -206,7 +229,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
 
         var before = Choices.Of(file);
         SetDiff(diff);
-        return diff.Note == null && (diff.LineEnds != null) == _hasNotice && Choices.Of(file) == before;
+        return !Diff.HasOtherTools && NoticesOf(diff).Count == _notices && Choices.Of(file) == before;
     }
 
     public void FilterChanged() => Rebuild();
@@ -270,13 +293,19 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     }
 
     // Whether only the diff moved.
-    public bool Scroll(Point at, int rows)
+    public bool Scroll(Point at, int pixels)
     {
-        var list = OpenedStash == null ? Diff.Rows : _stashed.ListAt(at) ?? _stashed.Diff.Rows;
+        if (Panel is { } panel && panel.DescriptionPlace.Contains(at))
+        {
+            return panel.ScrollDescription(pixels);
+        }
+
+        var inDiff = _diffArea.Contains(at) ? Diff.Rows : null;
+        var list = OpenedStash == null ? inDiff : _stashed.ListAt(at);
         list = _stashArea.Contains(at) ? _stashRows : list;
         list = _list.Contains(at) ? Files : list;
-        list.ScrollTo(list.Y + (rows * list.RowHeight));
-        return list == DiffRows;
+        list?.ScrollTo(list.Y + pixels);
+        return list == null || list == DiffRows;
     }
 
     public void ScrollDiff(double y) => DiffRows.ScrollTo(y);
@@ -300,7 +329,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
 
     public void ChooseLines(LineChoice lines)
     {
-        if (Selected is { } file)
+        if (Selected is { } file && !(IsCommitting && _isBusy))
         {
             Choices.Set(file, lines);
             Diff.Choice = lines;
@@ -313,7 +342,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     public void Committed()
     {
         Choices.LeaveOutTheRest();
-        SetDiff(Diff.Diff);
+        RefreshDiff();
         UpdatePanel();
     }
 
@@ -332,17 +361,40 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
 
     public void SetChosen(IReadOnlyList<ChangedFile> files, bool isChosen)
     {
+        if (IsCommitting && _isBusy)
+        {
+            return;
+        }
+
         Choices.Set(files, isChosen);
-        SetDiff(Diff.Diff);
+        RefreshDiff();
         UpdatePanel();
         actions.Redraw();
     }
 
+    // After other lines were chosen.
+    private void RefreshDiff()
+    {
+        if (!Diff.IsWaiting)
+        {
+            SetDiff(Diff.Diff);
+        }
+    }
+
     private void SetDiff(FileDiff? diff)
     {
-        Diff.Diff = diff;
-        Diff.Choice = diff is { HasChoice: true } && Selected is { } file ? Choices.LinesOf(file, diff) : null;
+        Diff.Replace(diff);
+        Diff.Choice = diff != null && Selected is { } file ? ChoiceOf(file, diff) : null;
     }
+
+    // While changes in whitespace are hidden the lines are others, so only a file that is chosen as a whole can show it.
+    private LineChoice? ChoiceOf(ChangedFile file, FileDiff diff) => (diff.HasChoice, diff.HidesWhitespace, Choices.Of(file)) switch
+    {
+        (true, _, _) => Choices.LinesOf(file, diff),
+        (_, true, TickState.On) => LineChoice.All(diff),
+        (_, true, TickState.Off) => LineChoice.None(diff),
+        _ => null,
+    };
 
     // After the files, the filter or the kind of list changed. The same rows stay selected, as far as they are still there.
     private void Rebuild(bool isRead = false)
@@ -421,8 +473,15 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
         var file = Selected;
         if (file?.Path != before || file == null)
         {
-            SetDiff(null);
-            Diff.Rows.ScrollTo(0);
+            if (file != null)
+            {
+                Diff.Wait();
+            }
+            else
+            {
+                SetDiff(null);
+                Diff.Rows.ScrollTo(0);
+            }
         }
 
         if (file != null)
@@ -437,7 +496,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
         }
     }
 
-    private void Click(int row)
+    private void Click(int row, Point at)
     {
         _stash = null;
         _hasFocus = true;
@@ -445,6 +504,10 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
         if (_rows.Rows[row].File == null && _marked.Count == 1)
         {
             _ = OpenOrClose(row, isOpen: _closed.Contains(_rows.Rows[row].Folder));
+        }
+        else if (_clicks.Add(at) == 2 && Selected is { } file)
+        {
+            actions.Open(file);
         }
     }
 

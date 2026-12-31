@@ -1,4 +1,6 @@
 using Runnel.Native;
+using Runnel.Settings;
+using System.Diagnostics;
 using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -12,17 +14,25 @@ namespace Runnel.Window;
 internal sealed unsafe partial class MainWindow
 {
     private const int WheelNotch = 120;
-    private const int RowsPerNotch = 3;
+    // As in Desktop Plus, at 96 dpi.
+    private const int PixelsPerNotch = 100;
+    // How quickly it gets there, per second: nine tenths of the way in a tenth of a second.
+    private const double GlideSpeed = 38;
+    private const double FirstGlide = 0.008;
+    private const int TipReach = 10;
+    private const int MaxTipTarget = 60;
     private const int MinSidebar = 220;
     private const int MinContent = 500;
     private const int MaxPath = 32768;
-    private const uint TipDelay = 500;
+    private const uint TipDelay = 400;
     private const nuint TipTimer = 1;
     private const nuint DragTimer = 3;
     private const uint DragDelay = 40;
 
     private readonly PopupHost _host;
     private IReadOnlyList<HotArea> _areas = [];
+    // Those of what is open over the window.
+    private IReadOnlyList<HotArea?> _popupAreas = [];
     private Point? _mouse;
     private HotArea? _hot;
     // What of it is under the mouse.
@@ -33,12 +43,25 @@ internal sealed unsafe partial class MainWindow
     // While Windows runs it.
     private ContextMenu? _contextMenu;
     private int _menusEnd;
+    // Of a pixel, times a notch: what is left over of the last movement.
     private int _wheel;
+    // How far it still has to scroll, and where the mouse was.
+    private Glide _glide;
+    private Point _glideAt;
+    private long _glidedAt;
+    private volatile bool _isGliding;
+    // Whether the window still has to answer to the last frame of the screen.
+    private int _isGlideAsked;
     // The text field that had the keyboard before something was opened over the window.
     private InlineEdit? _fieldBefore;
     // Or until the mouse button went down, which takes the keyboard away from it.
     private InlineEdit? _fieldPressed;
     private bool _altAlone;
+    // Had the keyboard when another program was chosen.
+    private HWND _focusBefore;
+    // The list whose thumb is moved.
+    private RowList? _held;
+    private readonly Clicks _dividerClicks = new();
     private ToolTip? _tip;
     // For the keyboard, where there is no list to move in.
     private IReadOnlyList<Action> _stops = [];
@@ -47,6 +70,9 @@ internal sealed unsafe partial class MainWindow
     private int _focusedStop;
     // Once it was moved. Saved with the window's place.
     private int? _sidebar;
+    private bool _isActive = true;
+    // The same for the files of a commit or a stash.
+    private int? _files;
 
     // For tests: what is open over the window.
     public Popup? Popup => _popup;
@@ -58,16 +84,18 @@ internal sealed unsafe partial class MainWindow
         PInvoke.WM_LBUTTONDOWN => Done(() => Press(PointIn(lParam))),
         PInvoke.WM_LBUTTONUP => Done(() => ReleaseMouse(PointIn(lParam))),
         PInvoke.WM_CAPTURECHANGED => Done(StopDragging),
+        PInvoke.WM_ACTIVATE => Done(() => Activated((wParam.Value & 0xFFFF) != PInvoke.WA_INACTIVE)),
         PInvoke.WM_RBUTTONUP => Done(() => HotAt(PointIn(lParam))?.Menu?.Invoke(PointIn(lParam))),
         PInvoke.WM_SETCURSOR when (lParam.Value & 0xFFFF) == PInvoke.HTCLIENT && _hot is { IsDivider: true } => SetCursor(PInvoke.IDC_SIZEWE),
         PInvoke.WM_SETCURSOR when (lParam.Value & 0xFFFF) == PInvoke.HTCLIENT && _mouse is { } over && _hot?.IsText?.Invoke(over) == true => SetCursor(PInvoke.IDC_IBEAM),
+        PInvoke.WM_SETCURSOR when (lParam.Value & 0xFFFF) == PInvoke.HTCLIENT && _mouse is { } on && _hot?.IsHand?.Invoke(on) == true => SetCursor(PInvoke.IDC_HAND),
         PInvoke.WM_MOUSEWHEEL => Done(() => Wheel((short)(wParam.Value >> 16), ClientPoint(lParam))),
         PInvoke.WM_MOUSEHWHEEL => Done(() => WheelSideways((short)(wParam.Value >> 16))),
         PInvoke.WM_KEYDOWN => Key((int)wParam.Value) ? 0 : null,
         PInvoke.WM_SYSKEYDOWN => AltKey((int)wParam.Value) ? 0 : null,
         PInvoke.WM_SYSKEYUP or PInvoke.WM_SYSCHAR => AltEnds(msg, (int)wParam.Value),
         PInvoke.WM_COMMAND when FieldOf(new HWND(lParam.Value)) is { } field => Done(() => FieldSays(field, (uint)(wParam.Value >> 16))),
-        PInvoke.WM_CTLCOLOREDIT => FieldOf(new HWND(lParam.Value))?.Colors(new HDC((nint)wParam.Value), _palette),
+        PInvoke.WM_CTLCOLOREDIT or PInvoke.WM_CTLCOLORSTATIC => FieldOf(new HWND(lParam.Value))?.Colors(new HDC((nint)wParam.Value), _palette),
         PInvoke.WM_DROPFILES => Done(() => Dropped(new HDROP((nint)wParam.Value))),
         _ => null,
     };
@@ -101,19 +129,41 @@ internal sealed unsafe partial class MainWindow
 
                 Redraw();
                 break;
+            case PInvoke.EN_VSCROLL:
+                Redraw();
+                break;
             case PInvoke.EN_SETFOCUS or PInvoke.EN_KILLFOCUS when isOwn:
                 _focusedStop = what == PInvoke.EN_SETFOCUS ? -1 : _focusedStop;
                 _changes.LoseFocus();
                 _history.LoseFocus();
                 Redraw();
                 break;
+            case PInvoke.EN_SETFOCUS:
+                _popup?.EditFocused(field);
+                break;
             default:
                 break;
         }
     }
 
+    // Windows itself would give the keyboard to the window, not to the text field in it.
+    private void Activated(bool isActive)
+    {
+        _isActive = isActive;
+        Redraw();
+        if (!isActive)
+        {
+            _focusBefore = PInvoke.GetFocus();
+        }
+        else if (!PInvoke.IsIconic(Handle))
+        {
+            _ = PInvoke.SetFocus(FieldOf(_focusBefore) != null && PInvoke.IsWindowVisible(_focusBefore) ? _focusBefore : Handle);
+        }
+    }
+
     private void ClosePopup()
     {
+        StopGliding();
         var popup = _popup;
         _popup = null;
         if (popup != null)
@@ -123,6 +173,10 @@ internal sealed unsafe partial class MainWindow
             // Shown again first, because what isn't there can't have the keyboard.
             var field = _fieldBefore;
             _fieldBefore = null;
+            // A button of it that is held down is gone.
+            _drop = null;
+            // It can be on the other tab by now.
+            field = field != null && Fields.Contains(field) ? field : null;
             field?.Return();
             if (field == null)
             {
@@ -147,12 +201,16 @@ internal sealed unsafe partial class MainWindow
     private void ShowTip()
     {
         _ = PInvoke.KillTimer(Handle, TipTimer);
-        if (_drag == null && _mouse is { } at && HotAt(at) is { } area && (area.Tip ?? area.TipAt?.Invoke(at)) is { } text)
+        if (_drag == null && _contextMenu == null && _mouse is { } at && HotAt(at) is { } area && (area.Tip ?? area.TipAt?.Invoke(at)) is { } text)
         {
-            _tip = new ToolTip(text, at);
+            var place = area.TipFor?.Invoke(at) ?? area.Bounds;
+            _tip = place.Width <= MaxTipTarget * _dpiScale ? new ToolTip(text, place) : TipAt(text, at);
             Redraw();
         }
     }
+
+    // For something wide: below the mouse, not below its middle.
+    private ToolTip TipAt(string text, Point at) => new(text, Rectangle.Inflate(new Rectangle(at, Size.Empty), (int)(TipReach * _dpiScale), (int)(TipReach * _dpiScale)));
 
     private void HideTip()
     {
@@ -222,9 +280,21 @@ internal sealed unsafe partial class MainWindow
     {
         _altAlone = false;
         HideTip();
+        StopGliding();
         // A click can come without the mouse having moved, for example after a window above was closed.
         _mouse = at;
+        var hot = HotAt(at);
+        if (_popup is { IsPart: true } && !_popupAreas.Contains(hot))
+        {
+            ClosePopup();
+        }
+
         _fieldPressed = _popup == null ? FocusedField : null;
+        if (_focusedStop >= 0)
+        {
+            Redraw();
+        }
+
         _focusedStop = -1;
         if (_fieldPressed != null)
         {
@@ -236,13 +306,19 @@ internal sealed unsafe partial class MainWindow
         {
             ShownDiff?.Leave();
         }
+        else if (_popup == null && DiffArea.Contains(at))
+        {
+            _changes.LoseFocus();
+            _history.LoseFocus();
+            Redraw();
+        }
 
-        if (HotAt(at) is { Press: { } press } area)
+        if (hot is { Press: { } press } area)
         {
             if (press(at) is { } drag)
             {
                 _ = PInvoke.SetCapture(Handle);
-                (_drag, _drop) = (drag, area.Drop);
+                (_drag, _drop, _held) = (drag, area.Drop, area.Scrolled);
                 if (area.IsText != null)
                 {
                     _ = PInvoke.SetTimer(Handle, DragTimer, DragDelay, null);
@@ -258,7 +334,7 @@ internal sealed unsafe partial class MainWindow
     // Goes on scrolling while the mouse rests above or below the text.
     private void DragOn()
     {
-        if (_mouse is { } at && (at.Y < DiffArea.Top || at.Y >= DiffArea.Bottom))
+        if (_mouse is { } at && !DiffArea.Contains(at))
         {
             _drag?.Invoke(at);
         }
@@ -269,13 +345,25 @@ internal sealed unsafe partial class MainWindow
         var drop = _drop;
         _drop = null;
         _ = PInvoke.ReleaseCapture();
-        drop?.Invoke(at);
+        if (drop != null)
+        {
+            drop(at);
+            Redraw();
+        }
+
+        _fieldPressed = null;
     }
 
     // Also when another window took the mouse away, and then nothing is let go here.
     private void StopDragging()
     {
         _drag = null;
+        if (_held != null)
+        {
+            _held = null;
+            Redraw();
+        }
+
         _ = PInvoke.KillTimer(Handle, DragTimer);
         if (_drop != null)
         {
@@ -287,7 +375,7 @@ internal sealed unsafe partial class MainWindow
     private void WheelSideways(int delta)
     {
         const double Step = 90;
-        if (_popup == null)
+        if (_popup is null or { IsPart: true })
         {
             ShownDiff?.ScrollSideways(Step * delta / WheelNotch);
         }
@@ -302,15 +390,92 @@ internal sealed unsafe partial class MainWindow
             return;
         }
 
-        // Touchpads send parts of a notch.
-        _wheel += delta * RowsPerNotch;
-        var rows = _wheel / WheelNotch;
-        _wheel -= rows * WheelNotch;
-        if (_popup != null)
+        _wheel += delta * (int)(PixelsPerNotch * _dpiScale);
+        var pixels = _wheel / WheelNotch;
+        _wheel -= pixels * WheelNotch;
+        // Touchpads send parts of a notch, so many of them that it is smooth already.
+        if (delta % WheelNotch != 0)
         {
-            _popup.Scroll(-rows);
+            StopGliding();
+            ScrollBy(-pixels, at);
+            return;
         }
-        else if (_isHistory ? _history.Scroll(at, -rows) : _changes.Scroll(at, -rows))
+
+        // The other way at once.
+        (_glide, _glideAt) = (_glide.With(-pixels), at);
+        if (_isGliding)
+        {
+            return;
+        }
+
+        (_isGliding, _glidedAt) = (true, Stopwatch.GetTimestamp());
+        GlideBy(FirstGlide);
+        _ = Task.Run(FollowScreen);
+    }
+
+    // A timer of Windows is late and out of step with the screen, which looks like stuttering.
+    private void FollowScreen()
+    {
+        while (_isGliding)
+        {
+            if (PInvoke.DwmFlush().Failed)
+            {
+                Thread.Sleep(10);
+            }
+
+            if (_isGliding && Interlocked.Exchange(ref _isGlideAsked, 1) == 0)
+            {
+                _ = PInvoke.PostMessage(Handle, WmGlide, 0, 0);
+            }
+        }
+    }
+
+    private void GlideOn()
+    {
+        if (_isGliding)
+        {
+            var now = Stopwatch.GetTimestamp();
+            var seconds = Stopwatch.GetElapsedTime(_glidedAt, now).TotalSeconds;
+            _glidedAt = now;
+            GlideBy(seconds);
+        }
+
+        // Not before it is drawn: then there would always be a next one, and Windows tells of the mouse and the keyboard only after those.
+        _ = Interlocked.Exchange(ref _isGlideAsked, 0);
+    }
+
+    private void GlideBy(double seconds)
+    {
+        (_glide, var step) = _glide.After(seconds, GlideSpeed);
+        if (step != 0)
+        {
+            ScrollBy(step, _glideAt);
+            _ = PInvoke.UpdateWindow(Handle);
+        }
+
+        if (_glide.IsDone)
+        {
+            StopGliding();
+        }
+    }
+
+    public bool IsGliding => _isGliding;
+
+    private void StopGliding() => (_glide, _isGliding) = (default, false);
+
+    private void ScrollBy(int pixels, Point at)
+    {
+        if (_popup is { IsPart: false })
+        {
+            var wasStale = _isStale;
+            _popup.Scroll(pixels);
+            if (_popup is ListPopup { IsInToolbar: true })
+            {
+                // Drawing what lies behind it takes longer than the list.
+                (_isStale, _isListMoved) = (wasStale, true);
+            }
+        }
+        else if (_isHistory ? _history.Scroll(at, pixels) : _changes.Scroll(at, pixels))
         {
             RedrawDiff();
         }
@@ -324,6 +489,7 @@ internal sealed unsafe partial class MainWindow
     private bool Key(int key)
     {
         HideTip();
+        StopGliding();
         if (_drop != null && key == Keyboard.Escape)
         {
             _ = PInvoke.ReleaseCapture();
@@ -341,7 +507,7 @@ internal sealed unsafe partial class MainWindow
             return true;
         }
 
-        if (Shortcut(key) || MoveFocus(key) || (IsShowingChanges && MoveInChanges(key)) || (IsShowingHistory && HistoryKey(key)))
+        if (Shortcut(key) || MoveFocus(key) || DiffKey(key) || (IsShowingChanges && MoveInChanges(key)) || (IsShowingHistory && HistoryKey(key)))
         {
             return true;
         }
@@ -358,25 +524,51 @@ internal sealed unsafe partial class MainWindow
             return true;
         }
 
-        var rows = (_isHistory ? _history.Diff : _changes.ShownDiff).Rows;
-        switch (key)
+        if (key == Keyboard.F10)
         {
-            case Keyboard.F10:
-                OpenMenu(0, isByKeyboard: true);
-                return true;
-            case Keyboard.PageUp or Keyboard.PageDown or Keyboard.Home or Keyboard.End:
-                rows.ScrollTo(key switch
-                {
-                    Keyboard.PageUp => rows.Y - rows.View,
-                    Keyboard.PageDown => rows.Y + rows.View,
-                    Keyboard.Home => 0,
-                    _ => double.MaxValue,
-                });
-                RedrawDiff();
-                return true;
-            default:
-                return false;
+            OpenMenu(0, isByKeyboard: true);
+            return true;
         }
+
+        return ScrollDiff(key);
+    }
+
+    private bool ScrollDiff(int key)
+    {
+        var rows = (_isHistory ? _history.Diff : _changes.ShownDiff).Rows;
+        double? to = key switch
+        {
+            Keyboard.PageUp => rows.Y - rows.View,
+            Keyboard.PageDown => rows.Y + rows.View,
+            Keyboard.Home => 0,
+            Keyboard.End => double.MaxValue,
+            _ => null,
+        };
+        if (to is { } y)
+        {
+            rows.ScrollTo(y);
+            RedrawDiff();
+        }
+
+        return to != null;
+    }
+
+    // After a click into it. Then the keys don't belong to the list any more: Delete would discard what nobody is looking at.
+    private bool DiffKey(int key)
+    {
+        if (ShownDiff is not { IsActive: true } diff || FocusedField != null || IsOnStop)
+        {
+            return false;
+        }
+
+        if (key is Keyboard.Up or Keyboard.Down)
+        {
+            diff.Rows.ScrollTo(diff.Rows.Y + (key == Keyboard.Up ? -diff.Rows.RowHeight : diff.Rows.RowHeight));
+            RedrawDiff();
+            return true;
+        }
+
+        return ScrollDiff(key) || key is Keyboard.Space or Keyboard.Delete;
     }
 
     private bool IsShowingRepository => _path != null && _problem == null;
@@ -391,6 +583,7 @@ internal sealed unsafe partial class MainWindow
         var now = _focusedStop >= 0 ? 1 + fields.Count + _focusedStop : 1 + fields.FindIndex(f => f.HasFocus);
         var next = (now + (isBack ? count - 1 : 1)) % count;
         _focusedStop = next - 1 - fields.Count;
+        ShownDiff?.Leave();
         // Those are of the stop before, and the next key may come before the next frame.
         _stopKeys = null;
         if (next == 0)
@@ -500,6 +693,7 @@ internal sealed unsafe partial class MainWindow
     private void FocusList()
     {
         _focusedStop = -1;
+        ShownDiff?.Leave();
         _ = PInvoke.SetFocus(Handle);
         if (_isHistory)
         {
@@ -571,9 +765,17 @@ internal sealed unsafe partial class MainWindow
             return key == Keyboard.Space ? null : 0;
         }
 
-        if (key == Keyboard.Alt && _altAlone && _popup == null)
+        if (key == Keyboard.Alt && _altAlone && _popup is null or MenuPopup)
         {
-            OpenMenu(0, isByKeyboard: true);
+            _altAlone = false;
+            if (_popup == null)
+            {
+                OpenMenu(0, isByKeyboard: true);
+            }
+            else
+            {
+                ClosePopup();
+            }
         }
 
         return key == Keyboard.Alt ? 0 : null;
@@ -591,14 +793,28 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
+    // Twice at the same place gives it back the width it had at first.
     private Action<Point>? DragSidebar(Point from)
     {
+        if (_dividerClicks.Add(from) == 2)
+        {
+            _sidebar = Limited(new AppSettings().SidebarWidth, ClientSize.Width);
+            Redraw();
+            return null;
+        }
+
         var start = SidebarWidth(ClientSize.Width);
         return to =>
         {
             _sidebar = Limited(start + (int)((to.X - from.X) / _dpiScale), ClientSize.Width);
             Redraw();
         };
+    }
+
+    private void ResizeFiles(int width)
+    {
+        _files = width;
+        Redraw();
     }
 
     private int SidebarWidth(int window) => Limited(_sidebar ?? _settings.SidebarWidth, window);

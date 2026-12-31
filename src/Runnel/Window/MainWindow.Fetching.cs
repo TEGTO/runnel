@@ -8,6 +8,10 @@ namespace Runnel.Window;
 internal sealed partial class MainWindow
 {
     private const nuint FetchTimer = 4;
+    private const nuint OthersTimer = 9;
+    // For the marks in the list of repositories. As often as in Desktop Plus.
+    private const uint OthersTime = 15 * 60 * 1000;
+    private const uint FirstOthersTime = 60 * 1000;
     // As in Desktop Plus: going back and forth between repositories doesn't fetch each time.
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(30);
 
@@ -18,6 +22,7 @@ internal sealed partial class MainWindow
     // What the list of repositories says, as it was read last.
     private readonly Dictionary<string, RepositoryState> _states = new(StringComparer.OrdinalIgnoreCase);
     private bool _isJustOpened;
+    private bool _plansOthers;
     private (int Done, int All)? _pulling;
     // Stays until it was read, whichever repository is open.
     private Notice? _pulled;
@@ -30,6 +35,7 @@ internal sealed partial class MainWindow
     // Whenever something may have changed: fetches when it is time, else asks Windows to come back then.
     private void PlanFetch()
     {
+        PlanOthers(FirstOthersTime);
         _ = PInvoke.KillTimer(Handle, FetchTimer);
         if (_settings.FetchMinutes == 0 || _path == null || _branches is not { Remote: { } remote } || _syncs.ContainsKey(_path) || _quiet.ContainsKey(_path))
         {
@@ -54,16 +60,63 @@ internal sealed partial class MainWindow
         }
     }
 
-    // Not stopped when it is in the way: that could leave a lock behind. Whoever wants the remote waits for it instead.
-    private void FetchQuietly(string path, string remote)
+    private void PlanOthers(uint time)
     {
-        var client = new RemoteClient(_services.Git!, path, null, CancellationToken.None);
+        if (!_plansOthers)
+        {
+            _plansOthers = true;
+            unsafe
+            {
+                _ = PInvoke.SetTimer(Handle, OthersTimer, time, null);
+            }
+        }
+    }
+
+    // One after another, so that nobody notices.
+    public void FetchOthers()
+    {
+        _ = PInvoke.KillTimer(Handle, OthersTimer);
+        _plansOthers = false;
+        var paths = new Queue<string>(_settings.FetchMinutes == 0 || _services.Git == null ? [] : _services.Book.All.Where(r => !r.IsWorktree).OrderByDescending(r => r.OpenedAt).Select(r => r.Path));
+        Next();
+
+        void Next()
+        {
+            while (_settings.FetchMinutes != 0 && paths.TryDequeue(out var path))
+            {
+                if (!string.Equals(path, _path, StringComparison.OrdinalIgnoreCase) && !_syncs.ContainsKey(path) && !_quiet.ContainsKey(path) && _writingIn != path)
+                {
+                    FetchQuietly(path, null, Next);
+                    return;
+                }
+            }
+
+            PlanOthers(OthersTime);
+        }
+    }
+
+    // Not stopped when it is in the way: that could leave a lock behind. Whoever wants the remote waits for it instead.
+    // Without a name it is the usual remote, if there is one.
+    private void FetchQuietly(string path, string? remote, Action? then = null)
+    {
+        var git = _services.Git!;
+        var client = new RemoteClient(git, path, null, CancellationToken.None);
         _quiet[path] = Task.Run(async () =>
         {
             var isFailed = false;
+            RepositoryState? state = null;
             try
             {
-                await client.FetchAsync(remote);
+                var name = remote ?? UsualRemote(path);
+                if (name != null)
+                {
+                    await client.FetchAsync(name);
+                }
+
+                if (remote == null && RepositoryFiles.IsRoot(path))
+                {
+                    await RepositoryState.ReadAllAsync(git, [path], (_, read) => state = read, CancellationToken.None);
+                }
             }
             catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
             {
@@ -74,6 +127,12 @@ internal sealed partial class MainWindow
             {
                 _ = _quiet.Remove(path);
                 _tried[path] = (DateTimeOffset.Now, isFailed);
+                if (state != null)
+                {
+                    ShowState(path, state);
+                }
+
+                then?.Invoke();
                 if (string.Equals(path, _path, StringComparison.OrdinalIgnoreCase))
                 {
                     _worker?.Refresh();
@@ -82,6 +141,9 @@ internal sealed partial class MainWindow
             });
         });
     }
+
+    private static string? UsualRemote(string path) =>
+        RepositoryFiles.IsRoot(path) && RepositoryFiles.ReadRemotes(path) is { Count: > 0 } remotes ? remotes.Keys.FirstOrDefault(r => r == "origin") ?? remotes.Keys.First() : null;
 
     private Action? PullEverything => _pulling == null && _services.Git != null && _services.Book.All.Any(r => !r.IsWorktree) ? () => PullRepositories(_services.Book.All) : null;
 

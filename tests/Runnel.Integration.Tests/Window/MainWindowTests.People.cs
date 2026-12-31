@@ -101,6 +101,39 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void CoAuthors_ButtonPressed_OpensAFieldThatStays()
+    {
+        using var repository = WithAda();
+        Open(repository);
+        PumpUntil(() => Panel.Author != null);
+        _ = PixelAt(Client(1, 1));
+        var before = Panel.DescriptionPlace;
+
+        PressToggle();
+        PumpUntil(() => _window.Popup is CoAuthorPopup { Rows.Count: 1 });
+        var isTyping = ((CoAuthorPopup)_window.Popup!).Edit.HasFocus;
+        SendToField(((CoAuthorPopup)_window.Popup).Edit, KeyEscape);
+        _ = PixelAt(Client(1, 1));
+        var place = Panel.CoAuthorPlace;
+        var isAbove = Panel.DescriptionPlace.Bottom < place.Top && Panel.DescriptionPlace.Y < before.Y;
+        ClickAt((place.X + 10) / Scale, (place.Y + 10) / Scale);
+        var isOpenAgain = _window.Popup is CoAuthorPopup;
+        SendToField(((CoAuthorPopup)_window.Popup!).Edit, KeyEscape);
+        PressToggle();
+        _ = PixelAt(Client(1, 1));
+
+        Assert.That((isTyping, isAbove, isOpenAgain, _window.Popup, Panel.DescriptionPlace), Is.EqualTo((true, true, true, (Popup?)null, before)));
+
+        void PressToggle()
+        {
+            _ = PixelAt(Client(1, 1));
+            Panel.Description.Focus();
+            SendToField(Panel.Description, KeyTab);
+            Press(KeyEnter);
+        }
+    }
+
+    [Test]
     public void CoAuthors_VeryMany_LeaveRoomForTheFiles()
     {
         using var repository = WithIdentity(1);

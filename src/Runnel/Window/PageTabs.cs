@@ -6,15 +6,17 @@ namespace Runnel.Window;
 internal sealed record Page(string Title, PointF[][] Icon, IReadOnlyList<DialogField> Fields);
 
 // Makes a dialog of several pages, as its only field: the names of the pages stand at the left, the fields of one of them beside it.
-internal sealed class PageTabs(IReadOnlyList<Page> pages) : DialogField
+internal sealed class PageTabs(IReadOnlyList<Page> pages, int chosen = 0) : DialogField
 {
+    // Of the column, and of what can be clicked in it.
     public const int Width = 190;
+    public const int TabWidth = 150;
     private const int TabHeight = 36;
-    private const int Gap = 3;
+    private const int Gap = 7;
 
     private PopupHost? _host;
 
-    public int Chosen { get; private set; }
+    public int Chosen { get; private set; } = chosen;
 
     public IReadOnlyList<Page> Pages => pages;
 

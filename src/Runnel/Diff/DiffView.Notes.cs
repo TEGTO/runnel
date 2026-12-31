@@ -45,11 +45,13 @@ internal sealed partial class DiffView
             texts.Add(string.Join("    ", new[] { old is { } before ? $"Old size: {SizeText(before)}" : null, now is { } after ? $"New size: {SizeText(after)}" : null }.OfType<string>()));
         }
 
-        var y = area.Y + ((area.Height - (texts.Count * line)) / 2);
-        foreach (var text in texts)
+        var room = Math.Max(1, area.Width - (2 * gap));
+        var heights = texts.ConvertAll(t => Math.Max(line, canvas.Fonts.Text.HeightOf(t, room)));
+        var y = area.Y + ((area.Height - heights.Sum()) / 2);
+        foreach (var (text, height) in texts.Zip(heights))
         {
-            canvas.Fonts.Text.Draw(canvas.Dc, text, new Rectangle(area.X + gap, y, area.Width - (2 * gap), line), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
-            y += line;
+            canvas.Fonts.Text.DrawLines(canvas.Dc, text, new Rectangle(area.X + gap, y, room, height), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
+            y += height;
         }
 
         if (_diff.IsHeldBack)
@@ -89,7 +91,7 @@ internal sealed partial class DiffView
         DrawOne(contents.NewPicture, newSize, contents.NewSize, "Added", palette.New, inner.Right - width);
         if (hasBoth && contents is { OldSize: { } before, NewSize: { } after })
         {
-            canvas.Fonts.Text.Draw(canvas.Dc, Difference(before, after), new Rectangle(inner.X, top + height + (2 * line) + gap, inner.Width, line), palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
+            canvas.Fonts.Bold.Draw(canvas.Dc, Difference(before, after), new Rectangle(inner.X, top + height + (2 * line) + gap, inner.Width, line), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_CENTER);
         }
 
         Size Fitting(Picture? picture)
@@ -115,8 +117,8 @@ internal sealed partial class DiffView
             var box = new Rectangle(left + ((width - size.Width) / 2), top + line, size.Width, size.Height);
             canvas.Fill(Rectangle.Inflate(box, 1, 1), color);
             DrawPicture(canvas, picture, box);
-            var about = $"W: {picture.Size.Width}px | H: {picture.Size.Height}px{(bytes is { } count ? $" | Size: {SizeText(count)}" : string.Empty)}";
-            canvas.Fonts.Text.Draw(canvas.Dc, about, new Rectangle(left, top + line + height + (gap / 2), width, line), palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
+            var about = $"*W:* {picture.Size.Width}px | *H:* {picture.Size.Height}px{(bytes is { } count ? $" | *Size:* {SizeText(count)}" : string.Empty)}";
+            RichText.Draw(canvas, about, new Rectangle(left, top + line + height + (gap / 2), width, line), palette.SecondaryText, palette.SecondaryText, isCentered: true, isOneLine: true);
         }
     }
 

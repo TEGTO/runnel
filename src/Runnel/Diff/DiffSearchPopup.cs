@@ -25,6 +25,8 @@ internal sealed class DiffSearchPopup : Popup
 
     public override InlineEdit Edit { get; }
 
+    public override bool IsPart => true;
+
     public override void TextChanged() => _diff.Find(Edit.Text);
 
     public override bool Key(int key)
@@ -42,20 +44,17 @@ internal sealed class DiffSearchPopup : Popup
         }
     }
 
-    public override void Scroll(int rows)
-    {
-        _diff.Rows.ScrollTo(_diff.Rows.Y + (rows * _diff.Rows.RowHeight));
-        _host.Redraw();
-    }
-
     public override void Draw(Canvas canvas, Rectangle window)
     {
         var area = _place();
-        var box = new Rectangle(area.Right - canvas.Scaled(FromRight + Width), area.Y, canvas.Scaled(Width), canvas.Scaled(Height));
-        _ = canvas.Area(window, _host.Close);
-        canvas.Field(box, hasFocus: true);
-        _ = canvas.Area(box, Edit.Focus);
-        var text = Rectangle.Inflate(box, -canvas.Scaled(6), 0);
+        var (side, below) = (canvas.Scaled(10), canvas.Scaled(5));
+        var panel = new Rectangle(area.Right - canvas.Scaled(FromRight + Width) - (2 * side), area.Y, canvas.Scaled(Width) + (2 * side), canvas.Scaled(Height) + (2 * below));
+        // It hangs from the header, so its upper corners aren't seen.
+        canvas.Clip = Rectangle.FromLTRB(area.Left, area.Top, area.Right, area.Bottom);
+        canvas.RoundBox(Rectangle.FromLTRB(panel.Left, panel.Top - side, panel.Right, panel.Bottom), 6, canvas.Palette.Background, canvas.Palette.Line);
+        canvas.Clip = null;
+        _ = canvas.Area(panel, Edit.Focus);
+        var text = Rectangle.Inflate(panel, -side, -below);
         if (_diff.Found is { } found)
         {
             canvas.Fonts.Text.Draw(canvas.Dc, found, text, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_RIGHT);

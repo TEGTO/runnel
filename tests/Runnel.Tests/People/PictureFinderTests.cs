@@ -109,12 +109,12 @@ public sealed class PictureFinderTests
     [TestCase(429)]
     public void Find_HostDoesNotAnswer_KeepsNothingAndLeavesItAlone(int status)
     {
-        _answers["gravatar.com"] = status == 0 ? null : new WebAnswer(status, Picture);
+        _answers["https://"] = status == 0 ? null : new WebAnswer(status, Picture);
 
         var first = _finder.Find(Ada, null, PictureSource.All);
         var second = _finder.Find("bob@example.com", null, PictureSource.All);
 
-        Assert.That((first, second, _asked.Count, Directory.GetFiles(_folder.Path).Length), Is.EqualTo(((byte[]?)null, (byte[]?)null, 1, 0)));
+        Assert.That((first, second, _asked.Count, Directory.GetFiles(_folder.Path).Length), Is.EqualTo(((byte[]?)null, (byte[]?)null, 2, 0)));
     }
 
     [Test]

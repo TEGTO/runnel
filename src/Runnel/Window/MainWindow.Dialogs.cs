@@ -1,6 +1,7 @@
 using Runnel.Git;
 using Runnel.Native;
 using Runnel.Repositories;
+using Runnel.Settings;
 using System.Drawing;
 
 namespace Runnel.Window;
@@ -9,9 +10,11 @@ internal sealed partial class MainWindow
 {
     private static string Version => typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? string.Empty;
 
+    private const string HomePage = "https://github.com/TEGTO/runnel";
+
     private IReadOnlyList<(PointF[][] Icon, string Text, Action Click)> StartCards =>
     [
-        (Icons.Sync, "Clone a repository from the Internet…", AskToClone),
+        (Icons.Clone, "Clone a repository from the Internet…", AskToClone),
         (Icons.Plus, "Create a New Repository on your local drive…", () => AskToCreate()),
         (Icons.Folder, "Add an Existing Repository from your local drive…", () => AskToAdd()),
         (Icons.Folders, "Add all repositories in a folder…", AskToAddAll),
@@ -23,6 +26,41 @@ internal sealed partial class MainWindow
         OpenPopup(() => dialog = new Dialog(_host, title, fields, answer, () => submit(dialog), width, isDangerous));
         return dialog;
     }
+
+    private bool Skips(Prompts prompt) => (_settings.Skipped & prompt) != 0;
+
+    // At the end of a command that asks first.
+    private string Dots(Prompts prompt) => Skips(prompt) ? string.Empty : "…";
+
+    // A question the user may not want to see again, unless it is none of the prompts.
+    private void Confirm(Prompts prompt, string title, IReadOnlyList<DialogField> fields, string answer, Action go, int width = 400, int answerWidth = 120, PointF[][]? icon = null)
+    {
+        if (Skips(prompt))
+        {
+            go();
+            return;
+        }
+
+        var never = new TickField("Do not show this message again") { IsAside = true };
+        var dialog = Ask(title, prompt == Prompts.None ? fields : [.. fields, never], answer, _ =>
+        {
+            ClosePopup();
+            if (never.IsOn)
+            {
+                SaveSettings(_settings with { Skipped = _settings.Skipped | prompt });
+            }
+
+            go();
+        }, width, isDangerous: true);
+        (dialog.AnswerWidth, dialog.AnswerIcon) = (answerWidth, icon);
+    }
+
+    // What the name becomes, when it can't stay as it was typed.
+    private static TextLines Corrected(TextField name, Func<string, string> allowed, string what) =>
+        new(() => allowed(name.Value) is { Length: > 0 } possible && possible != name.Value.Trim() ? $"Will be {what} {possible}" : string.Empty) { IsRemark = true };
+
+    // Explorer copies paths in quotes.
+    private static string PathIn(TextField field) => field.Value.Trim().Trim('"');
 
     private void AskToAdd(string folder = "")
     {
@@ -44,7 +82,7 @@ internal sealed partial class MainWindow
         // In the background, because a drive may take long to answer. By then something else may have been typed.
         void Look(Action<string> found)
         {
-            var typed = path.Value;
+            var typed = PathIn(path);
             _ = Task.Run(() =>
             {
                 var isThere = Path.IsPathFullyQualified(typed) && Directory.Exists(typed);
@@ -52,7 +90,7 @@ internal sealed partial class MainWindow
                 var isBare = isThere && RepositoryFiles.IsBare(typed);
                 Post(() =>
                 {
-                    if (_popup != dialog || path.Value != typed || typed.Length == 0)
+                    if (_popup != dialog || PathIn(path) != typed || typed.Length == 0)
                     {
                         return;
                     }
@@ -82,7 +120,7 @@ internal sealed partial class MainWindow
         parent = parent == null ? null : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(parent));
         var name = new TextField("Name", target == null ? string.Empty : Path.GetFileName(Path.TrimEndingDirectorySeparator(target)), "repository name");
         var folder = new TextField("Local path", parent ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Git"), "repository path", () => Shell.AskForFolder(Handle, "Create a new repository"));
-        var correction = new TextLines(() => NewRepository.NameFor(name.Value) is { Length: > 0 } allowed && allowed != name.Value.Trim() ? $"Will be created as {allowed}" : string.Empty, isWarning: true);
+        var correction = Corrected(name, NewRepository.NameFor, "created as");
         var preview = new TextLines(() => IsReady() ? "The repository will be created at" : string.Empty);
         var place = new TextLines(() => IsReady() ? Target() : string.Empty, isPath: true);
         var description = new TextField("Description", string.Empty);
@@ -147,9 +185,9 @@ internal sealed partial class MainWindow
             });
         }
 
-        bool IsComplete() => NewRepository.NameFor(name.Value).Length > 0 && Path.IsPathFullyQualified(folder.Value);
+        bool IsComplete() => NewRepository.NameFor(name.Value).Length > 0 && Path.IsPathFullyQualified(PathIn(folder));
 
-        string Target() => Path.Combine(folder.Value, NewRepository.NameFor(name.Value));
+        string Target() => Path.Combine(PathIn(folder), NewRepository.NameFor(name.Value));
     }
 
     private void AskToAddAll()
@@ -203,6 +241,12 @@ internal sealed partial class MainWindow
 
     private void AskToRemove(string path)
     {
+        if (Skips(Prompts.RemoveRepository))
+        {
+            Remove(path);
+            return;
+        }
+
         var name = Path.GetFileName(path);
         var recycle = new TickField("Also move this repository to Recycle Bin");
         IReadOnlyList<DialogField> fields = Directory.Exists(path) ? [recycle] : [];
@@ -261,7 +305,26 @@ internal sealed partial class MainWindow
         }).IsReady = () => group.Value.Trim().Length > 0;
     }
 
-    private void ShowAbout() => Ask("About Runnel", [new TextLines($"Runnel {Version}\n\nA small, fast Git client. Its look is that of Desktop Plus.\nLicences are in THIRD-PARTY-NOTICES.txt beside Runnel.exe.")], "Close", _ => ClosePopup()).HasCancel = false;
+    private void ShowAbout()
+    {
+        var notices = Path.Combine(AppContext.BaseDirectory, "THIRD-PARTY-NOTICES.txt");
+        var dialog = Ask(string.Empty, [new AboutField(Version, () => _services.OpenPage($"{HomePage}/releases/tag/v{Version}"),
+        [
+            ("Runnel on GitHub", () => _services.OpenPage(HomePage)),
+            ("License and Open Source Notices", () =>
+            {
+                if (File.Exists(notices))
+                {
+                    OpenFile(notices);
+                }
+                else
+                {
+                    _services.OpenPage($"{HomePage}/blob/main/THIRD-PARTY-NOTICES.txt");
+                }
+            }),
+        ])], "Close", _ => ClosePopup(), width: 450);
+        (dialog.HasHeader, dialog.HasCancel) = (false, false);
+    }
 
     // In the background; the end is reported on the window's thread, with what went wrong or null.
     private void Do(Func<Task> work, Action<string?> done) => _ = Task.Run(async () =>

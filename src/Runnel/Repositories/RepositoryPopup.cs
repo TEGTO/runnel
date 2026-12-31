@@ -12,6 +12,9 @@ internal sealed record RepositoryActions(Action<Repository> Open, Action<Point> 
     // Or stops it.
     public Action PullAll { get; init; } = () => { };
 
+    // Titles. Changed here, and kept for the next time.
+    public HashSet<string> Closed { get; init; } = [];
+
     // How far Pull all is, or null.
     public Func<(int Done, int All)?> Pulling { get; init; } = () => null;
 }
@@ -22,10 +25,14 @@ internal sealed class RepositoryPopup : ListPopup
     private const int RowHeight = 29;
     private const int Padding = 10;
     private const int FieldHeight = 25;
-    private const int BadgeHeight = 13;
-    private const int PillHeight = 17;
-    private const int MinPill = 40;
-    private const int SmallIcon = 11;
+    private const int PillHeight = 13;
+    private const int DotSide = 8;
+    private const int DotWidth = 16;
+    private const int ArrowIcon = 10;
+    private const int PullWidth = 72;
+    private const int StopWidth = 92;
+    private const int AddWidth = 60;
+    private const int MinFilter = 70;
     private const int IconLeft = 13;
     private const int TextLeft = 34;
 
@@ -39,16 +46,17 @@ internal sealed class RepositoryPopup : ListPopup
     private IReadOnlyDictionary<string, RepositoryState> _states = new Dictionary<string, RepositoryState>();
     private readonly CancellationTokenSource _closed = new();
     private Rectangle _area;
-    private bool _isPlaced;
 
     public RepositoryPopup(PopupHost host, RepositoryBook book, string? current, RepositoryActions actions, Func<int, bool> shortcut) : base(host)
     {
         (_host, _book, _current, _actions) = (host, book, current, actions);
         _filter = new InlineEdit(host.Window, "Filter", key => Key(key) || shortcut(key));
-        Rows = RepositoryRows.Build(book.All, string.Empty, current);
+        Rows = RepositoryRows.Build(book.All, string.Empty, current, actions.Closed);
         Selected = Math.Max(IndexOf(current), FirstRepository);
         _filter.Focus();
     }
+
+    public override bool IsInToolbar => true;
 
     public override InlineEdit Edit => _filter;
 
@@ -85,7 +93,7 @@ internal sealed class RepositoryPopup : ListPopup
     // After the list itself was changed.
     public void Refresh()
     {
-        Rows = RepositoryRows.Build(_book.All, _filter.Text, _current);
+        Rows = RepositoryRows.Build(_book.All, _filter.Text, _current, _actions.Closed);
         Selected = Math.Clamp(Selected, -1, Rows.Count - 1);
         Selected = Selected >= 0 && Rows[Selected].Repository == null ? FirstRepository : Selected;
         _host.Redraw();
@@ -94,11 +102,9 @@ internal sealed class RepositoryPopup : ListPopup
     public override void TextChanged()
     {
         ReturnToFilter();
-        Rows = RepositoryRows.Build(_book.All, _filter.Text, _current);
+        Rows = RepositoryRows.Build(_book.All, _filter.Text, _current, _actions.Closed);
         Selected = _filter.Text.Length == 0 ? Math.Max(IndexOf(_current), FirstRepository) : FirstRepository;
         _list.ScrollTo(0);
-        // Into view again.
-        _isPlaced = false;
         _host.Redraw();
     }
 
@@ -108,25 +114,31 @@ internal sealed class RepositoryPopup : ListPopup
         var top = Toolbar.Bottom(canvas);
         var area = new Rectangle(0, top, canvas.Scaled(Width), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(area.Right, top, window.Right, window.Bottom));
-        _ = canvas.Area(window, _host.Close);
+        _ = canvas.Area(Rectangle.FromLTRB(0, top, window.Right, window.Bottom), _host.Close);
         _ = canvas.Area(new HotArea(area));
         canvas.Fill(area, canvas.Palette.Background);
 
         var padding = canvas.Scaled(Padding);
-        var (gap, height) = (canvas.Scaled(5), canvas.Scaled(FieldHeight));
-        var pull = new Rectangle(area.Left + padding, area.Top + padding, (area.Width - (2 * padding) - gap) / 2, height);
-        var add = Rectangle.FromLTRB(pull.Right + gap, pull.Top, area.Right - padding, pull.Bottom);
+        var height = canvas.Scaled(FieldHeight);
         var pulling = _actions.Pulling();
+        var add = new Rectangle(area.Right - padding - canvas.Scaled(AddWidth), area.Top + padding, canvas.Scaled(AddWidth), height);
+        var pullWidth = canvas.Scaled(pulling == null ? PullWidth : StopWidth);
+        var pull = add with { X = add.X - padding - pullWidth, Width = pullWidth };
+        var field = Rectangle.FromLTRB(area.Left + padding, add.Top, pull.Left - padding, add.Bottom);
+        if (field.Width < canvas.Scaled(MinFilter))
+        {
+            field = new Rectangle(area.Left + padding, add.Bottom + padding, area.Width - (2 * padding), height);
+        }
+
         if (_book.All.Count > 0)
         {
             AddStop(canvas, pull, _actions.PullAll);
         }
 
         AddStop(canvas, add, ShowAddMenu);
-        canvas.Button(pull, pulling is var (done, all) ? $"Stop ({done} of {all})" : "Pull all", canvas.Palette.Secondary, _actions.PullAll, pulling == null ? Icons.ArrowDown : Icons.Cross, _book.All.Count > 0, isIconFirst: true, tip: pulling == null ? "Fetch all repositories, and pull those without changes or commits of their own" : null);
+        canvas.Button(pull, pulling is var (done, all) ? $"{done} of {all}" : "Pull all", canvas.Palette.Secondary, _actions.PullAll, pulling == null ? Icons.ArrowDown : Icons.Cross, _book.All.Count > 0, isIconFirst: true, tip: pulling == null ? "Fetch all repositories, and pull those without changes or commits of their own" : "Stop");
         canvas.Button(add, "Add", canvas.Palette.Secondary, ShowAddMenu, Icons.Down);
-        var field = new Rectangle(pull.Left, pull.Bottom + padding, area.Width - (2 * padding), height);
-        canvas.Field(field, IsInFilter);
+        canvas.Field(field, IsInFilter, isFilter: true);
         var glass = field with { Width = canvas.Scaled(25) };
         canvas.Icon(Icons.Glass, glass, canvas.Palette.SecondaryText);
         var clear = Rectangle.FromLTRB(field.Right - canvas.Scaled(22), field.Top, field.Right, field.Bottom);
@@ -170,9 +182,9 @@ internal sealed class RepositoryPopup : ListPopup
         }
     }
 
-    public override void Scroll(int rows)
+    public override void Scroll(int pixels)
     {
-        _list.ScrollTo(_list.Y + (rows * _list.RowHeight));
+        _list.ScrollTo(_list.Y + pixels);
         _host.Redraw();
     }
 
@@ -187,12 +199,6 @@ internal sealed class RepositoryPopup : ListPopup
     private void DrawRows(Canvas canvas, Rectangle area)
     {
         _list.Layout(Rows.Count, canvas.Scaled(RowHeight), area.Height);
-        if (!_isPlaced && Selected >= 0)
-        {
-            _isPlaced = true;
-            _list.Reveal(Selected);
-        }
-
         if (Rows.Count == 0)
         {
             var text = Rectangle.Inflate(area, -canvas.Scaled(2 * Padding), -canvas.Scaled(RowHeight));
@@ -219,8 +225,16 @@ internal sealed class RepositoryPopup : ListPopup
         var palette = canvas.Palette;
         if (Rows[index].Repository is not { } repository)
         {
-            var title = Rectangle.FromLTRB(row.Left + canvas.Scaled(15), row.Top + canvas.Scaled(Padding), row.Right - canvas.Scaled(Padding), row.Bottom);
-            _ = canvas.Area(new HotArea(Rectangle.Intersect(row, area), Menu: at => _actions.ShowGroupMenu(Rows[index].Title, [.. Rows.Skip(index + 1).TakeWhile(r => r.Repository != null).Select(r => r.Repository!)], at)));
+            var title = Rectangle.FromLTRB(row.Left + canvas.Scaled(15), row.Top + canvas.Scaled(Padding - 2), row.Right - canvas.Scaled(Padding), row.Bottom);
+            var triangle = new Rectangle(row.X + canvas.Scaled(4), title.Y, canvas.Scaled(8), title.Height);
+            canvas.Clip = area;
+            canvas.Icon(Rows[index].IsClosed ? Icons.ClosedGroup : Icons.OpenGroup, triangle, palette.SecondaryText, 8);
+            canvas.Clip = null;
+            _ = canvas.Area(new HotArea(Rectangle.Intersect(row, area), _ =>
+            {
+                OpenOrClose(Rows[index].Title);
+                return null;
+            }, Menu: at => _actions.ShowGroupMenu(Rows[index].Title, [.. Rows.Skip(index + 1).TakeWhile(r => r.Repository != null).Select(r => r.Repository!)], at)));
             canvas.Fonts.Bold.Draw(canvas.Dc, Rows[index].Title, title, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
             return;
         }
@@ -239,23 +253,31 @@ internal sealed class RepositoryPopup : ListPopup
         var isMissing = _missing.Contains(repository.Path);
         var icon = new Rectangle(row.X + canvas.Scaled(IconLeft), row.Y, canvas.Scaled(Icons.Side), row.Height);
         canvas.Clip = area;
-        canvas.Icon(isMissing ? Icons.Warning : Icons.Computer, icon, palette.Text);
+        var kind = RepositoryRows.IsOnGitHub(repository) ? Icons.Repository : Icons.Computer;
+        canvas.Icon(isMissing ? Icons.Warning : kind, icon, palette.Text);
 
-        var text = Rectangle.FromLTRB(row.Left + canvas.Scaled(TextLeft), row.Top, row.Right - canvas.Scaled(15), row.Bottom);
+        var text = Rectangle.FromLTRB(row.Left + canvas.Scaled(TextLeft), row.Top - canvas.Scaled(2), row.Right - canvas.Scaled(15), row.Bottom);
         var state = isMissing ? null : _states.GetValueOrDefault(repository.Path);
         text.Width -= state == null ? 0 : DrawState(canvas, state, text);
         var prefix = Rows[index].Prefix;
         canvas.Fonts.Text.Draw(canvas.Dc, prefix, text, palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         text.X += canvas.Fonts.Text.Measure(prefix);
         text.Width -= canvas.Fonts.Text.Measure(prefix);
-        canvas.Fonts.Text.Draw(canvas.Dc, repository.Name, text, isMissing ? palette.SecondaryText : palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
-        if (state?.Branch is { } branch)
+        NameFilter.Draw(canvas, repository.Name, _filter.Text, text, isMissing ? palette.SecondaryText : palette.Text);
+        canvas.Clip = null;
+    }
+
+    private void OpenOrClose(string title)
+    {
+        if (!_actions.Closed.Remove(title))
         {
-            // The name of the repository counts more.
-            DrawBranch(canvas, branch, text with { X = text.X + canvas.Fonts.Text.Measure(repository.Name) + canvas.Scaled(Padding), Width = text.Width - canvas.Fonts.Text.Measure(repository.Name) - canvas.Scaled(Padding) });
+            _ = _actions.Closed.Add(title);
         }
 
-        canvas.Clip = null;
+        // The selected one may be another row now, or none.
+        var selected = Selected >= 0 ? Rows[Selected].Repository?.Path : null;
+        Refresh();
+        Selected = Math.Max(IndexOf(selected), FirstRepository);
     }
 
     private string TipFor(Repository repository)
@@ -282,45 +304,28 @@ internal sealed class RepositoryPopup : ListPopup
         var (palette, right) = (canvas.Palette, text.Right);
         if (state.Changes > 0)
         {
-            var number = state.Changes < 1000 ? $"{state.Changes}" : $"{state.Changes / 1000.0:0.#}k";
-            var width = canvas.Fonts.Count.Measure(number) + canvas.Scaled(Padding);
-            var badge = new Rectangle(right - width, text.Y + ((text.Height - canvas.Scaled(BadgeHeight)) / 2), width, canvas.Scaled(BadgeHeight));
-            canvas.RoundBox(badge, BadgeHeight / 2f, Palette.Accent, Palette.Accent);
-            canvas.Fonts.Count.Draw(canvas.Dc, number, badge, Palette.White, DRAW_TEXT_FORMAT.DT_CENTER);
-            right = badge.Left - canvas.Scaled(5);
+            var side = canvas.Scaled(DotSide);
+            var dot = new Rectangle(right - ((canvas.Scaled(DotWidth) + side) / 2), text.Y + ((text.Height - side) / 2), side, side);
+            canvas.RoundBox(dot, DotSide / 2f, Palette.Accent, Palette.Accent);
+            right -= canvas.Scaled(DotWidth + 5);
         }
 
         PointF[][][] arrows = [.. state.Ahead > 0 ? [Icons.ArrowUp] : Array.Empty<PointF[][]>(), .. state.Behind > 0 ? [Icons.ArrowDown] : Array.Empty<PointF[][]>()];
         if (arrows.Length > 0)
         {
-            var side = canvas.Scaled(SmallIcon);
-            var width = (arrows.Length * side) + canvas.Scaled(6);
+            var side = canvas.Scaled(ArrowIcon);
+            var width = (arrows.Length * side) + canvas.Scaled(14);
             var box = new Rectangle(right - width, text.Y + ((text.Height - canvas.Scaled(PillHeight)) / 2), width, canvas.Scaled(PillHeight));
-            canvas.RoundBox(box, 6, palette.CountBadge, palette.CountBadge);
+            canvas.RoundBox(box, PillHeight / 2f, palette.CountBadge, palette.CountBadge);
             for (var i = 0; i < arrows.Length; i++)
             {
-                canvas.Icon(arrows[i], new Rectangle(box.X + canvas.Scaled(3) + (i * side), box.Y, side, box.Height), palette.Text, SmallIcon);
+                canvas.Icon(arrows[i], new Rectangle(box.X + canvas.Scaled(7) + (i * side), box.Y, side, box.Height), palette.Text, ArrowIcon);
             }
 
             right = box.Left - canvas.Scaled(5);
         }
 
         return text.Right - right;
-    }
-
-    private static void DrawBranch(Canvas canvas, string branch, Rectangle room)
-    {
-        var inner = canvas.Scaled(5);
-        var icon = canvas.Scaled(SmallIcon + 2);
-        var pill = new Rectangle(room.X, room.Y + ((room.Height - canvas.Scaled(PillHeight)) / 2), Math.Min(room.Width, canvas.Fonts.Small.Measure(branch) + icon + (2 * inner) + 1), canvas.Scaled(PillHeight));
-        if (room.Width < canvas.Scaled(MinPill))
-        {
-            return;
-        }
-
-        canvas.RoundBox(pill, 6, canvas.Palette.Header, canvas.Palette.Header);
-        canvas.Icon(Icons.Branch, pill with { X = pill.X + inner, Width = canvas.Scaled(SmallIcon) }, canvas.Palette.SecondaryText, SmallIcon);
-        canvas.Fonts.Small.Draw(canvas.Dc, branch, Rectangle.FromLTRB(pill.Left + inner + icon, pill.Top, pill.Right - inner, pill.Bottom), canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 
     private int IndexOf(string? path) => Rows.ToList().FindIndex(r => r.Repository != null && string.Equals(r.Repository.Path, path, StringComparison.OrdinalIgnoreCase));

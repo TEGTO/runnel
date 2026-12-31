@@ -1,8 +1,9 @@
 using Runnel.App;
+using Runnel.Branches;
 using Runnel.Native;
 using Runnel.Remotes;
 using Runnel.Repositories;
-using Runnel.Branches;
+using Runnel.Settings;
 using Runnel.Worktrees;
 using Windows.Win32;
 
@@ -47,7 +48,7 @@ internal sealed partial class MainWindow
         new("&History", "Ctrl+2", ForChanges(() => ShowTab(isHistory: true))),
         new("Repository &list", "Ctrl+T", OpenRepositoryList),
         new("&Branches list", "Ctrl+B", _branches == null || _problem != null ? null : OpenBranchList),
-        new("&Worktrees list", "Ctrl+Alt+W", HasWorktrees && _problem == null ? OpenWorktreeList : null),
+        new("&Worktrees list", "Ctrl+Alt+W", _branches != null && _problem == null ? OpenWorktreeList : null),
         null,
         new("Go to &Summary", "Ctrl+G", ForChanges(() =>
         {
@@ -55,7 +56,7 @@ internal sealed partial class MainWindow
             _changes.Panel!.Summary.Focus();
         })),
         new(_changes.OpenedStash == null || _isHistory ? "Show stashed changes" : "Hide stashed changes", "Ctrl+H", IsShowingRepository && (_changes.OpenedStash != null || _changes.OwnStashes.Count > 0) ? ToggleStash : null),
-        new("Filter changes", "Ctrl+L", ForChanges(() =>
+        IsShowingHistory ? new("Search commits", "Ctrl+L", _history.Search!.Focus) : new("Filter changes", "Ctrl+L", ForChanges(() =>
         {
             ShowTab(isHistory: false);
             _changes.Filter!.Focus();
@@ -65,13 +66,13 @@ internal sealed partial class MainWindow
 
     private Menu RepositoryMenu => new("Repository",
     [
-        new(NextStep?.Action == SyncAction.ForcePush ? "Force &push…" : "&Push", "Ctrl+P", ForRemote(NextStep?.Action == SyncAction.ForcePush ? SyncAction.ForcePush : SyncAction.Push)),
+        new(NextStep?.Action == SyncAction.ForcePush ? "Force P&ush…" : "P&ush", "Ctrl+P", ForRemote(NextStep?.Action == SyncAction.ForcePush ? SyncAction.ForcePush : SyncAction.Push)),
         new("Pu&ll", "Ctrl+Shift+P", ForRemote(SyncAction.Pull)),
         new("&Fetch", "Ctrl+Shift+T", ForRemote(SyncAction.Fetch)),
         new("Pull all repositories", string.Empty, PullEverything),
-        new("&Remove…", "Ctrl+Backspace", ForOpen(AskToRemove)),
+        new($"&Remove{Dots(Prompts.RemoveRepository)}", "Ctrl+Backspace", ForOpen(AskToRemove)),
         null,
-        new("&View in your browser", "Ctrl+Shift+G", WebPage(_path) is { } page ? () => Shell.Open(page) : null),
+        new($"&View {WhereOf(_path)}", "Ctrl+Shift+G", WebPage(_path) is { } page ? () => _services.OpenPage(page) : null),
         new($"O&pen in {Terminals.NameOf(ChosenTerminal)}", "Ctrl+`", ForOpenFolder(OpenShell)),
         new("Show in E&xplorer", "Ctrl+Shift+F", ForOpenFolder(folder => Shell.Open(folder))),
         new($"&Open in {ChosenEditor?.Name ?? "editor"}", "Ctrl+Shift+A", OpenInEditor),
@@ -86,13 +87,13 @@ internal sealed partial class MainWindow
         new("&Delete…", "Ctrl+Shift+D", CurrentBranch is { } branch ? DeleteAction(branch) : null),
         null,
         new("Discard all changes…", "Ctrl+Shift+Backspace", DiscardAll),
-        new("&Stash all changes…", "Ctrl+Shift+S", ForStash()),
+        new("&Stash all changes", "Ctrl+Shift+S", ForStash()),
         null,
-        new($"&Update from {UpdateSource?.Name ?? "default branch"}", "Ctrl+Shift+U", UpdateSource is { } source ? ForCurrentBranch(current => UpdateFrom(source, current)) : null),
+        new($"&Update from {_branches?.Default?.Name ?? "default branch"}", "Ctrl+Shift+U", UpdateSource is { } source ? ForCurrentBranch(current => UpdateFrom(source, current)) : null),
         new("&Merge into current branch…", "Ctrl+Shift+M", ForCurrentBranch(_ => AskForBranch(isRebase: false))),
         new("R&ebase current branch…", "Ctrl+Shift+E", ForCurrentBranch(_ => AskForBranch(isRebase: true))),
         null,
-        new("View branch in your browser", "Ctrl+Alt+B", OpenBranchPage(CurrentBranch)),
+        new($"View branch {WhereOf(_path)}", "Ctrl+Alt+B", OpenBranchPage(CurrentBranch)),
         new($"Create or view {Pages?.RequestName ?? "pull request"}", "Ctrl+R", OpenRequest),
     ]);
 
@@ -126,11 +127,11 @@ internal sealed partial class MainWindow
             new("Copy repo name", string.Empty, () => Shell.CopyText(Handle, repository.Name)),
             new("Copy repo path", string.Empty, () => Shell.CopyText(Handle, repository.Path)),
             null,
-            new("View in your browser", string.Empty, WebPage(repository.Path) is { } page ? () => Shell.Open(page) : null),
+            new($"View {WhereOf(repository.Path)}", string.Empty, WebPage(repository.Path) is { } page ? () => _services.OpenPage(page) : null),
             new($"Open in {Terminals.NameOf(ChosenTerminal)}", string.Empty, isThere ? () => OpenShell(repository.Path) : null),
             new("Show in Explorer", string.Empty, isThere ? () => Shell.Open(repository.Path) : null),
             null,
-            new("Remove…", string.Empty, () => AskToRemove(repository.Path)),
+            new($"Remove{Dots(Prompts.RemoveRepository)}", string.Empty, () => AskToRemove(repository.Path)),
         ];
     }
 
@@ -157,13 +158,19 @@ internal sealed partial class MainWindow
             return false;
         }
 
-        // The list itself decides what its own shortcut does while it is open.
-        if (_popup is not (RepositoryPopup or BranchPopup or WorktreePopup))
+        // Closed first, unless it is a list: that decides itself what its own shortcut does.
+        var list = _popup is RepositoryPopup or BranchPopup or WorktreePopup ? _popup : null;
+        if (list == null)
         {
             ClosePopup();
         }
 
         run();
+        if (list != null && _popup == list)
+        {
+            ClosePopup();
+        }
+
         return true;
     }
 
@@ -174,6 +181,9 @@ internal sealed partial class MainWindow
     private Action? ForOpen(Action<string> action) => _path is { } path ? () => action(path) : null;
 
     private Action? ForOpenFolder(Action<string> action) => _isMissing ? null : ForOpen(action);
+
+    // "on GitHub", or in the browser when the place has no name.
+    private static string WhereOf(string? path) => path != null && RepositoryFiles.IsRoot(path) && RepositoryFiles.ReadRemote(path) is { } remote && new HostPages(remote) is { HostName: { } name } && name != remote.Host ? $"on {name}" : "in your browser";
 
     private static string? WebPage(string? path) => path != null && RepositoryFiles.IsRoot(path) ? RepositoryFiles.ReadRemote(path)?.WebPage : null;
 }

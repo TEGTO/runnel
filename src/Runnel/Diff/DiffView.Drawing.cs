@@ -9,6 +9,7 @@ namespace Runnel.Diff;
 
 internal sealed partial class DiffView
 {
+    private (bool HasLines, bool HasMore, bool IsWhole) _drawnTools;
     private const int ThumbLength = 24;
     private const int TrackWidth = 10;
     private const int ThumbWidth = 4;
@@ -22,7 +23,7 @@ internal sealed partial class DiffView
     public void Draw(Canvas canvas, Rectangle area)
     {
         Place(canvas, area);
-        if (_diff == null)
+        if (_diff == null || (IsWaiting && IsLate))
         {
             return;
         }
@@ -47,24 +48,37 @@ internal sealed partial class DiffView
         DrawSidewaysThumb(canvas, area);
     }
 
+    // They are outside of the area that is drawn when only the diff has changed.
+    public bool HasOtherTools => _drawnTools != Tools;
+
+    private (bool HasLines, bool HasMore, bool IsWhole) Tools => (_diff?.Note == null, _diff == null || HasMore, IsWholeFile);
+
     // The buttons in the header of the file, up to the right end. Returns where they begin.
-    public int DrawTools(Canvas canvas, Rectangle header, int right, bool hasWholeFile)
+    public int DrawTools(Canvas canvas, Rectangle header, int right)
     {
+        _drawnTools = Tools;
         var width = canvas.Scaled(ToolWidth);
         var gear = new Rectangle(right - width, header.Y, width, header.Height);
-        var color = Tool(gear, () => actions.ShowOptions(gear), "Diff options") ? canvas.Palette.Text : canvas.Palette.SecondaryText;
+        _ = Tool(gear, () => actions.ShowOptions(gear), "Diff options");
+        var color = canvas.Palette.Text;
         var side = canvas.Scaled(Icons.Side);
         canvas.Icon(Icons.Gear, gear with { Width = side }, color);
         canvas.Icon(Icons.Down, gear with { X = gear.X + side - canvas.Scaled(1), Width = side }, color, 14);
         // Its header is drawn before the diff arrives, but once more when there are no lines in it.
-        if (!hasWholeFile || _diff?.Note != null)
+        if (_diff?.Note != null)
         {
             return gear.X;
         }
 
         var whole = new Rectangle(gear.X - width + canvas.Scaled(5), header.Y, side, header.Height);
-        _ = Tool(whole, ToggleWholeFile, IsWholeFile ? "Show compact diff" : "Show whole file");
-        canvas.Icon(IsWholeFile ? Icons.Fold : Icons.Unfold, whole, canvas.Palette.Tick.Fill);
+        // Of a new file everything is there already.
+        var hasMore = _drawnTools.HasMore;
+        if (hasMore)
+        {
+            _ = Tool(whole, ToggleWholeFile, IsWholeFile ? "Show compact diff" : "Show whole file");
+        }
+
+        canvas.Icon(IsWholeFile ? Icons.Fold : Icons.Unfold, whole, color);
         return whole.X;
 
         bool Tool(Rectangle bounds, Action click, string tip)
@@ -129,8 +143,7 @@ internal sealed partial class DiffView
     private void DrawBacks(Canvas canvas, int first, int last)
     {
         // Before the first line of text, so the text isn't written out once per row.
-        var hovered = canvas.Mouse is { } mouse && Choice != null ? PlaceAt(mouse) : null;
-        var lit = hovered is (var at, true, _) ? Choice!.BlockAt(at) : (hovered?.Line ?? -2, hovered?.Line ?? -2);
+        var lit = LitLines(canvas);
         var expander = canvas.Mouse is { } over && ExpanderAt(over) != null ? Rows.RowAt(over.Y - _area.Y) : null;
         for (var i = first; i <= last; i++)
         {
@@ -162,6 +175,13 @@ internal sealed partial class DiffView
         DrawCursor(canvas);
     }
 
+    // Those that a click would change.
+    private (int First, int Last) LitLines(Canvas canvas)
+    {
+        var hovered = canvas.Mouse is { } mouse && Choice != null ? PlaceAt(mouse) : null;
+        return hovered is (var at, true, _) ? Choice!.BlockAt(at) : (hovered?.Line ?? -2, hovered?.Line ?? -2);
+    }
+
     private void Fill(Canvas canvas, Rectangle part, uint color) => canvas.Frame.Fill(Rectangle.Intersect(part, _area), color);
 
     private void DrawHeaderBack(Canvas canvas, DiffRow row, int visualRow, Rectangle bounds, bool isHovered)
@@ -169,7 +189,7 @@ internal sealed partial class DiffView
         var colors = canvas.Palette.Block;
         var button = bounds with { Width = ExpanderWidth };
         Fill(canvas, bounds, colors.Background);
-        Fill(canvas, button, isHovered ? Palette.Accent : colors.Gutter);
+        Fill(canvas, button, isHovered ? canvas.Palette.Chosen.Hover : colors.Gutter);
         var line = canvas.Scaled(1);
         Fill(canvas, new Rectangle(button.Right - line, bounds.Y, line, bounds.Height), colors.Edge);
         var icon = ExpanderIn(row, visualRow) switch
@@ -236,7 +256,7 @@ internal sealed partial class DiffView
         var (start, end) = Choice!.BlockAt(index);
         var state = Choice.StateOf(start, end);
         Fill(canvas, handle, state == TickState.Off ? palette.EmptyHandle : palette.Chosen.Edge);
-        if (isFirst && index == start && state != TickState.Off)
+        if (isFirst && index == start && end > start && state != TickState.Off)
         {
             canvas.Icon(state == TickState.On ? Icons.Tick : Icons.Dash, handle, Palette.White, TickIcon);
         }
@@ -258,7 +278,7 @@ internal sealed partial class DiffView
             var isCurrentLine = _hit >= 0 && _hits[_hit].Row == piece.Row && _hits[_hit].IsRight == piece.IsRight;
             for (var at = NextHit(text, 0); at >= 0; at = NextHit(text, at + _query.Length))
             {
-                Mark(text, at, at + _query.Length, isCurrentLine && _hits[_hit].Start == at ? palette.SelectedText : palette.Match);
+                Mark(text, at, at + _query.Length, isCurrentLine && _hits[_hit].Start == at ? Palette.CurrentMatch : palette.Match);
             }
         }
 
@@ -337,10 +357,11 @@ internal sealed partial class DiffView
             }
         }
 
+        var lit = LitLines(canvas);
         var before = _font!.Select(canvas.Dc);
         foreach (var piece in _pieces)
         {
-            DrawPiece(canvas, piece);
+            DrawPiece(canvas, piece, lit);
         }
 
         TextPainter.Unselect(canvas.Dc, before);
@@ -350,12 +371,12 @@ internal sealed partial class DiffView
             if (line.HasNoBreak && TextOf(line) is var text && piece.End == text.Length)
             {
                 var box = CodeBox(piece);
-                canvas.Fonts.Italic.Draw(canvas.Dc, NoBreak, box with { X = XOf(piece, text, text.Length) + canvas.Scaled(4 + Icons.Side + 2) }, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+                canvas.Fonts.Italic.Draw(canvas.Dc, NoBreak, box with { X = XOf(piece, text, text.Length) + canvas.Scaled(4 + Icons.Side + 2) }, canvas.Palette.DiffQuiet, DRAW_TEXT_FORMAT.DT_LEFT);
             }
         }
     }
 
-    private void DrawPiece(Canvas canvas, Piece piece)
+    private void DrawPiece(Canvas canvas, Piece piece, (int First, int Last) lit)
     {
         var palette = canvas.Palette;
         var line = LineIn(_rows[piece.Row], piece.IsRight)!.Value;
@@ -366,7 +387,7 @@ internal sealed partial class DiffView
         var box = CodeBox(piece);
         if (piece.IsFirst)
         {
-            DrawNumbers(canvas, line, side, top);
+            DrawNumbers(canvas, line, side, top, line.Index >= lit.First && line.Index <= lit.Last);
             if (line.Kind != DiffLineKind.Unchanged)
             {
                 TextPainter.Put(canvas.Dc, line.Kind == DiffLineKind.Added ? "+" : "-", new Point(side.Text + canvas.Scaled(Padding), top), _area, plain);
@@ -376,6 +397,7 @@ internal sealed partial class DiffView
         var text = TextOf(line);
         var tokens = TokensOf(line, text);
         var (changedFrom, changedTo) = ChangedIn(line, text) is { } range ? (range.Start.Value, range.End.Value) : (int.MaxValue, int.MaxValue);
+        var (foundFrom, foundTo) = _hit >= 0 && _hits[_hit] is var hit && hit.Row == piece.Row && hit.IsRight == piece.IsRight ? (hit.Start, hit.Start + _query.Length) : (int.MaxValue, int.MaxValue);
         var (at, x) = _options.WrapsLines ? (piece.Start, 0) : _code.Skip(text, (int)_sideways.Y);
         var end = Math.Min(piece.End, at + MaxLetters);
         var next = FirstEndingAfter(tokens, at);
@@ -387,7 +409,11 @@ internal sealed partial class DiffView
             }
 
             var (stop, color) = (end, plain);
-            if (at >= changedFrom && at < changedTo)
+            if (at >= foundFrom && at < foundTo)
+            {
+                (stop, color) = (foundTo, Palette.White);
+            }
+            else if (at >= changedFrom && at < changedTo)
             {
                 (stop, color) = (changedTo, colors.InnerText);
             }
@@ -403,6 +429,7 @@ internal sealed partial class DiffView
                 stop = at < changedFrom ? Math.Min(stop, changedFrom) : stop;
             }
 
+            stop = at < foundFrom ? Math.Min(stop, foundFrom) : stop;
             stop = Math.Min(stop, end);
             x = DrawRun(canvas, text[at..stop], x, new Point(box.X - (int)_sideways.Y, top), box, color);
             at = stop;
@@ -439,9 +466,10 @@ internal sealed partial class DiffView
         return x;
     }
 
-    private void DrawNumbers(Canvas canvas, ShownLine line, Side side, int top)
+    private void DrawNumbers(Canvas canvas, ShownLine line, Side side, int top, bool isLit)
     {
-        var color = line.Index >= 0 && Choice?.Has(line.Index) == true ? canvas.Palette.Chosen.Text : canvas.Palette.LineNumber;
+        var rest = isLit ? canvas.Palette.Text : canvas.Palette.LineNumber;
+        var color = line.Index >= 0 && Choice?.Has(line.Index) == true ? canvas.Palette.Chosen.Text : rest;
         var right = side.Gutter + _gutter - canvas.Scaled(NumberPadding);
         if (_options.IsSplit)
         {
@@ -473,7 +501,7 @@ internal sealed partial class DiffView
         var bar = SidewaysBar(canvas, track);
         if (!_options.WrapsLines && bar.Needed)
         {
-            var isOver = canvas.Mouse is { } at && track.Contains(at);
+            var isOver = canvas.Held == _sideways || (canvas.Mouse is { } at && track.Contains(at));
             var height = canvas.Scaled(isOver ? 2 * ThumbWidth : ThumbWidth);
             var color = isOver ? canvas.Palette.ThumbHover : canvas.Palette.Thumb;
             canvas.RoundBox(new Rectangle(track.X + bar.ThumbStart, track.Y + ((track.Height - height) / 2), bar.ThumbLength, height), isOver ? ThumbWidth : ThumbWidth / 2, color, color);
@@ -502,7 +530,7 @@ internal sealed partial class DiffView
             return Follow;
 
             void Follow(Point to) => ScrollSideways(now.PositionFor(to.X - track.X - grip) - _sideways.Y);
-        }));
+        }) { Scrolled = _sideways });
     }
 
     public void ScrollSideways(double by)

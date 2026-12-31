@@ -27,6 +27,10 @@ internal sealed record WindowServices(Action<AppSettings> Save, RepositoryBook B
     // Only for addresses that Runnel has built itself.
     public Action<string> OpenPage { get; init; } = page => Shell.Open(page);
 
+    public Action<string> OpenFile { get; init; } = path => Shell.Open(path);
+
+    public Action<string, string[]> RunEditor { get; init; } = Shell.Run;
+
     // Null when no pictures of people are wanted at all.
     public Func<string, string?, PictureSource, byte[]?>? FindPicture { get; init; }
 
@@ -38,6 +42,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
 {
     private const string Title = "Runnel";
     private const uint WmPosted = PInvoke.WM_APP;
+    private const uint WmGlide = PInvoke.WM_APP + 1;
+    private const nuint SpinTimer = 6;
+    // Until the diff before goes away.
+    private const nuint WaitTimer = 8;
+    private const uint LongWait = 150;
+    private const uint SpinStep = 1000 / Icons.Turns;
 
     private readonly NativeWindow _window;
     private readonly WindowServices _services;
@@ -50,6 +60,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
     // What has changed since the last frame. Neither when Windows itself asks for a new one, which then has to be complete.
     private bool _isStale;
     private bool _isDiffMoved;
+    private bool _isToolbarMoved;
+    private bool _isListMoved;
+    private IReadOnlyList<HotArea> _areasBehind = [];
+    // Of the buttons that Tab goes through, those before the toolbar.
+    private int _stopsBefore;
     private Rectangle _branchButton;
 
     public MainWindow(AppSettings settings, WindowServices services)
@@ -63,6 +78,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _host = new PopupHost(Handle, Redraw, ClosePopup);
         _changes = new ChangesView(new ChangesActions
         {
+            FilesWidth = () => _files ?? _settings.FilesWidth,
+            ResizeFiles = ResizeFiles,
             ReadDiff = (file, head, isForced) => _worker?.ReadDiff(file, head, null, _settings.Diff.HidesWhitespace, isForced),
             Diff = CreateDiffActions(),
             Redraw = Redraw,
@@ -74,12 +91,17 @@ internal sealed unsafe partial class MainWindow : IDisposable
             ShowLinesMenu = ShowLinesMenu,
             ChooseTab = ShowTab,
             SaveIsTree = isTree => SaveSettings(_settings with { IsTree = isTree }),
-            ShowInExplorer = file => Shell.ShowInExplorer(FullPath(file)),
+            Explore = Explore,
+            Open = file => OpenInChosenEditor(FullPath(file)),
+            IsTagged = commit => _branches?.Tagged.Contains(commit) == true,
+            ShowAuthor = ShowAuthor,
             Stashes = CreateStashActions(),
             ReadStashDiff = ReadDiff,
             ShowStashFileMenu = (file, at) => Choose(at, ItemsFor(file)),
             Suggestions = () => Suggestions,
             AddCoAuthor = AskForCoAuthor,
+            IsAddingCoAuthor = () => _popup is CoAuthorPopup,
+            WarnsOfLongSummary = () => _settings.WarnsOfLongSummary,
         })
         { IsTree = settings.IsTree };
         _changes.Attach(Handle, Key);
@@ -120,6 +142,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     public void Dispose()
     {
+        StopGliding();
         _searching?.Cancel();
         _searching?.Dispose();
         _listening?.Cancel();
@@ -148,6 +171,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_SIZE => Done(Redraw),
         PInvoke.WM_TIMER when wParam.Value == DragTimer => Done(DragOn),
         PInvoke.WM_TIMER when wParam.Value == FetchTimer => Done(PlanFetch),
+        PInvoke.WM_TIMER when wParam.Value == OthersTimer => Done(FetchOthers),
+        WmGlide => Done(GlideOn),
+        PInvoke.WM_TIMER when wParam.Value == SpinTimer => Done(RedrawToolbar),
+        PInvoke.WM_TIMER when wParam.Value == WaitTimer => Done(() =>
+        {
+            _ = PInvoke.KillTimer(Handle, WaitTimer);
+            RedrawDiff();
+        }),
+        PInvoke.WM_TIMER when wParam.Value == CopiedTimer => Done(ForgetCopied),
         PInvoke.WM_TIMER => Done(wParam.Value == NoticeTimer ? Forget : ShowTip),
         PInvoke.WM_MEASUREITEM when _contextMenu is { } menu => Done(() => menu.Measure((MEASUREITEMSTRUCT*)lParam.Value)),
         PInvoke.WM_DRAWITEM when _contextMenu is { } menu => Done(() => menu.Draw((DRAWITEMSTRUCT*)lParam.Value)),
@@ -200,7 +232,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         SavePlace();
     }
 
-    private void SavePlace() => SaveSettings(_settings with { Window = Place, SidebarWidth = _sidebar ?? _settings.SidebarWidth });
+    private void SavePlace() => SaveSettings(_settings with { Window = Place, SidebarWidth = _sidebar ?? _settings.SidebarWidth, FilesWidth = _files ?? _settings.FilesWidth });
 
     private void SaveSettings(AppSettings settings)
     {
@@ -223,7 +255,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void ApplyTheme()
     {
-        _palette = Palette.For(_settings.Theme);
+        _palette = Palette.For(_triedTheme ?? _settings.Theme);
         int dark = _palette.IsDark ? 1 : 0;
         _ = PInvoke.DwmSetWindowAttribute(Handle, DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(int));
         foreach (var field in Fields)
@@ -249,6 +281,22 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _ = PInvoke.InvalidateRect(Handle, &box, false);
     }
 
+    // What is in progress there turns.
+    private void RedrawToolbar()
+    {
+        _ = PInvoke.KillTimer(Handle, SpinTimer);
+        if (_changes is { IsBusy: true, IsCommitting: true })
+        {
+            // Its button turns too.
+            Redraw();
+            return;
+        }
+
+        _isToolbarMoved = true;
+        var box = new RECT(0, 0, ClientSize.Width, (int)MathF.Ceiling(Toolbar.Bottom96 * _dpiScale));
+        _ = PInvoke.InvalidateRect(Handle, &box, false);
+    }
+
     private void Paint()
     {
         var size = ClientSize;
@@ -262,10 +310,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 _isStale = true;
             }
 
-            var isDiffOnly = _isDiffMoved && !_isStale && _popup == null && _problem == null && _tip == null;
+            var isPart = !_isStale && _popup == null && _problem == null && _tip == null && DraggedText == null;
+            var (isDiffOnly, isToolbarOnly) = (isPart && _isDiffMoved, isPart && _isToolbarMoved);
+            var isListOnly = !_isStale && _isListMoved && !_isToolbarMoved && !_isDiffMoved && _popup != null && _tip == null;
             // Before drawing, which may ask for another frame.
-            (_isDiffMoved, _isStale) = (false, false);
-            Compose(_frame, isDiffOnly);
+            (_isDiffMoved, _isToolbarMoved, _isListMoved, _isStale) = (false, false, false, false);
+            Compose(_frame, isDiffOnly, isToolbarOnly, isListOnly);
             _ = PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, _frame.Dc, 0, 0, ROP_CODE.SRCCOPY);
         }
 
@@ -281,9 +331,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
     }
 
-    private void Compose(DibSurface frame, bool isDiffOnly)
+    private void Compose(DibSurface frame, bool isDiffOnly, bool isToolbarOnly, bool isListOnly)
     {
-        var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _popup == null ? _mouse : null) { FocusedStop = _popup == null ? _focusedStop : -1, Pictures = _pictures };
+        var focused = isToolbarOnly ? _focusedStop - _stopsBefore : _focusedStop;
+        var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _popup is null or { IsPart: true } ? _mouse : null) { FocusedStop = _popup == null ? focused : -1, Pictures = _pictures, Held = _held };
+        if (isToolbarOnly)
+        {
+            DrawToolbar(canvas, new Rectangle(Point.Empty, frame.Size));
+        }
+
         if (isDiffOnly && _isHistory)
         {
             _history.DrawDiff(canvas);
@@ -292,23 +348,25 @@ internal sealed unsafe partial class MainWindow : IDisposable
         {
             _changes.DrawDiff(canvas);
         }
-        else
+        else if (!isToolbarOnly)
         {
             var window = new Rectangle(Point.Empty, frame.Size);
-            frame.Fill(window, _palette.Background);
-            DrawContent(canvas, window);
-            TitleBar.Draw(canvas, _dpiScale, IsMaximized, _hovered, menu => OpenMenu(menu, isByKeyboard: false));
-            _menusEnd = MenuBar.Bounds(canvas)[^1].Right;
+            if (!isListOnly)
+            {
+                DrawBehind(canvas, window);
+            }
+
+            (_areas, _popupAreas) = (_areasBehind, []);
             if (_popup != null)
             {
-                // Its own areas are the only ones that count.
-                canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse) { Pictures = _pictures };
+                canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse) { Pictures = _pictures, Held = _held, IsDimmed = isListOnly };
                 _popup.Draw(canvas, window);
+                _popupAreas = canvas.Areas;
             }
 
             if (DraggedText is { } dragged && _mouse is { } at)
             {
-                _ = new ToolTip(dragged, at).Draw(canvas, window);
+                _ = TipAt(dragged, at).Draw(canvas, window);
             }
 
             (_stops, _stopKeys) = (canvas.Stops, canvas.StopKeys);
@@ -325,12 +383,37 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 Post(Redraw);
             }
 
-            _areas = canvas.Areas;
-            _hot = HotAt(_mouse);
+            _areas = [.. _areas, .. canvas.Areas];
+            var hot = HotAt(_mouse);
+            if (hot?.Bounds != _hot?.Bounds)
+            {
+                // It came to the mouse, not the mouse to it.
+                StartTip(hot, _mouse);
+            }
+
+            _hot = hot;
         }
 
         // GDI batches its text, and the pixels are read by the next frame's strokes.
         _ = PInvoke.GdiFlush();
+    }
+
+    // Everything but what lies over the window.
+    private void DrawBehind(Canvas canvas, Rectangle window)
+    {
+        canvas.Frame.Fill(window, _palette.Background);
+        DrawContent(canvas, window);
+        canvas.Mouse = _popup is null or { IsInToolbar: true } or { IsPart: true } ? _mouse : null;
+        TitleBar.Draw(canvas, _dpiScale, IsMaximized, _hovered, _pressed, menu => OpenMenu(menu, isByKeyboard: false), _isActive);
+        _menusEnd = MenuBar.Bounds(canvas)[^1].Right;
+        // Below a popup at most those above it count.
+        var above = Toolbar.Bottom(canvas);
+        _areasBehind = _popup switch
+        {
+            { IsPart: true } => canvas.Areas,
+            { IsInToolbar: true } => [.. canvas.Areas.Where(a => a.Bounds.Bottom <= above)],
+            _ => [],
+        };
     }
 
     private void DrawContent(Canvas canvas, Rectangle window)
@@ -375,23 +458,36 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
         if (top == Toolbar.Bottom(canvas))
         {
-            var open = _popup switch
-            {
-                RepositoryPopup => ToolbarList.Repositories,
-                BranchPopup => ToolbarList.Branches,
-                WorktreePopup => ToolbarList.Worktrees,
-                SyncPopup => ToolbarList.Sync,
-                _ => ToolbarList.None,
-            };
-            var state = new ToolbarState(MainPath, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, open, SyncButton) { Worktree = HasWorktrees && !_isMissing ? Path.GetFileName(_path) : null, Rebased = Stopped is { Kind: OperationKind.Rebase } rebase ? rebase.Theirs : null };
-            _branchButton = Toolbar.Draw(canvas, state, SidebarWidth(window.Width), ToolbarPlaces.Width,
-                new ToolbarActions(OpenRepositoryList, at => Choose(at, ItemsFor(_services.Book.Find(ListedPath!) ?? new Repository(ListedPath!))), OpenBranchList, at =>
-                {
-                    if (CurrentBranch is { } branch)
-                    {
-                        ChooseForBranch(at, branch);
-                    }
-                }, OpenSyncList, OpenWorktreeList));
+            canvas.Mouse = _popup is null or { IsInToolbar: true } or { IsPart: true } ? _mouse : null;
+            _stopsBefore = canvas.Stops.Count;
+            DrawToolbar(canvas, window);
         }
+    }
+
+    private void DrawToolbar(Canvas canvas, Rectangle window)
+    {
+        var open = _popup switch
+        {
+            RepositoryPopup => ToolbarList.Repositories,
+            BranchPopup => ToolbarList.Branches,
+            WorktreePopup => ToolbarList.Worktrees,
+            SyncPopup { IsInToolbar: true } => ToolbarList.Sync,
+            _ => ToolbarList.None,
+        };
+        var sync = SyncButton;
+        if (sync?.Share != null || _changes is { IsBusy: true, IsCommitting: true })
+        {
+            _ = PInvoke.SetTimer(Handle, SpinTimer, SpinStep, null);
+        }
+
+        var state = new ToolbarState(MainPath, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, open, sync) { Worktree = ShowsWorktrees ? Path.GetFileName(_path) : null, Rebased = Stopped is { Kind: OperationKind.Rebase } rebase ? rebase.Theirs : null };
+        _branchButton = Toolbar.Draw(canvas, state, SidebarWidth(window.Width), ToolbarPlaces.Width,
+            new ToolbarActions(OpenRepositoryList, at => Choose(at, ItemsFor(_services.Book.Find(ListedPath!) ?? new Repository(ListedPath!))), OpenBranchList, at =>
+            {
+                if (CurrentBranch is { } branch)
+                {
+                    ChooseForBranch(at, branch);
+                }
+            }, OpenSyncList, OpenWorktreeList));
     }
 }

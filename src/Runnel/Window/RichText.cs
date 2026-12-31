@@ -14,6 +14,10 @@ internal static class RichText
 
     public static int HeightOf(Canvas canvas, string text, int width) => Lines(canvas, text, width).Count * canvas.Scaled(18);
 
+    // Where its last word ends, for what follows it.
+    public static Point EndOf(Canvas canvas, string text, int width) =>
+        Lines(canvas, text, width) is var lines ? new Point(WidthOf(lines[^1], canvas.Fonts.Text.Measure(" ")), (lines.Count - 1) * canvas.Scaled(18)) : default;
+
     public static void Draw(Canvas canvas, string text, Rectangle bounds, uint color, uint boldColor, bool isCentered = false, bool isOneLine = false)
     {
         var space = canvas.Fonts.Text.Measure(" ");

@@ -188,7 +188,7 @@ public sealed class RepositoryReaderTests
         var only = await _repository.Reader.ReadDiffAsync(new ChangedFile("only.txt", ChangeKind.Modified), "HEAD", default, hidesWhitespace: true);
         var both = await _repository.Reader.ReadDiffAsync(new ChangedFile("both.txt", ChangeKind.Modified), "HEAD", default, hidesWhitespace: true);
 
-        Assert.That((only.Note, both.Lines.Count(l => l.IsChange), both.HasChoice), Is.EqualTo(("Only whitespace changes found.", 2, false)));
+        Assert.That((only.Note, both.Lines.Count(l => l.IsChange), both.HasChoice), Is.EqualTo(("Only whitespace changes found", 2, false)));
     }
 
     [Test]

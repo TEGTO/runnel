@@ -1,6 +1,8 @@
+using Runnel.Branches;
 using Runnel.Git;
 using Runnel.Integration.Tests.Git;
 using Runnel.Repositories;
+using Runnel.Settings;
 using Runnel.Window;
 using Runnel.Worktrees;
 
@@ -41,6 +43,23 @@ public sealed partial class MainWindowTests
         _ = PixelAt(Client(1, 1));
 
         Assert.That(rows, Is.EqualTo(["Main worktree", "repo", "Linked worktrees", "side"]));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void WorktreeButton_OnlyOneWorktree_IsThereWhenWanted(bool isWanted)
+    {
+        using var repository = WithBranches();
+        _window.Dispose();
+        _window = new MainWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place, AlwaysShowsWorktrees = isWanted }, new WindowServices(_ => { }, new RepositoryBook([], _ => { }), new GitRunner(GitExecutable.Find()!)));
+        _window.Show();
+        OpenBranches(repository);
+        _ = PixelAt(Client(1, 1));
+
+        // Beside the list of changes, where otherwise the branches are.
+        ClickAt(300, 50);
+
+        Assert.That(_window.Popup, isWanted ? Is.TypeOf<WorktreePopup>() : Is.TypeOf<BranchPopup>());
     }
 
     [Test]

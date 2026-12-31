@@ -3,12 +3,22 @@ using Runnel.Git;
 using Runnel.People;
 using Runnel.Window;
 using System.Drawing;
+using System.Globalization;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.Changes;
 
-internal sealed record CommitActions(Action Commit, Action Undo, Action Redraw, Action AddCoAuthor);
+internal sealed record CommitActions(Action Commit, Action Undo, Action Redraw, Action AddCoAuthor)
+{
+    public Func<string, bool> IsTagged { get; init; } = _ => false;
+
+    public Func<bool> IsAddingCoAuthor { get; init; } = () => false;
+
+    public Func<bool> WarnsOfLongSummary { get; init; } = () => true;
+
+    public Action<Rectangle> ShowAuthor { get; init; } = _ => { };
+}
 
 // What was typed for a commit. CoAuthors has a line for each.
 internal sealed record Draft(string Summary, string Description, string CoAuthors = "")
@@ -40,17 +50,22 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
     private const int BarHeight = 32;
     private const int ChipHeight = 23;
     private const int ChipRow = 27;
+    private const int NewWidth = 100;
     // More would leave no room for the list of files.
     private const int MaxChipRows = 4;
     private const string ChipsLabel = "Co-Authors";
     private const int Height = 1 + (5 * Padding) + FieldHeight + DescriptionHeight + ButtonHeight - Padding;
     private const int UndoHeight = 44;
-    private const int UndoWidth = 38;
+    private const int UndoWidth = 40;
     private const int SmallLine = 16;
+    private const int LineStep = 30;
 
     private CommitState _state = new(0, null, null, null, IsBusy: false);
     private Draft _beforeAmend = Draft.Empty;
     private string? _amended;
+    private bool _isWithCoAuthors;
+    // Not enough for a line yet.
+    private int _scrolled;
 
     public InlineEdit Summary { get; } = new(window, "Summary (required)", key);
 
@@ -61,8 +76,10 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
 
     public IReadOnlyList<Person> CoAuthors { get; private set; } = [];
 
-    // Where the description is, for what opens over it.
     public Rectangle DescriptionPlace { get; private set; }
+
+    // Where the next co-author is typed.
+    public Rectangle CoAuthorPlace { get; private set; }
 
     public bool IsAmending => _amended != null;
 
@@ -99,13 +116,17 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
     {
         _amended = null;
         (Summary.Text, Description.Text, CoAuthors) = (draft.Summary, draft.Description, draft.People);
+        _isWithCoAuthors = CoAuthors.Count > 0;
     }
 
     public void AddCoAuthors(IEnumerable<Person> people)
     {
         CoAuthors = Trailers.Distinct(CoAuthors.Concat(people));
+        _isWithCoAuthors |= CoAuthors.Count > 0;
         actions.Redraw();
     }
+
+    public void ShowCoAuthors() => _isWithCoAuthors = true;
 
     public void StartAmend(LastCommit commit)
     {
@@ -146,7 +167,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
 
     public int HeightFor(Canvas canvas, int width) => canvas.Scaled(Height) + HeightOfChips(canvas, width - (2 * canvas.Scaled(Padding))) + (CanUndo ? canvas.Scaled(UndoHeight) : 0);
 
-    private bool CanUndo => _state.Last is { IsPushed: false, IsMerge: false } && !IsAmending;
+    private bool CanUndo => _state.Last is { IsPushed: false, IsMerge: false } last && !IsAmending && !actions.IsTagged(last.Hash);
 
     // While something lies over the window the edit boxes of Windows would be on top of it, so their text is drawn instead.
     public void Draw(Canvas canvas, Rectangle bounds, bool isCovered)
@@ -158,11 +179,11 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
         canvas.Fill(bounds with { Height = line }, palette.Line);
         var inner = Rectangle.FromLTRB(bounds.Left + padding, bounds.Top + line + padding, bounds.Right - padding, bounds.Bottom);
         var summary = inner with { Height = canvas.Scaled(FieldHeight) };
+        var circle = summary with { Width = summary.Height };
         if (Author != null)
         {
-            var circle = summary with { Width = summary.Height };
             Avatars.Draw(canvas, Author, circle);
-            _ = canvas.Area(new HotArea(circle, Tip: $"Committing as\n{Author}"));
+            _ = canvas.Released(circle, () => actions.ShowAuthor(circle), "View commit author information", isLink: true);
             summary = Rectangle.FromLTRB(circle.Right + (padding / 2), summary.Top, summary.Right, summary.Bottom);
         }
 
@@ -173,21 +194,41 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
         if (chips > 0)
         {
             // Hangs below the description, which covers its upper corners.
-            canvas.Field(Rectangle.FromLTRB(inner.Left, description.Bottom - padding, inner.Right, description.Bottom + chips), hasFocus: false);
+            canvas.Field(Rectangle.FromLTRB(inner.Left, description.Bottom - padding, inner.Right, description.Bottom + chips), actions.IsAddingCoAuthor());
         }
 
         canvas.Field(description, Description.HasFocus && !isCovered);
         _ = canvas.Area(description, Description.Return);
         var bar = Rectangle.FromLTRB(description.Left, description.Bottom - canvas.Scaled(BarHeight), description.Right, description.Bottom);
-        Description.Place(Rectangle.FromLTRB(description.Left + (padding / 2), description.Top + (padding / 2), description.Right - (padding / 2), bar.Top), canvas.Fonts.Text);
+        Description.Place(Rectangle.FromLTRB(description.Left + (padding / 2) + line, description.Top + (padding / 2), description.Right - (padding / 2), bar.Top), canvas.Fonts.Text);
         Description.Show(canvas, isCovered);
+        (Summary.IsReadOnly, Description.IsReadOnly) = (_state.IsCommitting && _state.IsBusy, _state.IsCommitting && _state.IsBusy);
+        if (Description.Seen is var (from, share))
+        {
+            var track = Rectangle.FromLTRB(description.Right - canvas.Scaled(5), description.Top + (padding / 2), description.Right - canvas.Scaled(1), bar.Top);
+            canvas.RoundBox(new Rectangle(track.X, track.Y + (int)(track.Height * from), canvas.Scaled(4), (int)(track.Height * share)), 2, palette.Thumb, palette.Thumb);
+        }
+
         DrawToggle(canvas, bar);
         DrawChips(canvas, new Rectangle(inner.X, description.Bottom, inner.Width, chips));
         DrawButton(canvas, new Rectangle(inner.X, description.Bottom + chips + padding, inner.Width, canvas.Scaled(ButtonHeight)));
+        // After the button, so that Tab still goes there from the message. Also before the author is known: a stop that comes later would move the focus from the ones behind it.
+        canvas.FocusStop(circle, () => actions.ShowAuthor(circle));
         if (CanUndo)
         {
             DrawUndo(canvas, bounds with { Y = bounds.Top + canvas.Scaled(Height) + chips, Height = canvas.Scaled(UndoHeight) }, _state.Last!);
         }
+    }
+
+    // Returns that not only the diff has moved.
+    public bool ScrollDescription(int pixels)
+    {
+        // Whole lines only, which is what an edit box can do.
+        _scrolled += pixels;
+        var lines = _scrolled / LineStep;
+        _scrolled -= lines * LineStep;
+        Description.ScrollLines(lines);
+        return false;
     }
 
     public void Dispose()
@@ -196,10 +237,10 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
         Description.Dispose();
     }
 
-    // As in Desktop Plus: adds the first one, or takes all of them away.
+    // As in Desktop Plus: opens the field for them, or takes it away with all of them.
     private void DrawToggle(Canvas canvas, Rectangle bar)
     {
-        var isOn = CoAuthors.Count > 0;
+        var isOn = _isWithCoAuthors;
         var button = new Rectangle(bar.X + canvas.Scaled(7), bar.Y + canvas.Scaled(6), canvas.Scaled(22), canvas.Scaled(20));
         var press = isOn ? RemoveAll : actions.AddCoAuthor;
         canvas.FocusStop(button, press);
@@ -213,14 +254,14 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
 
         void RemoveAll()
         {
-            CoAuthors = [];
+            (CoAuthors, _isWithCoAuthors) = ([], false);
             actions.Redraw();
         }
     }
 
-    private int HeightOfChips(Canvas canvas, int width) => CoAuthors.Count == 0 ? 0 : PlaceChips(canvas, new Rectangle(0, 0, width, 0))[^1].Bottom + canvas.Scaled((ChipRow - ChipHeight + Padding) / 2f);
+    private int HeightOfChips(Canvas canvas, int width) => !_isWithCoAuthors ? 0 : PlaceChips(canvas, new Rectangle(0, 0, width, 0))[^1].Bottom + canvas.Scaled((ChipRow - ChipHeight + Padding) / 2f);
 
-    // As many as fit, then how many more there are, if any, and at last the place for adding another one.
+    // As many as fit, then how many more there are, if any, and at last the place for typing another one.
     private List<Rectangle> PlaceChips(Canvas canvas, Rectangle area)
     {
         var shown = CoAuthors.Count;
@@ -239,7 +280,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
         var left = area.X + canvas.Scaled(TextPadding);
         var at = new Point(left + canvas.Fonts.Text.Measure(ChipsLabel) + (2 * gap), area.Y + canvas.Scaled(TextPadding));
         var places = new List<Rectangle>();
-        foreach (var wanted in CoAuthors.Take(shown).Select(p => canvas.Fonts.Text.Measure(p.Name) + canvas.Scaled(4 + Icons.Side)).Concat(shown < CoAuthors.Count ? [canvas.Fonts.Text.Measure(MoreText(CoAuthors.Count - shown))] : Array.Empty<int>()).Append(canvas.Scaled(Icons.Side)))
+        foreach (var wanted in CoAuthors.Take(shown).Select(p => canvas.Fonts.Text.Measure(p.Name) + canvas.Scaled(4 + Icons.Side)).Concat(shown < CoAuthors.Count ? [canvas.Fonts.Text.Measure(MoreText(CoAuthors.Count - shown))] : Array.Empty<int>()).Append(canvas.Scaled(NewWidth)))
         {
             var width = Math.Min(wanted, area.Right - left - gap);
             if (at.X + width > area.Right - gap)
@@ -251,6 +292,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
             at.X += width + gap;
         }
 
+        places[^1] = places[^1] with { Width = area.Right - gap - places[^1].X };
         return places;
     }
 
@@ -258,13 +300,15 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
 
     private void DrawChips(Canvas canvas, Rectangle area)
     {
-        if (CoAuthors.Count == 0)
+        if (!_isWithCoAuthors)
         {
             return;
         }
 
         var palette = canvas.Palette;
         var places = PlaceChips(canvas, area);
+        // First, so that the names keep their own.
+        _ = canvas.Area(area, actions.AddCoAuthor);
         canvas.Fonts.Text.Draw(canvas.Dc, ChipsLabel, new Rectangle(area.X + canvas.Scaled(TextPadding), area.Y + canvas.Scaled(TextPadding), area.Width, canvas.Scaled(ChipHeight)), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         var shown = Math.Min(CoAuthors.Count, places.Count - 1);
         if (shown < CoAuthors.Count)
@@ -296,13 +340,12 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
             }
         }
 
-        canvas.FocusStop(places[^1], actions.AddCoAuthor);
-        var isOverAdd = canvas.Area(new HotArea(places[^1], _ =>
+        CoAuthorPlace = places[^1];
+        canvas.FocusStop(CoAuthorPlace, actions.AddCoAuthor);
+        if (!actions.IsAddingCoAuthor())
         {
-            actions.AddCoAuthor();
-            return null;
-        }, Tip: "Add another co-author"));
-        canvas.Icon(Icons.Plus, places[^1], isOverAdd ? palette.Text : palette.SecondaryText, 12);
+            canvas.Fonts.Text.Draw(canvas.Dc, CoAuthorPopup.Hint, CoAuthorPlace, palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        }
     }
 
     private void DrawSummary(Canvas canvas, Rectangle box, bool isCovered)
@@ -310,7 +353,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
         canvas.Field(box, Summary.HasFocus && !isCovered);
         _ = canvas.Area(box, Summary.Return);
         var text = Rectangle.Inflate(box, -canvas.Scaled(TextPadding), 0);
-        if (Summary.Text.Length > LongSummary)
+        if (Summary.Text.Length > LongSummary && actions.WarnsOfLongSummary())
         {
             var hint = Rectangle.FromLTRB(box.Right - canvas.Scaled(Icons.Side + 3), box.Top, box.Right - canvas.Scaled(3), box.Bottom);
             _ = canvas.Area(new HotArea(hint, Tip: $"Summaries of more than {LongSummary} letters are cut off in many places.\nPut the details into the description."));
@@ -348,7 +391,7 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
             {
                 actions.Commit();
             }
-        }, isEnabled: CanCommit, boldEnd: branch, tip: Reason());
+        }, _state.IsCommitting && _state.IsBusy ? Icons.Turning : null, isIconFirst: true, isEnabled: CanCommit, boldEnd: branch, tip: Reason());
 
         string? Reason()
         {
@@ -362,7 +405,13 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
                 return "Select one or more files to commit";
             }
 
-            return UsedSummary.Length == 0 ? "A commit summary is required to commit" : $"{text}{branch} (Ctrl+Enter)";
+            if (UsedSummary.Length == 0)
+            {
+                return "A commit summary is required to commit";
+            }
+
+            var needed = canvas.Fonts.Text.Measure(text) + (branch == null ? 0 : canvas.Fonts.Bold.Measure(branch)) + canvas.Scaled(12);
+            return needed > bounds.Width ? text + branch : null;
         }
     }
 
@@ -382,9 +431,10 @@ internal sealed class CommitPanel(HWND window, Func<int, bool> key, CommitAction
             {
                 actions.Undo();
             }
-        }, isEnabled: !_state.IsBusy, tip: "Take back the commit. Its changes and its message stay.");
+        }, isEnabled: !_state.IsBusy);
         var text = Rectangle.FromLTRB(row.Left + padding, row.Top + canvas.Scaled(6), button.Left - (padding / 2), row.Top + canvas.Scaled(6 + SmallLine));
         canvas.Fonts.Small.Draw(canvas.Dc, $"Committed {Ago.Text(last.At, DateTimeOffset.Now)}", text, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        _ = canvas.Area(new HotArea(text, Tip: last.At.LocalDateTime.ToString("f", CultureInfo.CurrentCulture)));
         canvas.Fonts.Small.Draw(canvas.Dc, last.Summary, text with { Y = text.Bottom }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 }

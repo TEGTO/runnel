@@ -47,10 +47,10 @@ public sealed class DiffParserTests
     [TestCase("diff --git a/i.png b/i.png\nindex 1..2 100644\nBinary files a/i.png and b/i.png differ\n", "This binary file has changed.")]
     [TestCase("diff --git a/i.png b/i.png\nnew file mode 100644\nindex 0..1\nBinary files /dev/null and b/i.png differ\n", "This binary file has changed.")]
     [TestCase("diff --git a/a b/a\nold mode 100644\nnew mode 100755\n", "Only the file mode has changed.")]
-    [TestCase("diff --git a/a b/a\nnew file mode 100644\nindex 0..e\n", "The file is empty.")]
+    [TestCase("diff --git a/a b/a\nnew file mode 100644\nindex 0..e\n", "The file is empty")]
     [TestCase("diff --git a/a b/a\ndeleted file mode 100644\nindex e..0\n", "The file was empty.")]
-    [TestCase("diff --git a/a b/b\nsimilarity index 100%\nrename from a\nrename to b\n", "The file was renamed without changing its content.")]
-    [TestCase("", "The content has not changed.")]
+    [TestCase("diff --git a/a b/b\nsimilarity index 100%\nrename from a\nrename to b\n", "The file was renamed but not changed")]
+    [TestCase("", "No content changes found")]
     public void Parse_NoLinesToShow_SaysWhy(string patch, string note) => Assert.That(DiffParser.Parse(patch).Note, Is.EqualTo(note));
 
     [TestCase("@@ -1,2 +1,2 @@\n-a\r\n-b\r\n+a\n+b\n", "Only the line endings have changed, from CRLF to LF.")]
@@ -79,7 +79,7 @@ public sealed class DiffParserTests
     public void ForNewFile_FinalLineBreak_AddsNoLine() => Assert.That(DiffParser.ForNewFile("a\n").Lines, Has.Count.EqualTo(2));
 
     [Test]
-    public void ForNewFile_Empty_SaysSo() => Assert.That(DiffParser.ForNewFile("").Note, Is.EqualTo("The file is empty."));
+    public void ForNewFile_Empty_SaysSo() => Assert.That(DiffParser.ForNewFile("").Note, Is.EqualTo("The file is empty"));
 
     private static string[] Describe(FileDiff diff) => [.. diff.Lines.Select(l => $"{l.Kind} {l.OldNumber} {l.NewNumber} {diff.TextOf(l)}")];
 }

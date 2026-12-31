@@ -7,19 +7,37 @@ using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.Changes;
 
-// Chosen is called when a file was clicked.
-internal sealed record CommittedActions(DiffActions Diff, Action<ChangedFile, CommitChanges, bool> ReadDiff, Action Chosen, Action<ChangedFile, Point> ShowMenu, Action Redraw);
+internal sealed record CommittedActions(DiffActions Diff, Action<ChangedFile, CommitChanges, bool> ReadDiff, Action<ChangedFile, Point> ShowMenu, Action Redraw)
+{
+    // In the editor.
+    public Action<ChangedFile> Open { get; init; } = _ => { };
+
+    // Of the list, at 96 dpi.
+    public Func<int> Width { get; init; } = () => CommittedFiles.UsualWidth;
+
+    public Action<int> Resize { get; init; } = _ => { };
+
+    // Null when it isn't there any more.
+    public Func<ChangedFile, Action?> Explore { get; init; } = _ => null;
+}
 
 // The files of a commit or a stash, with the changes of the selected one beside them. Sizes are for 96 dpi.
 internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
 {
-    private const int Width = 250;
+    public const int UsualWidth = 250;
+    private const int LeastWidth = 100;
+    private const int LeastDiff = 150;
     private const int RowHeight = 29;
     private const int HeaderHeight = 30;
     private const int Padding = 10;
 
+    private readonly Clicks _clicks = new();
+    private readonly Clicks _dividerClicks = new();
     private Rectangle _list;
     private int _index = -1;
+
+    // Called when a file was clicked.
+    public Action? Chosen { get; set; }
 
     public RowList Rows { get; } = new();
 
@@ -51,7 +69,7 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
             return false;
         }
 
-        Diff.Diff = read.Diff;
+        Diff.Replace(read.Diff);
         return true;
     }
 
@@ -94,8 +112,16 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
     {
         var (palette, line) = (canvas.Palette, canvas.Scaled(1));
         Hide();
+        if (Changes is { Files.Count: 0 })
+        {
+            canvas.Fonts.Text.Draw(canvas.Dc, emptyText, area, palette.SecondaryText, DRAW_TEXT_FORMAT.DT_CENTER);
+            canvas.Fill(area with { Height = line }, palette.Line);
+            return;
+        }
+
+        var width = Limited(actions.Width());
         canvas.Fill(area with { Height = line }, palette.Line);
-        _list = Rectangle.FromLTRB(area.Left, area.Top + line, area.Left + canvas.Scaled(Width) - line, area.Bottom);
+        _list = Rectangle.FromLTRB(area.Left, area.Top + line, area.Left + canvas.Scaled(width) - line, area.Bottom);
         canvas.Fill(new Rectangle(_list.Right, _list.Y, line, _list.Height), palette.Line);
         if (Changes == null)
         {
@@ -105,12 +131,7 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
         var header = _list with { Height = canvas.Scaled(HeaderHeight) };
         canvas.Fill(header, palette.Header);
         canvas.Fill(new Rectangle(area.X, header.Bottom - line, area.Width, line), palette.Line);
-        var count = Changes.Files.Count switch
-        {
-            0 => emptyText,
-            1 => "1 changed file",
-            var files => $"{files} changed files",
-        };
+        var count = Changes.Files.Count == 1 ? "1 changed file" : $"{Changes.Files.Count} changed files";
         canvas.Fonts.Text.Draw(canvas.Dc, count, Rectangle.Inflate(header, -canvas.Scaled(Padding), 0), palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         _list = Rectangle.FromLTRB(_list.Left, header.Bottom, _list.Right, area.Bottom);
         DrawRows(canvas, Changes.Files, hasFocus);
@@ -118,10 +139,24 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
         {
             var fileHeader = Rectangle.FromLTRB(_list.Right + line, header.Top, area.Right, header.Bottom);
             ChangesView.DrawFileHeader(canvas, file, fileHeader, Diff);
-            DiffArea = Rectangle.FromLTRB(fileHeader.Left, fileHeader.Bottom, area.Right, area.Bottom);
+            DiffArea = Rectangle.FromLTRB(fileHeader.Left, ChangesView.DrawNotices(canvas, fileHeader, Diff.Diff), area.Right, area.Bottom);
+            Diff.Explore = actions.Explore(file);
             Diff.Draw(canvas, DiffArea);
             Diff.AddAreas(canvas, DiffArea);
         }
+
+        _ = canvas.Area(new HotArea(new Rectangle(_list.Right - canvas.Scaled(3), area.Y, canvas.Scaled(6), area.Height), from =>
+        {
+            if (_dividerClicks.Add(from) == 2)
+            {
+                actions.Resize(UsualWidth);
+                return null;
+            }
+
+            return to => actions.Resize(Limited(width + (int)canvas.Unscaled(to.X - from.X)));
+        }, IsDivider: true));
+
+        int Limited(int wanted) => Math.Clamp(wanted, LeastWidth, Math.Max(LeastWidth, (int)canvas.Unscaled(area.Width) - LeastDiff));
     }
 
     private void DrawRows(Canvas canvas, IReadOnlyList<ChangedFile> files, bool hasFocus)
@@ -135,9 +170,14 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
             var (index, file) = (i, files[i]);
             var row = RowOf(i);
             var seen = Rectangle.Intersect(row, _list);
-            var isOver = canvas.Area(new HotArea(seen, _ =>
+            var isOver = canvas.Area(new HotArea(seen, at =>
             {
                 Choose(index);
+                if (_clicks.Add(at) == 2)
+                {
+                    actions.Open(file);
+                }
+
                 return null;
             }, at =>
             {
@@ -149,7 +189,7 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
             if (i == _index || isOver)
             {
                 var chosen = isLit ? Palette.Accent : palette.Selected;
-                canvas.Frame.Fill(seen, i == _index ? chosen : palette.Hover);
+                canvas.Frame.Fill(seen, i == _index && (isLit || !isOver) ? chosen : palette.Hover);
             }
 
             canvas.Frame.Fill(Rectangle.Intersect(new Rectangle(row.X, row.Bottom - line, row.Width, line), _list), palette.Line);
@@ -175,7 +215,7 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
 
     private void Choose(int index)
     {
-        actions.Chosen();
+        Chosen?.Invoke();
         if (index != _index)
         {
             _index = index;
@@ -185,14 +225,18 @@ internal sealed class CommittedFiles(CommittedActions actions, string emptyText)
 
     private void ReadDiff()
     {
-        Diff.Diff = null;
-        Diff.Rows.ScrollTo(0);
         Diff.Read = null;
         if (Selected is { } file)
         {
+            Diff.Wait();
             var changes = Changes!;
             Diff.Read = () => actions.ReadDiff(file, changes, Diff.IsForced);
             Diff.Read();
+        }
+        else
+        {
+            Diff.Replace(null);
+            Diff.Rows.ScrollTo(0);
         }
     }
 }

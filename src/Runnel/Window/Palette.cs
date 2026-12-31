@@ -24,6 +24,10 @@ internal sealed record Palette
     public const uint TitleBarText = 0xFFA0A0A0;
     public const uint CaptionHover = 0xFF888888;
     public const uint CloseHover = 0xFFE81123;
+    public const uint CaptionDown = 0xFF666666;
+    public const uint CloseDown = 0xFFBF0F1D;
+    // The one of what was found that is looked at, in the colour Windows has for it.
+    public const uint CurrentMatch = 0xFF0078D7;
     public const uint White = 0xFFFFFFFF;
     public const uint ToolTipText = 0xFFF6F8FA;
     public const uint Accent = 0xFF0366D6;
@@ -36,6 +40,9 @@ internal sealed record Palette
 
     // Behind tags and marks in the history.
     public uint CommitBadge { get; init; }
+
+    // The same in a selected row, while the keyboard is elsewhere.
+    public uint SelectedBadge { get; init; }
 
     public uint Background { get; init; }
 
@@ -60,6 +67,11 @@ internal sealed record Palette
     public float Shade { get; init; }
 
     public uint ToolTip { get; init; }
+
+    // Around dialogs and what else lies over the window, and around tooltips.
+    public (uint Color, float Share) Shadow { get; init; }
+
+    public (uint Color, float Share) ToolTipShadow { get; init; }
 
     public uint Link { get; init; }
 
@@ -116,7 +128,7 @@ internal sealed record Palette
     public uint EmptyHandle { get; init; }
 
     // Behind the choice between list and folders, and behind the one that is chosen.
-    public (uint Track, uint Chosen) Switch { get; init; }
+    public (uint Track, uint Chosen, uint Edge) Switch { get; init; }
 
     public (uint Background, uint Line, uint Icon) Notice { get; init; }
 
@@ -130,6 +142,11 @@ internal sealed record Palette
     public LineColors Block { get; init; }
 
     public uint BlockText { get; init; }
+
+    // Of remarks in the code.
+    public uint DiffQuiet { get; init; }
+
+    public uint SwitchHover { get; init; }
 
     // Beside a line that the other version doesn't have.
     public (uint Background, uint Gutter) EmptySide { get; init; }
@@ -151,6 +168,7 @@ internal sealed record Palette
     {
         IsDark = true,
         CommitBadge = 0xFF586069,
+        SelectedBadge = 0xFF6A737D,
         Background = 0xFF24292E,
         Text = 0xFFF6F8FA,
         SecondaryText = 0xFF959DA5,
@@ -162,6 +180,8 @@ internal sealed record Palette
         ThumbHover = 0xFF919496,
         Shade = 0.5f,
         ToolTip = 0xFF2F363D,
+        Shadow = (0xFF000000, 0.5f),
+        ToolTipShadow = (0xFF1B1F23, 1),
         Link = 0xFF2E8FFF,
         LineNumber = 0xFF959DA5,
         Field = 0xFF1D2125,
@@ -190,10 +210,12 @@ internal sealed record Palette
         Block = new(0xFF1D2125, 0xFF171A1D, 0xFF2B3137),
         Chosen = new(0xFF044289, 0xFF0366D6, 0xFF005CC5, 0xFFF6F8FA),
         EmptyHandle = 0xFF444D56,
-        Switch = (0xFF1D2125, 0xFF444D56),
+        Switch = (0xFF1D2125, 0xFF2F363D, 0xFF586069),
         Notice = (0xFF443D22, 0xFF5C4F1C, 0xFFDBAB09),
         Tip = (0xFF05264C, 0xFF044289),
         BlockText = 0xFF959DA5,
+        DiffQuiet = 0xFFB4C5D6,
+        SwitchHover = 0xFF282E34,
         EmptySide = (0xFF22262B, 0xFF1D2125),
         SelectedText = 0xFF1F5FA8,
         Match = 0xFF7C7E1C,
@@ -205,6 +227,7 @@ internal sealed record Palette
     public static Palette Light { get; } = new()
     {
         CommitBadge = 0xFFE1E4E8,
+        SelectedBadge = 0xFFD1D5DA,
         Background = White,
         Text = 0xFF24292E,
         SecondaryText = 0xFF6A737D,
@@ -216,6 +239,8 @@ internal sealed record Palette
         ThumbHover = 0xFF808080,
         Shade = 0.4f,
         ToolTip = 0xFF24292E,
+        Shadow = (0xFF47535F, 0.19f),
+        ToolTipShadow = (0xFF24292E, 0.65f),
         Link = 0xFF0372EF,
         LineNumber = 0xFF444D56,
         Field = White,
@@ -244,10 +269,12 @@ internal sealed record Palette
         Block = new(0xFFF1F8FF, 0xFFDBEDFF, 0xFFDBEDFF),
         Chosen = new(0xFF2188FF, 0xFF79B8FF, 0xFF005CC5, White),
         EmptyHandle = 0xFFD1D5DA,
-        Switch = (0xFFEBEEF1, White),
+        Switch = (0xFFEBEEF1, White, 0xFFD1D5DA),
         Notice = (0xFFFFFBDD, 0xFFF1DD9D, 0xFFAA8507),
         Tip = (0xFFF1F8FF, 0xFFC8E1FF),
         BlockText = 0xFF586069,
+        DiffQuiet = 0xFF444D56,
+        SwitchHover = 0xFFE1E4E8,
         EmptySide = (0xFFFAFBFC, 0xFFFAFBFC),
         SelectedText = 0xFF9CC9FF,
         Match = 0xFFFFFF99,

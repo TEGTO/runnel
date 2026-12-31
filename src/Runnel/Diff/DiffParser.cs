@@ -53,7 +53,7 @@ internal static class DiffParser
             return FileDiff.Only("This file is stored with Git LFS.") with { Sizes = (SizeIn(patch, lines, DiffLineKind.Added), SizeIn(patch, lines, DiffLineKind.Deleted)) };
         }
 
-        return new FileDiff(lines.Count == 0 ? string.Empty : patch, lines, lines.Count > 0 ? null : note ?? "The content has not changed.")
+        return new FileDiff(lines.Count == 0 ? string.Empty : patch, lines, lines.Count > 0 ? null : note ?? "No content changes found")
         {
             HasChoice = !isSubmodule && lines.Count > 0,
             IsBinary = note == Binary,
@@ -130,7 +130,7 @@ internal static class DiffParser
     {
         if (content.Length == 0)
         {
-            return FileDiff.Only("The file is empty.");
+            return FileDiff.Only("The file is empty");
         }
 
         // Written the way Git would, so that it can be used like any other.
@@ -152,9 +152,9 @@ internal static class DiffParser
     {
         _ when line.StartsWith("Binary files ") => Binary,
         _ when line.StartsWith("new mode ") => "Only the file mode has changed.",
-        _ when line.StartsWith("new file ") => "The file is empty.",
+        _ when line.StartsWith("new file ") => "The file is empty",
         _ when line.StartsWith("deleted file ") => "The file was empty.",
-        _ when line.StartsWith("rename to ") => "The file was renamed without changing its content.",
+        _ when line.StartsWith("rename to ") => "The file was renamed but not changed",
         _ => null,
     };
 

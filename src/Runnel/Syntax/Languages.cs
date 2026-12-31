@@ -21,6 +21,7 @@ internal static class Languages
         Atoms = Words("true false null"),
         Types = Words("bool byte char decimal double dynamic float int long nint nuint object sbyte short string uint ulong ushort var void"),
         Definers = Words("class struct interface enum record namespace delegate"),
+        ColorsNames = true,
     };
 
     private static readonly Language TypeScript = new(Dialect.Script)
@@ -128,8 +129,9 @@ internal static class Languages
         ],
         Keywords = Words("and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield"),
         Atoms = Words("True False None"),
-        Types = Words("bool bytes dict float frozenset int list object set str tuple type self cls print len range super"),
+        PlainNames = Words("bool bytes dict float frozenset int list object set str tuple type self cls print len range super"),
         Definers = Words("def class"),
+        ColorsNames = true,
         Sigils = "@",
     };
 

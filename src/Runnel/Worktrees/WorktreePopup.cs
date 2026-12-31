@@ -35,6 +35,8 @@ internal sealed class WorktreePopup : ListPopup
         Edit.Focus();
     }
 
+    public override bool IsInToolbar => true;
+
     public override InlineEdit Edit { get; }
 
     // A heading when Worktree is null.
@@ -53,25 +55,32 @@ internal sealed class WorktreePopup : ListPopup
     {
         ClearStops();
         var (top, padding) = (Toolbar.Bottom(canvas), canvas.Scaled(Padding));
-        var area = new Rectangle(canvas.Scaled(_left), top, canvas.Scaled(Width), window.Bottom - top);
+        var area = new Rectangle(Math.Max(0, Math.Min(canvas.Scaled(_left), window.Right - canvas.Scaled(Width))), top, canvas.Scaled(Width), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(0, top, window.Right, window.Bottom));
-        _ = canvas.Area(window, _host.Close);
+        _ = canvas.Area(Rectangle.FromLTRB(0, top, window.Right, window.Bottom), _host.Close);
         _ = canvas.Area(new HotArea(area));
         canvas.Fill(area, canvas.Palette.Background);
         var create = new Rectangle(area.Right - padding - canvas.Scaled(NewWidth), area.Top + padding, canvas.Scaled(NewWidth), canvas.Scaled(FieldHeight));
         AddStop(canvas, create, () => _actions.New(Edit.Text));
         canvas.Button(create, "New worktree", canvas.Palette.Secondary, () => _actions.New(Edit.Text), Icons.Plus, isIconFirst: true);
         var field = Rectangle.FromLTRB(area.Left + padding, create.Top, create.Left - padding, create.Bottom);
-        canvas.Field(field, IsInFilter);
+        canvas.Field(field, IsInFilter, isFilter: true);
         var glass = field with { Width = canvas.Scaled(25) };
         canvas.Icon(Icons.Glass, glass, canvas.Palette.SecondaryText);
-        Edit.Place(Rectangle.FromLTRB(glass.Right, field.Top, field.Right - canvas.Scaled(5), field.Bottom), canvas.Fonts.Text);
+        var clear = Rectangle.FromLTRB(field.Right - canvas.Scaled(22), field.Top, field.Right, field.Bottom);
+        if (Edit.Text.Length > 0)
+        {
+            var isOver = canvas.Area(clear, Edit.Clear);
+            canvas.Icon(Icons.Cross, clear, isOver ? canvas.Palette.Text : canvas.Palette.SecondaryText);
+        }
+
+        Edit.Place(Rectangle.FromLTRB(glass.Right, field.Top, clear.Left, field.Bottom), canvas.Fonts.Text);
 
         var rows = Rectangle.FromLTRB(area.Left, create.Bottom + padding, area.Right, area.Bottom);
         _area = rows;
         if (Rows.Count == 0)
         {
-            canvas.Fonts.Bold.Draw(canvas.Dc, "Sorry, I can't find that worktree", rows with { Height = canvas.Scaled(2 * RowHeight) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
+            canvas.Fonts.Text.Draw(canvas.Dc, "No worktrees found", rows with { Height = canvas.Scaled(2 * RowHeight) }, canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_CENTER);
             return;
         }
 
@@ -119,9 +128,9 @@ internal sealed class WorktreePopup : ListPopup
         }
     }
 
-    public override void Scroll(int rows)
+    public override void Scroll(int pixels)
     {
-        _list.ScrollTo(_list.Y + (rows * _list.RowHeight));
+        _list.ScrollTo(_list.Y + pixels);
         _host.Redraw();
     }
 
@@ -157,7 +166,7 @@ internal sealed class WorktreePopup : ListPopup
         {
             _actions.Open(worktree);
             return null;
-        }, at => _actions.ShowMenu(worktree, at), Tip: worktree.Path));
+        }, at => _actions.ShowMenu(worktree, at), Tip: $"{worktree.Path}\n{worktree.Branch ?? "Detached HEAD"}"));
         if (index == _index || isOver)
         {
             canvas.Fill(seen, index == _index ? palette.Selected : palette.Hover);
@@ -165,11 +174,11 @@ internal sealed class WorktreePopup : ListPopup
 
         var icon = new Rectangle(row.X + canvas.Scaled(Padding), row.Y, canvas.Scaled(Icons.Side), row.Height);
         var other = worktree.IsMissing ? Icons.Warning : Icons.Worktree;
-        canvas.Icon(worktree.IsAt(_current) ? Icons.Tick : other, icon, palette.Text);
+        canvas.Icon(worktree.IsAt(_current) ? Icons.Tick : other, icon, palette.SecondaryText);
         var where = worktree.IsMissing ? "(missing)" : worktree.Branch ?? worktree.Head?[..Math.Min(7, worktree.Head.Length)] ?? string.Empty;
         var right = row.Right - canvas.Scaled(Padding);
         var whereLeft = right - Math.Min(canvas.Fonts.Small.Measure(where) + 1, row.Width / 2);
         canvas.Fonts.Small.Draw(canvas.Dc, where, Rectangle.FromLTRB(whereLeft, row.Top, right, row.Bottom), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
-        canvas.Fonts.Text.Draw(canvas.Dc, worktree.Name, Rectangle.FromLTRB(icon.Right + canvas.Scaled(5), row.Top, whereLeft - canvas.Scaled(Padding), row.Bottom), worktree.IsMissing ? palette.SecondaryText : palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        NameFilter.Draw(canvas, worktree.Name, Edit.Text, Rectangle.FromLTRB(icon.Right + canvas.Scaled(5), row.Top, whereLeft - canvas.Scaled(Padding), row.Bottom), worktree.IsMissing ? palette.SecondaryText : palette.Text);
     }
 }

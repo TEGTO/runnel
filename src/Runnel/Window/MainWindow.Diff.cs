@@ -2,6 +2,7 @@ using Runnel.Diff;
 using Runnel.Git;
 using Runnel.Native;
 using System.Drawing;
+using Windows.Win32;
 
 namespace Runnel.Window;
 
@@ -25,6 +26,7 @@ internal sealed partial class MainWindow
         Options = () => _settings.Diff,
         Redraw = Redraw,
         RedrawDiff = RedrawDiff,
+        RedrawLater = RedrawLater,
         ShowOptions = button => OpenPopup(() => new DiffOptionsPopup(_host, button, () => _settings.Diff, ChooseOptions)),
         ShowMenu = (at, items) => Choose(at, items),
         Copy = text => Shell.CopyText(Handle, text),
@@ -50,15 +52,28 @@ internal sealed partial class MainWindow
         Redraw();
     }
 
+    private unsafe void RedrawLater() => _ = PInvoke.SetTimer(Handle, WaitTimer, LongWait, null);
+
+    // Null when it isn't there any more.
+    private Action? Explore(ChangedFile file) => FullPath(file) is var path && File.Exists(path) ? () => Shell.ShowInExplorer(path) : null;
+
+    private void OpenInChosenEditor(string path)
+    {
+        if (File.Exists(path) && ChosenEditor is { } editor)
+        {
+            OpenWith(editor, path);
+        }
+    }
+
     private void ContentsWereRead(ContentsRead read)
     {
         // Another file may have been selected in the meantime.
-        if (Diffs.FirstOrDefault(d => d.Show(read.Diff, read.Contents)) == null)
+        if (Diffs.FirstOrDefault(d => d.Show(read.Diff, read.Contents)) is not { } diff)
         {
             return;
         }
 
-        if (read.Diff.Note == null)
+        if (read.Diff.Note == null && !diff.HasOtherTools)
         {
             RedrawDiff();
         }
@@ -68,18 +83,7 @@ internal sealed partial class MainWindow
         }
     }
 
-    private Action? FindAction
-    {
-        get
-        {
-            if (IsShowingHistory && !_history.Diff.IsActive)
-            {
-                return _history.Search!.Focus;
-            }
-
-            return ShownDiff is { HasText: true } diff ? () => OpenPopup(() => new DiffSearchPopup(_host, diff, () => DiffArea)) : null;
-        }
-    }
+    private Action? FindAction => ShownDiff is { HasText: true } diff ? () => OpenPopup(() => new DiffSearchPopup(_host, diff, () => DiffArea)) : null;
 
     private Action? ForSelectedCode(Func<DiffView, Action> action) => ShownDiff is { IsActive: true } diff ? action(diff) : null;
 }

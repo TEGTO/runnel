@@ -4,6 +4,7 @@ using Runnel.Git;
 using Runnel.Native;
 using Runnel.Remotes;
 using Runnel.Repositories;
+using Runnel.Settings;
 using System.Drawing;
 
 namespace Runnel.Window;
@@ -62,7 +63,7 @@ internal sealed partial class MainWindow
 
             if (_syncs.TryGetValue(_path!, out var sync))
             {
-                return new SyncButton(Icons.Sync, sync.Name, sync.Progress.Text, 0, 0, null, HasMore: false, sync.Progress.Share ?? 0, sync.Stop);
+                return new SyncButton(Icons.Sync, sync.Name, sync.Progress.Text, 0, 0, null, HasMore: false, sync.Progress.Share ?? 0);
             }
 
             if (_writingIn == _path && _writeTitle != null)
@@ -80,6 +81,15 @@ internal sealed partial class MainWindow
     {
         get
         {
+            if (NextStep is { Action: SyncAction.PublishRepository } && !_syncs.ContainsKey(_path!))
+            {
+                return new Suggestion("Publish your repository", null, string.Empty, "Ctrl+P", Icons.Publish, "Publish repository", AskToPublish)
+                {
+                    Text = "This repository is currently only available on your local machine. By publishing it you can share it, and collaborate with others.",
+                    Where = "Always available in the toolbar for local repositories or ",
+                };
+            }
+
             if (_syncs.ContainsKey(_path!) || CurrentBranch is not { } branch || NextStep is not { Action: { } action } step || Stopped != null)
             {
                 return null;
@@ -105,7 +115,16 @@ internal sealed partial class MainWindow
                 _ => null,
             };
 
-            Suggestion Next(string title, string text, string keys, string button) => new(title, null, string.Empty, keys, IconOf(action), button, () => Run(action)) { Text = text };
+            Suggestion Next(string title, string text, string keys, string button) => new(title, null, string.Empty, keys, action == SyncAction.PublishBranch ? Icons.Branch : IconOf(action), button, () => Run(action))
+            {
+                Text = text,
+                Where = action switch
+                {
+                    SyncAction.Pull => "Always available in the toolbar when there are remote changes or ",
+                    SyncAction.Push => "Always available in the toolbar when there are local commits waiting to be pushed or ",
+                    _ => "Always available in the toolbar or ",
+                },
+            };
         }
     }
 
@@ -122,6 +141,11 @@ internal sealed partial class MainWindow
     // For a menu: only when there is something to do it with.
     private Action? ForRemote(SyncAction action)
     {
+        if (action == SyncAction.Push && NextStep is { Action: SyncAction.PublishRepository } && !_syncs.ContainsKey(_path!))
+        {
+            return AskToPublish;
+        }
+
         var needsBranch = action != SyncAction.Fetch;
         var isPossible = _path != null && _problem == null && !_syncs.ContainsKey(_path) && _branches?.Remote != null && (!needsBranch || (CurrentBranch != null && Stopped == null));
         var hasUpstream = CurrentBranch is { } branch && _branches?.UpstreamOf(branch) != null;
@@ -178,8 +202,8 @@ internal sealed partial class MainWindow
             SyncAction.Pull => $"Combine the commits on {remote} with yours",
             SyncAction.ResetAndPull => $"Discard your local commits and pull from {remote}",
             _ => $"Overwrite any changes on {remote} with your local changes",
-        }, () => Run(o))).ToList();
-        OpenPopup(() => new SyncPopup(_host, choices, ToolbarPlaces.Sync, ToolbarPlaces.Width));
+        }, () => Run(o)) { Warning = o == SyncAction.ResetAndPull ? "This will permanently discard your local commits on this branch." : null }).ToList();
+        OpenPopup(() => new SyncPopup(_host, choices, canvas => new Rectangle(canvas.Scaled(ToolbarPlaces.Sync), Toolbar.Bottom(canvas), canvas.Scaled(ToolbarPlaces.Width), 0), isOverToolbar: true));
     }
 
     private void Fetch(Action? then = null)
@@ -239,13 +263,12 @@ internal sealed partial class MainWindow
         }
 
         var path = _path!;
-        Ask("Are you sure you want to force push?", [new RichLines($"A force push will rewrite history on *{upstream.Name}*. Any collaborators working on this branch will need to reset their own local branch to match the history of the remote.")], "I'm sure", _ =>
+        Confirm(Prompts.ForcePush, "Are you sure you want to force push?", [new RichLines($"A force push will rewrite history on *{upstream.Name}*. Any collaborators working on this branch will need to reset their own local branch to match the history of the remote.")], "I'm sure", () =>
         {
-            ClosePopup();
             _services.Log($"Before force push, {upstream.Name} of {path} was at {upstream.Tip}");
             StartSync($"Force pushing {upstream.Remote}", "Force push failed", client => client.PushAsync(new PushRequest(upstream.Remote!, branch.Name, upstream.RemoteName!, Expected: upstream.Tip)),
                 () => _rewritten.Remove((path, branch.Name)), isPush: true);
-        }, width: 600, isDangerous: true);
+        }, width: 600);
     }
 
     private void AskToPublish()
@@ -384,7 +407,7 @@ internal sealed partial class MainWindow
         Dialog? asking = null;
         var dialog = Ask("Clone a repository", [address, folder], "Clone", _ =>
         {
-            var (from, to) = (address.Value.Trim(), Path.TrimEndingDirectorySeparator(folder.Value.Trim()));
+            var (from, to) = (address.Value.Trim(), Path.TrimEndingDirectorySeparator(PathIn(folder)));
             asking!.Wait();
             var isFree = false;
             // Before the dialog is gone, so that nothing has to be typed again.
@@ -405,7 +428,7 @@ internal sealed partial class MainWindow
             });
         }, width: 500);
         asking = dialog;
-        dialog.IsReady = () => _services.Git != null && address.Value.Trim().Length > 0 && Path.IsPathFullyQualified(folder.Value.Trim()) && Path.GetDirectoryName(folder.Value.Trim()) != null;
+        dialog.IsReady = () => _services.Git != null && address.Value.Trim().Length > 0 && Path.IsPathFullyQualified(PathIn(folder)) && Path.GetDirectoryName(PathIn(folder)) != null;
         dialog.Changed = () =>
         {
             if (folder.Value == suggested && Suggestion() is var next && next != suggested)

@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace Runnel.People;
 
-// Looks up the pictures of people by their addresses, on the host of the repository and at Gravatar. What was found, and that there is none, is kept in the folder.
+// Looks up the pictures of people by their addresses: on the host of the repository, at Gravatar and at last at GitHub, which has one for everybody. What was found, and that there is none, is kept in the folder.
 // Waits for the answers, so not for the window's thread.
 internal sealed class PictureFinder(string folder, Func<Uri, WebAnswer?> get)
 {
@@ -35,7 +35,14 @@ internal sealed class PictureFinder(string folder, Func<Uri, WebAnswer?> get)
         }
 
         var fromGravatar = Known($"gravatar|{address}", () => AskGravatar(address));
-        return fromGravatar is { Length: > 0 } || fromHost != null ? fromGravatar : null;
+        if (fromGravatar is { Length: > 0 })
+        {
+            return fromGravatar;
+        }
+
+        // As in Desktop Plus, for people it doesn't know too: a pattern.
+        var fromGitHub = Known($"anybody|{address}", () => AskGitHub(address));
+        return fromGitHub is { Length: > 0 } || (fromHost != null && fromGravatar != null) ? fromGitHub : null;
     }
 
     // Old ones may have been replaced by now.

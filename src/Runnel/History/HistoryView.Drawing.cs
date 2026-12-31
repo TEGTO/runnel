@@ -1,6 +1,7 @@
 using Runnel.Changes;
 using Runnel.Diff;
 using Runnel.Git;
+using Runnel.Native;
 using Runnel.People;
 using Runnel.Window;
 using System.Drawing;
@@ -20,8 +21,10 @@ internal sealed partial class HistoryView
     private const int TitleHeight = 34;
     private const int MetaHeight = 22;
     private const int MessageHeight = 80;
-    private const int MessageLine = 16;
     private const int PillHeight = 16;
+    private const int TagRadius = 6;
+    // From here on the graph has room for the time.
+    private const int LeastForTime = 360;
     private const int LaneWidth = 18;
     private const int LaneLeft = 8;
     private const int MaxLanes = 7;
@@ -32,8 +35,13 @@ internal sealed partial class HistoryView
     private Rectangle _listArea;
     private Rectangle _messageArea;
     // The first line of the message that is seen.
+    // In pixels.
     private int _description;
-    private bool _isExpanded;
+
+    // The hash that was copied just now.
+    public string? Copied { get; set; }
+    // The hash of the commit whose whole message is shown.
+    private string? _expanded;
 
     // For a frame in which nothing else has changed.
     public void DrawDiff(Canvas canvas) => _files.DrawDiff(canvas);
@@ -129,6 +137,8 @@ internal sealed partial class HistoryView
         var (palette, commit) = (canvas.Palette, _commits[index]);
         var seen = Rectangle.Intersect(row, _listArea);
         var isMarked = _marked.Contains(commit.Hash);
+        // Known only once the marks at the right are drawn.
+        var summary = Rectangle.Empty;
         var isOver = canvas.Area(new HotArea(seen, at => Grab(index, at, canvas.Scaled(DragDistance)), at =>
         {
             if (!_marked.Contains(commit.Hash))
@@ -138,8 +148,11 @@ internal sealed partial class HistoryView
 
             _actions.Redraw();
             _actions.ShowMenu(at);
-        }, Tip: IsGraph ? $"{commit.Summary}\n{MadeBy(commit)}" : MadeBy(commit))
+        })
         {
+            TipAt = at => TipIn(at)?.Tip,
+            TipFor = at => TipIn(at)?.Place ?? seen,
+            Part = at => TipIn(at) is { } tip ? tip.Place.X + 1 : 0,
             Drop = at => Release(index, at),
         });
         if (isMarked || isOver)
@@ -155,11 +168,112 @@ internal sealed partial class HistoryView
             DrawLanes(canvas, _graph[index], row, IsLit(commit));
         }
 
-        DrawPills(canvas, commit, row, textOnly: false);
+        var right = DrawPills(canvas, index, row, textOnly: false);
+        summary = SummaryIn(canvas, index, row, right);
+        DrawSummary(canvas, commit, summary, textOnly: false);
         if (!IsGraph)
         {
             Avatars.DrawStack(canvas, commit.People, PeopleIn(canvas, row), textOnly: false);
         }
+
+        (string Tip, Rectangle Place)? TipIn(Point at)
+        {
+            if (PushMark(canvas, commit, row) is { } mark && mark.Contains(at))
+            {
+                return (IsUnpushed(commit) ? "This commit has not been pushed to the remote repository" : $"This commit has {Tags(commit.Tags.Count(_actions.NewTags().Contains))} to push", mark);
+            }
+
+            var people = PeopleArea(canvas, commit, row);
+            if (people.Contains(at))
+            {
+                return (MadeBy(commit), people);
+            }
+
+            // Their names may be cut, or only their colours be there.
+            var pills = Rectangle.FromLTRB(summary.Right, row.Top, people.Left, row.Bottom);
+            if (IsGraph && pills.Contains(at) && commit.Tags.Count + commit.Branches.Count > 0)
+            {
+                return (string.Join('\n', commit.Branches.Concat(commit.Tags)), pills);
+            }
+
+            return summary.Contains(at) && canvas.Fonts.Bold.Measure(commit.Summary) > summary.Width ? (commit.Summary, summary) : null;
+        }
+    }
+
+    private static string Tags(int count) => count == 1 ? "1 tag" : $"{count} tags";
+
+    private Rectangle? PushMark(Canvas canvas, Commit commit, Rectangle row) => IsUnpushed(commit) || commit.Tags.Any(_actions.NewTags().Contains)
+        ? new Rectangle(row.Right - canvas.Scaled(15 + 26), row.Y + ((row.Height - canvas.Scaled(PillHeight)) / 2), canvas.Scaled(26), canvas.Scaled(PillHeight))
+        : null;
+
+    // With the names, where they are written.
+    private Rectangle PeopleArea(Canvas canvas, Commit commit, Rectangle row)
+    {
+        var (width, side) = (canvas.Scaled(Avatars.WidthOf(commit.People.Count)), canvas.Scaled(Avatars.Side));
+        return IsGraph
+            ? new Rectangle((PushMark(canvas, commit, row)?.Left - canvas.Scaled(5) ?? row.Right - canvas.Scaled(15)) - width, row.Y + ((row.Height - side) / 2), width, side)
+            : new Rectangle(PeopleIn(canvas, row), new Size(width + canvas.Fonts.Small.Measure(Avatars.Names(commit.People)), side));
+    }
+
+    private Rectangle SummaryIn(Canvas canvas, int index, Rectangle row, int right)
+    {
+        var isGraphRow = IsGraph && _request!.Search.Length == 0;
+        var left = row.X + canvas.Scaled(isGraphRow ? LaneLeft + (Math.Min(_graph[index].Lanes, MaxLanes) * LaneWidth) - 2 : Padding);
+        return IsGraph ? Rectangle.FromLTRB(left, row.Top, right, row.Bottom) : new Rectangle(left, row.Y + canvas.Scaled(5), right - left, canvas.Scaled(18));
+    }
+
+    private void DrawSummary(Canvas canvas, Commit commit, Rectangle place, bool textOnly)
+    {
+        var (palette, fonts, isLit) = (canvas.Palette, canvas.Fonts, IsLit(commit));
+        var quiet = isLit ? Palette.White : palette.SecondaryText;
+        var loud = isLit ? Palette.White : palette.Text;
+        var font = commit.IsMerge ? fonts.Italic : fonts.Bold;
+        if (CommitTitle.Parse(commit.Summary) is not { } title)
+        {
+            if (textOnly)
+            {
+                var isEmpty = commit.Summary.Length == 0;
+                font.Draw(canvas.Dc, isEmpty ? "Empty commit message" : commit.Summary, place, isEmpty || commit.IsMerge ? quiet : loud, DRAW_TEXT_FORMAT.DT_LEFT);
+            }
+
+            return;
+        }
+
+        var gap = canvas.Scaled(5);
+        Write(title.Before.TrimEnd(), fonts.Text, commit.IsMerge ? quiet : loud);
+        var width = fonts.SmallBold.Measure(title.Label) + (2 * gap);
+        var badge = Rectangle.Intersect(new Rectangle(place.X, place.Y + ((place.Height - canvas.Scaled(PillHeight)) / 2), width, canvas.Scaled(PillHeight)), place);
+        var (back, front) = title.Colors ?? (palette.CommitBadge, palette.Text);
+        if (textOnly)
+        {
+            fonts.SmallBold.Draw(canvas.Dc, title.Label, badge with { X = badge.X + gap, Width = Math.Max(0, badge.Width - gap) }, front, DRAW_TEXT_FORMAT.DT_LEFT);
+        }
+        else if (badge.Width > 0)
+        {
+            canvas.RoundBox(badge, TagRadius, back, back);
+        }
+
+        Skip(width + gap);
+        Write(title.Scope ?? string.Empty, fonts.Text, quiet);
+        if (textOnly && place.Width > 0)
+        {
+            font.Draw(canvas.Dc, title.Text, place, commit.IsMerge ? quiet : loud, DRAW_TEXT_FORMAT.DT_LEFT);
+        }
+
+        void Write(string text, TextPainter painter, uint color)
+        {
+            if (text.Length > 0)
+            {
+                if (textOnly && place.Width > 0)
+                {
+                    painter.Draw(canvas.Dc, text, place, color, DRAW_TEXT_FORMAT.DT_LEFT);
+                }
+
+                Skip(painter.Measure(text) + gap);
+            }
+        }
+
+        void Skip(int by) => place = Rectangle.FromLTRB(Math.Min(place.X + by, place.Right), place.Top, place.Right, place.Bottom);
     }
 
     private static string MadeBy(Commit commit) => $"{string.Join('\n', commit.People)}\n{commit.At.LocalDateTime:yyyy-MM-dd HH:mm}";
@@ -205,18 +319,29 @@ internal sealed partial class HistoryView
     }
 
     // Branches, tags, the authors in the graph and the mark of what was not pushed, from the right. Returns where they begin.
-    private int DrawPills(Canvas canvas, Commit commit, Rectangle row, bool textOnly)
+    private int DrawPills(Canvas canvas, int index, Rectangle row, bool textOnly)
     {
+        var commit = _commits[index];
         var (palette, isLit) = (canvas.Palette, IsLit(commit));
-        var (back, front) = isLit ? (Palette.White, Palette.Dark.Background) : (palette.CommitBadge, palette.Text);
+        var (back, front) = (palette.CommitBadge, palette.Text);
+        if (isLit)
+        {
+            (back, front) = (Palette.White, Palette.Dark.Background);
+        }
+        else if (_marked.Contains(commit.Hash))
+        {
+            back = palette.SelectedBadge;
+        }
+
         var right = row.Right - canvas.Scaled(15);
         var limit = row.X + (row.Width / 2);
-        if (IsUnpushed(commit) || commit.Tags.Any(_actions.NewTags().Contains))
+        if (PushMark(canvas, commit, row) is { } mark)
         {
-            var pill = Pill(26);
+            Fill(mark, PillHeight / 2f);
+            right = mark.Left - canvas.Scaled(5);
             if (!textOnly)
             {
-                canvas.Icon(Icons.ArrowUp, pill, front, 12);
+                canvas.Icon(Icons.ArrowUp, mark, front, 12);
             }
         }
 
@@ -225,17 +350,60 @@ internal sealed partial class HistoryView
             var width = canvas.Scaled(Avatars.WidthOf(commit.People.Count));
             Avatars.DrawStack(canvas, commit.People, new Point(right - width, row.Y + ((row.Height - canvas.Scaled(Avatars.Side)) / 2)), textOnly);
             right -= width + canvas.Scaled(5);
+            if (row.Width > canvas.Scaled(LeastForTime))
+            {
+                var time = Ago.Text(commit.At, DateTimeOffset.Now);
+                var left = right - canvas.Fonts.Small.Measure(time) - 1;
+                if (textOnly)
+                {
+                    canvas.Fonts.Small.Draw(canvas.Dc, time, row with { X = left, Width = right - left }, isLit ? Palette.White : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+                }
+
+                right = left - canvas.Scaled(5);
+            }
+        }
+        else if (commit.Tags.Count > 1)
+        {
+            // The others are only hinted at behind the first one.
+            Fill(new Rectangle(right - canvas.Scaled(10), row.Y + ((row.Height - canvas.Scaled(PillHeight)) / 2), canvas.Scaled(10), canvas.Scaled(PillHeight)), TagRadius);
+            right -= canvas.Scaled(3);
         }
 
-        List<string> names = [.. commit.Tags, .. IsGraph ? commit.Branches : []];
+        List<string> names = IsGraph ? [.. commit.Tags, .. commit.Branches] : [.. commit.Tags.Take(1)];
+        var head = _actions.Branch();
         var least = canvas.Scaled(20);
+        var lane = IsGraph ? Palette.Lanes[_graph[index].Color % Palette.Lanes.Count] : 0;
+        // The title comes first: then other branches are only their colour, and all tags but one an icon.
+        var isTight = IsGraph && names.Sum(n => canvas.Fonts.Small.Measure(n) + canvas.Scaled((3 * 5) + 9)) > right - Math.Max(limit, SummaryIn(canvas, index, row, right).Left + canvas.Fonts.Bold.Measure(commit.Summary));
         for (var i = 0; i < names.Count; i++)
         {
             var name = names[i];
-            var needed = canvas.Fonts.Text.Measure(name) + 1;
+            var isBranch = IsGraph && i >= commit.Tags.Count;
+            if (isTight && (isBranch ? name != head : i > 0))
+            {
+                if (isBranch || i == 1)
+                {
+                    var small = new Rectangle(right - canvas.Scaled(17), row.Y + ((row.Height - canvas.Scaled(PillHeight)) / 2), canvas.Scaled(17), canvas.Scaled(PillHeight));
+                    if (small.Left < limit)
+                    {
+                        break;
+                    }
+
+                    Fill(small, TagRadius);
+                    DrawSmall(small, isBranch);
+                    right = small.Left - canvas.Scaled(5);
+                }
+
+                continue;
+            }
+
+            var font = isBranch && name == head ? canvas.Fonts.SmallBold : canvas.Fonts.Small;
+            // The colour of its line, and a triangle for the current one.
+            var before = canvas.Scaled((isBranch ? 9 : 0) + (isBranch && name == head ? 9 : 0));
+            var needed = font.Measure(name) + 1 + before;
             var free = right - limit - canvas.Scaled(2 * 5);
             // A long name leaves some for the next one, unless nothing readable would be left of it.
-            var next = i + 1 < names.Count ? Math.Min(canvas.Fonts.Text.Measure(names[i + 1]) + 1, least) + canvas.Scaled(3 * 5) : 0;
+            var next = i + 1 < names.Count ? Math.Min(canvas.Fonts.Small.Measure(names[i + 1]) + 1, least) + canvas.Scaled(3 * 5) : 0;
             var room = Math.Min(needed, free - next >= Math.Min(needed, least) ? free - next : free);
             // Nothing can be read of a name cut to less, but "v1" fits as it is.
             if (room < Math.Min(needed, least))
@@ -244,10 +412,21 @@ internal sealed partial class HistoryView
             }
 
             var pill = new Rectangle(right - room - canvas.Scaled(10), row.Y + ((row.Height - canvas.Scaled(PillHeight)) / 2), room + canvas.Scaled(10), canvas.Scaled(PillHeight));
-            Fill(pill);
+            if (!IsGraph && commit.Tags.Count > 1 && !textOnly)
+            {
+                var around = _marked.Contains(commit.Hash) ? palette.Selected : palette.Background;
+                canvas.RoundBox(pill with { Width = pill.Width + canvas.Scaled(1) }, TagRadius, around, around);
+            }
+
+            Fill(pill, TagRadius);
+            if (isBranch && !textOnly)
+            {
+                DrawBranchMark(canvas, pill, lane, name == head ? front : null);
+            }
+
             if (textOnly)
             {
-                canvas.Fonts.Text.Draw(canvas.Dc, name, Rectangle.Inflate(pill, -canvas.Scaled(5), 0), front, DRAW_TEXT_FORMAT.DT_LEFT);
+                font.Draw(canvas.Dc, name, Rectangle.FromLTRB(pill.Left + canvas.Scaled(5) + before, pill.Top, pill.Right - canvas.Scaled(5), pill.Bottom), front, DRAW_TEXT_FORMAT.DT_LEFT);
             }
 
             right = pill.Left - canvas.Scaled(5);
@@ -255,20 +434,41 @@ internal sealed partial class HistoryView
 
         return right;
 
-        Rectangle Pill(int width)
+        void DrawSmall(Rectangle pill, bool isBranch)
         {
-            var pill = new Rectangle(right - canvas.Scaled(width), row.Y + ((row.Height - canvas.Scaled(PillHeight)) / 2), canvas.Scaled(width), canvas.Scaled(PillHeight));
-            Fill(pill);
-            right = pill.Left - canvas.Scaled(5);
-            return pill;
+            if (textOnly)
+            {
+                return;
+            }
+
+            if (isBranch)
+            {
+                DrawBranchMark(canvas, pill, lane, null);
+            }
+            else
+            {
+                canvas.Icon(Icons.Tag, pill, front, 11);
+            }
         }
 
-        void Fill(Rectangle pill)
+        void Fill(Rectangle pill, float radius)
         {
             if (!textOnly)
             {
-                canvas.RoundBox(pill, PillHeight / 2f, back, back);
+                canvas.RoundBox(pill, radius, back, back);
             }
+        }
+    }
+
+    // Current is the colour of the triangle.
+    private static void DrawBranchMark(Canvas canvas, Rectangle pill, uint lane, uint? current)
+    {
+        var side = canvas.Scaled(7);
+        var square = new Rectangle(pill.X + canvas.Scaled(5), pill.Y + ((pill.Height - side) / 2), side, side);
+        canvas.Frame.Fill(Rectangle.Intersect(square, canvas.Clip ?? square), lane);
+        if (current is { } color)
+        {
+            canvas.Icon(Icons.ClosedGroup, new Rectangle(square.Right + canvas.Scaled(2), pill.Y, side, pill.Height), color, 14);
         }
     }
 
@@ -276,15 +476,9 @@ internal sealed partial class HistoryView
     {
         var (palette, commit) = (canvas.Palette, _commits[index]);
         var isLit = IsLit(commit);
-        var right = DrawPills(canvas, commit, row, textOnly: true);
-        var isGraphRow = IsGraph && _request!.Search.Length == 0;
-        var left = row.X + canvas.Scaled(isGraphRow ? LaneLeft + (Math.Min(_graph[index].Lanes, MaxLanes) * LaneWidth) - 2 : Padding);
-        var summary = IsGraph ? Rectangle.FromLTRB(left, row.Top, right, row.Bottom) : new Rectangle(left, row.Y + canvas.Scaled(5), right - left, canvas.Scaled(18));
+        var right = DrawPills(canvas, index, row, textOnly: true);
         var quiet = isLit ? Palette.White : palette.SecondaryText;
-        var text = commit.Summary.Length == 0 ? "Empty commit message" : commit.Summary;
-        var isQuiet = commit.IsMerge || commit.Summary.Length == 0;
-        var loud = isLit ? Palette.White : palette.Text;
-        (commit.IsMerge ? canvas.Fonts.Italic : canvas.Fonts.Bold).Draw(canvas.Dc, text, summary, isQuiet ? quiet : loud, DRAW_TEXT_FORMAT.DT_LEFT);
+        DrawSummary(canvas, commit, SummaryIn(canvas, index, row, right), textOnly: true);
         if (!IsGraph)
         {
             var people = PeopleIn(canvas, row);
@@ -300,59 +494,69 @@ internal sealed partial class HistoryView
         var commit = selected[0];
         var inner = Rectangle.Inflate(area, -canvas.Scaled(Padding), 0);
         var name = selected.Count == 1 ? commit.Summary : $"Showing changes from {selected.Count} commits";
-        name = name.Length == 0 ? "Empty commit message" : name;
+        var isEmpty = name.Length == 0;
+        name = isEmpty ? "Empty commit message" : name;
+        if (_expanded != null && _expanded != commit.Hash)
+        {
+            _expanded = null;
+        }
         // Up to four lines; after that only the tooltip has all of it.
         var titleWidth = inner.Width - canvas.Scaled(26);
         var needed = canvas.Fonts.Heading.HeightOf(name, titleWidth);
-        var most = 4 * canvas.Fonts.Heading.LineHeight;
-        var title = inner with { Height = canvas.Scaled(TitleHeight) + Math.Min(needed, most) - canvas.Fonts.Heading.LineHeight };
+        var most = 4 * canvas.Fonts.Heading.Pitch;
+        var title = inner with { Height = canvas.Scaled(TitleHeight) + Math.Min(needed, most) - canvas.Fonts.Heading.Pitch };
         // Read by now, and of these commits.
         var changes = Changes?.To == commit.Hash ? Changes : null;
         var message = selected.Count == 1 ? changes?.Message ?? string.Empty : string.Empty;
-        var titleText = new Rectangle(title.X, title.Y + ((canvas.Scaled(TitleHeight) - canvas.Fonts.Heading.LineHeight) / 2), titleWidth, Math.Min(needed, most));
+        var titleText = new Rectangle(title.X, title.Y + canvas.Scaled(1) + ((canvas.Scaled(TitleHeight) - canvas.Fonts.Heading.Pitch) / 2), titleWidth, Math.Min(needed, most));
         _ = canvas.Area(new HotArea(titleText, Tip: needed > most ? name : null));
-        canvas.Fonts.Heading.DrawLines(canvas.Dc, name, titleText, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
-        var bottom = DrawMessage(canvas, message, title, area.Height);
-        DrawMeta(canvas, selected, changes, inner with { Y = bottom, Height = canvas.Scaled(MetaHeight) });
-        var top = bottom + canvas.Scaled(MetaHeight);
+        canvas.Fonts.Heading.DrawLines(canvas.Dc, name, titleText, isEmpty ? palette.SecondaryText : palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        // The button that shows all of the message is right behind it.
+        var behind = Math.Min(titleText.Right, titleText.X + canvas.Fonts.Heading.Measure(name) + canvas.Scaled(10));
+        var bottom = DrawMessage(canvas, (message, commit.Hash), title, behind, area.Height);
+        // Of several there is nothing to tell but what they changed.
+        var isSingle = selected.Count == 1;
+        DrawMeta(canvas, selected, changes, isSingle ? inner with { Y = bottom, Height = canvas.Scaled(MetaHeight) } : title);
+        var top = isSingle ? bottom + canvas.Scaled(MetaHeight) : title.Bottom;
         _files.Draw(canvas, Rectangle.FromLTRB(area.Left, top, area.Right, area.Bottom), _isInFiles && _hasFocus);
     }
 
     // Returns where it ends.
-    private int DrawMessage(Canvas canvas, string message, Rectangle title, int height)
+    private int DrawMessage(Canvas canvas, (string Text, string Hash) of, Rectangle title, int behind, int height)
     {
+        var message = of.Text;
         if (message.Length == 0)
         {
-            return title.Bottom - canvas.Scaled(4);
+            return title.Bottom + canvas.Scaled(1);
         }
 
         var padding = canvas.Scaled(5);
-        var line = canvas.Scaled(MessageLine);
         var needed = canvas.Fonts.Code.HeightOf(message, title.Width - (2 * padding));
-        var most = _isExpanded ? Math.Max(canvas.Scaled(MessageHeight), height / 2) : canvas.Scaled(MessageHeight);
+        var isExpanded = _expanded == of.Hash;
+        var most = isExpanded ? Math.Max(canvas.Scaled(MessageHeight), height / 2) : canvas.Scaled(MessageHeight);
         _messageArea = title with { Y = title.Bottom, Height = Math.Min(most, needed + (2 * padding)) };
-        _description = Math.Clamp(_description, 0, Math.Max(0, (needed + (2 * padding) - _messageArea.Height + line - 1) / line));
+        _description = Math.Clamp(_description, 0, Math.Max(0, needed + (2 * padding) - _messageArea.Height));
         canvas.Fill(_messageArea, canvas.Palette.Header);
         _ = PInvoke.SaveDC(canvas.Dc);
         _ = PInvoke.IntersectClipRect(canvas.Dc, _messageArea.Left, _messageArea.Top, _messageArea.Right, _messageArea.Bottom);
-        canvas.Fonts.Code.DrawLines(canvas.Dc, message, new Rectangle(_messageArea.X + padding, _messageArea.Y + padding - (_description * line), _messageArea.Width - (2 * padding), needed + line), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Code.DrawLines(canvas.Dc, message, new Rectangle(_messageArea.X + padding, _messageArea.Y + padding - _description, _messageArea.Width - (2 * padding), needed), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         _ = PInvoke.RestoreDC(canvas.Dc, -1);
         if (needed + (2 * padding) > canvas.Scaled(MessageHeight))
         {
             var side = canvas.Scaled(Icons.Side);
-            var button = new Rectangle(title.Right - side, title.Y, side, title.Height);
+            var button = new Rectangle(behind, title.Y, side, canvas.Scaled(TitleHeight));
             canvas.FocusStop(button, Expand);
-            var isOver = canvas.Area(new HotArea(button, _ =>
+            _ = canvas.Area(new HotArea(button, _ =>
             {
                 Expand();
                 return null;
-            }, Tip: _isExpanded ? "Show less" : "Show all of the message"));
-            canvas.Icon(_isExpanded ? Icons.Up : Icons.Down, button, isOver ? canvas.Palette.Text : canvas.Palette.SecondaryText);
+            }, Tip: isExpanded ? "Collapse" : "Expand"));
+            canvas.Icon(isExpanded ? Icons.Fold : Icons.Unfold, button, canvas.Palette.Text);
         }
 
-        return _messageArea.Bottom;
+        return _messageArea.Bottom + canvas.Scaled(5);
 
-        void Expand() => _isExpanded = !_isExpanded;
+        void Expand() => _expanded = isExpanded ? null : of.Hash;
     }
 
     private void DrawMeta(Canvas canvas, IReadOnlyList<Commit> selected, CommitChanges? changes, Rectangle row)
@@ -370,7 +574,6 @@ internal sealed partial class HistoryView
 
         if (selected.Count > 1)
         {
-            font.Draw(canvas.Dc, string.Join(", ", selected.Select(c => c.Author).Distinct()), row with { Width = right - row.X - canvas.Scaled(Padding) }, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
             return;
         }
 
@@ -383,13 +586,14 @@ internal sealed partial class HistoryView
         canvas.Icon(Icons.Commit, row with { X = x, Width = side }, palette.Text, 14);
         x = Write(x + side + canvas.Scaled(3), commit.ShortHash, commit.Hash) + canvas.Scaled(5);
         var copy = row with { X = x, Width = side };
-        canvas.FocusStop(copy with { Y = copy.Y + ((copy.Height - side) / 2), Height = side }, () => _actions.Copy(commit.Hash));
-        var isOver = canvas.Area(new HotArea(copy, _ =>
+        var button = copy with { Y = copy.Y + ((copy.Height - side) / 2), Height = side };
+        canvas.FocusStop(button, () => _actions.Copy(commit.Hash, button));
+        var isOver = canvas.Area(new HotArea(button, _ =>
         {
-            _actions.Copy(commit.Hash);
+            _actions.Copy(commit.Hash, button);
             return null;
-        }, Tip: "Copy the full SHA"));
-        canvas.Icon(Icons.Folders, copy, isOver ? palette.Text : palette.SecondaryText, 12);
+        }, Tip: Copied == commit.Hash ? "Copied!" : "Copy the full SHA"));
+        canvas.Icon(Copied == commit.Hash ? Icons.Tick : Icons.Folders, copy, isOver ? palette.SecondaryText : palette.Text, 12);
         if (commit.Tags.Count > 0)
         {
             x = copy.Right + canvas.Scaled(Padding);

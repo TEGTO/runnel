@@ -23,6 +23,8 @@ internal sealed class Fonts(float scale) : IDisposable
 
     public TextPainter Small { get; } = new(scale, TextPainter.Interface, 11);
 
+    public TextPainter SmallBold { get; } = new(scale, TextPainter.SemiBold, 11);
+
     public TextPainter Count { get; } = new(scale, TextPainter.SemiBold, 9);
 
     public TextPainter Heading { get; } = new(scale, TextPainter.SemiBold, 14);
@@ -62,7 +64,7 @@ internal sealed class Fonts(float scale) : IDisposable
 
     public void Dispose()
     {
-        foreach (var font in new[] { Text, Bold, Italic, Small, Count, Heading, Large, Huge, Code }.Concat(_initials.Values))
+        foreach (var font in new[] { Text, Bold, Italic, Small, SmallBold, Count, Heading, Large, Huge, Code }.Concat(_initials.Values))
         {
             font.Dispose();
         }

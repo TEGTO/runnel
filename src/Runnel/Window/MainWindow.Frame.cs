@@ -82,9 +82,18 @@ internal sealed unsafe partial class MainWindow
         PInvoke.WM_GETMINMAXINFO => Done(() => ((MINMAXINFO*)lParam.Value)->ptMinTrackSize = new Point((int)(MinWidth * _dpiScale), (int)(MinHeight * _dpiScale))),
         PInvoke.WM_NCHITTEST => HitTest(lParam),
         PInvoke.WM_NCMOUSEMOVE => MouseMoveInFrame(ButtonFor(wParam)),
-        PInvoke.WM_NCMOUSELEAVE => Done(() => Hover(null)),
+        PInvoke.WM_NCMOUSELEAVE => Done(() =>
+        {
+            _pressed = null;
+            Hover(null);
+        }),
         // Windows would draw its own old-style buttons over ours while they are held.
-        PInvoke.WM_NCLBUTTONDOWN or PInvoke.WM_NCLBUTTONDBLCLK when ButtonFor(wParam) is { } button => Done(() => _pressed = button),
+        PInvoke.WM_NCLBUTTONDOWN or PInvoke.WM_NCLBUTTONDBLCLK when ButtonFor(wParam) is { } button => Done(() =>
+        {
+            _pressed = button;
+            HideTip();
+            Redraw();
+        }),
         PInvoke.WM_NCLBUTTONUP when ButtonFor(wParam) is { } button => Done(() => Release(button)),
         _ => null,
     };
@@ -184,6 +193,7 @@ internal sealed unsafe partial class MainWindow
         }
 
         _pressed = null;
+        Redraw();
     }
 
     // Windows itself brings back a place that is no longer on any screen.

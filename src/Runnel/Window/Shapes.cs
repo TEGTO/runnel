@@ -32,6 +32,57 @@ internal static class Shapes
         }
     }
 
+    // A blurred box as in a browser. Its middle is left out, because something always lies over it.
+    public static void Shadow(Span<uint> pixels, Size size, Rectangle box, float blur, uint color, float share)
+    {
+        var reach = (int)MathF.Ceiling(blur);
+        var seen = Rectangle.Intersect(Rectangle.Inflate(box, reach, reach), new Rectangle(Point.Empty, size));
+        var middle = Rectangle.Inflate(box, -Math.Min(reach, box.Width / 2), -Math.Min(reach, box.Height / 2));
+        var columns = new float[seen.Width];
+        for (var i = 0; i < columns.Length; i++)
+        {
+            columns[i] = Covered(box.Left, box.Right, seen.Left + i + 0.5f, blur) * share;
+        }
+
+        for (var y = seen.Top; y < seen.Bottom; y++)
+        {
+            var row = pixels.Slice(y * size.Width, size.Width);
+            var covered = Covered(box.Top, box.Bottom, y + 0.5f, blur);
+            if (y >= middle.Top && y < middle.Bottom)
+            {
+                Cover(row, seen.Left, Math.Min(middle.Left, seen.Right), covered);
+                Cover(row, Math.Max(middle.Right, seen.Left), seen.Right, covered);
+            }
+            else
+            {
+                Cover(row, seen.Left, seen.Right, covered);
+            }
+        }
+
+        void Cover(Span<uint> row, int from, int to, float covered)
+        {
+            for (var x = from; x < to; x++)
+            {
+                row[x] = Strokes.Mix(row[x], color, Alpha(covered * columns[x - seen.Left]));
+            }
+        }
+    }
+
+    // How much of a blurred line is seen at one point.
+    private static float Covered(float from, float to, float at, float blur)
+    {
+        var width = blur / MathF.Sqrt(2);
+        return (Erf((at - from) / width) - Erf((at - to) / width)) / 2;
+    }
+
+    // The error function, after Abramowitz and Stegun.
+    private static float Erf(float x)
+    {
+        var a = MathF.Abs(x);
+        var sum = 1 + (a * (0.278393f + (a * (0.230389f + (a * (0.000972f + (a * 0.078108f)))))));
+        return MathF.CopySign(1 - (1 / (sum * sum * sum * sum)), x);
+    }
+
     // Cut to a circle. The colours of the picture are multiplied by how solid they are already.
     public static void Picture(Span<uint> pixels, Size size, Rectangle clip, Rectangle bounds, ReadOnlySpan<uint> picture)
     {

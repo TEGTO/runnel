@@ -24,6 +24,13 @@ internal sealed unsafe class NativeWindow : IDisposable
     // The compiler stores the project's ApplicationIcon under this resource id.
     private static readonly PCWSTR ApplicationIcon = new((char*)32512);
 
+    public static void DrawApplicationIcon(Windows.Win32.Graphics.Gdi.HDC dc, Rectangle place)
+    {
+        var icon = PInvoke.LoadImage(new HINSTANCE(PInvoke.GetModuleHandle(default(PCWSTR)).Value), ApplicationIcon, GDI_IMAGE_TYPE.IMAGE_ICON, place.Width, place.Height, IMAGE_FLAGS.LR_DEFAULTCOLOR);
+        _ = PInvoke.DrawIconEx(dc, place.X, place.Y, new HICON(icon.Value), place.Width, place.Height, 0, Windows.Win32.Graphics.Gdi.HBRUSH.Null, DI_FLAGS.DI_NORMAL);
+        _ = PInvoke.DestroyIcon(new HICON(icon.Value));
+    }
+
     private readonly string _className;
     private readonly HINSTANCE _instance;
     private readonly MessageHandler _handler;

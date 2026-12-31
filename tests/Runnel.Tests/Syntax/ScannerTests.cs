@@ -7,8 +7,8 @@ public sealed class ScannerTests
     private static readonly string[] Endings = ["cs", "ts", "tsx", "js", "json", "sql", "xml", "html", "yml", "tf", "md", "ps1", "sh", "py", "css", "scss", "toml"];
 
     [TestCase("cs", "public class Foo // x", "Keyword:public Keyword:class Definition:Foo Comment:// x")]
-    [TestCase("cs", "var s = @\"a\"\"b\" + $\"{x}\\\"\" + 'c';", "Type:var String:@\"a\"\"b\" String:$\"{x}\\\"\" String:'c'")]
-    [TestCase("cs", "x.default = null; return 0x1F;", "Atom:null Keyword:return Number:0x1F")]
+    [TestCase("cs", "var s = @\"a\"\"b\" + $\"{x}\\\"\" + 'c';", "Type:var Variable:s String:@\"a\"\"b\" String:$\"{x}\\\"\" String:'c'")]
+    [TestCase("cs", "x.default = null; return 0x1F;", "Variable:x Variable:default Atom:null Keyword:return Number:0x1F")]
     [TestCase("ts", "const a = b / c / d; x = /[/]\\/x/g;", "Keyword:const Definition:a String:/[/]\\/x/g")]
     [TestCase("ts", "let s = `a ${b} c`;", "Keyword:let Definition:s String:`a ${b} c`")]
     [TestCase("ts", "if (a < b) return a > c;", "Keyword:if Keyword:return")]
@@ -22,7 +22,7 @@ public sealed class ScannerTests
     [TestCase("tf", "resource \"a\" \"b\" {\n  c = var.d == 1\n}", "Keyword:resource String:\"a\" String:\"b\" Property:c Number:1")]
     [TestCase("ps1", "<# a #> if ($Env:X -eq \"b`\"\") { Get-Item }", "Comment:<# a #> Keyword:if Variable:$Env Keyword:-eq String:\"b`\"\"")]
     [TestCase("sh", "if [ $# -gt 0 ]; then echo \"${A}\" # x", "Keyword:if Variable:$ Number:0 Keyword:then Type:echo String:\"${A}\" Comment:# x")]
-    [TestCase("py", "@app\ndef f(a): return f'x' + \"\"\"b\nc\"\"\"", "Variable:@app Keyword:def Definition:f Keyword:return String:f'x' String:\"\"\"b String:c\"\"\"")]
+    [TestCase("py", "@app\ndef f(a): self.b; return f'x' + \"\"\"b\nc\"\"\"", "Variable:@app Keyword:def Definition:f Variable:a Keyword:return String:f'x' String:\"\"\"b String:c\"\"\"")]
     [TestCase("css", "a:hover, .b { color: #fff; width: 10px }", "Tag:a Tag:hover Attribute:.b Property:color Atom:#fff Property:width Number:10px")]
     [TestCase("scss", "$x: 1; @media { &:hover { a: $x } } // y", "Variable:$x Number:1 Keyword:@media Tag:hover Property:a Variable:$x Comment:// y")]
     [TestCase("toml", "[a.b] # x\nc-d = 'e'", "Heading:[a.b] Comment:# x Property:c-d String:'e'")]
@@ -41,7 +41,7 @@ public sealed class ScannerTests
     {
         var colors = Scanner.Read("a\r\n/* b\r\n\r\nc */ d", Languages.Of("a.cs"));
 
-        Assert.That(Enumerable.Range(1, colors.Count).Select(l => colors.Tokens(l).Length), Is.EqualTo([0, 1, 0, 1]));
+        Assert.That(Enumerable.Range(1, colors.Count).Select(l => colors.Tokens(l).Length), Is.EqualTo([1, 1, 0, 2]));
         Assert.That(colors.Line(2).ToString(), Is.EqualTo("/* b"));
     }
 

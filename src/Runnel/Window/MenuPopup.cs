@@ -22,7 +22,7 @@ internal sealed class MenuPopup(PopupHost host, IReadOnlyList<Menu> menus, int o
     public int Open { get; private set; } = open;
 
     // Of the open menu.
-    public int? Selected { get; private set; } = 0;
+    public int? Selected { get; private set; } = isByKeyboard ? 0 : null;
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
@@ -46,14 +46,30 @@ internal sealed class MenuPopup(PopupHost host, IReadOnlyList<Menu> menus, int o
         // A click beside the items keeps it open.
         _ = canvas.Area(new HotArea(pane));
         canvas.Fill(pane, canvas.Palette.Menu);
-        var top = pane.Top;
+        var rows = new List<Rectangle>();
+        int? hovered = null;
+        foreach (var item in items)
+        {
+            var (row, index) = (new Rectangle(pane.X, rows.Count == 0 ? pane.Y : rows[^1].Bottom, pane.Width, canvas.Scaled(item == null ? DividerHeight : RowHeight)), rows.Count);
+            rows.Add(row);
+            if (item != null && canvas.Area(row, () => Run(index)))
+            {
+                hovered = index;
+            }
+        }
+
+        // Before the first row is drawn, or the one that was selected would still look like it.
+        if (canvas.Mouse != _lastMouse)
+        {
+            Selected = hovered;
+        }
+
         for (var i = 0; i < items.Count; i++)
         {
-            var row = pane with { Y = top, Height = canvas.Scaled(items[i] == null ? DividerHeight : RowHeight) };
-            top = row.Bottom;
+            var row = rows[i];
             if (items[i] is { } item)
             {
-                DrawItem(canvas, item, i, row);
+                DrawItem(canvas, item, row, Selected == i && item.Run != null);
             }
             else
             {
@@ -73,6 +89,7 @@ internal sealed class MenuPopup(PopupHost host, IReadOnlyList<Menu> menus, int o
                 break;
             case Keyboard.Left or Keyboard.Right:
                 Show((Open + (key == Keyboard.Left ? menus.Count - 1 : 1)) % menus.Count);
+                Selected = 0;
                 break;
             case Keyboard.Down or Keyboard.Up:
                 Move(key == Keyboard.Down ? 1 : -1);
@@ -80,6 +97,9 @@ internal sealed class MenuPopup(PopupHost host, IReadOnlyList<Menu> menus, int o
             case Keyboard.Enter or Keyboard.Space:
                 Run(Selected);
                 break;
+            // One of the shortcuts, which are written beside the items.
+            case var _ when Keyboard.IsDown(Keyboard.Control):
+                return false;
             default:
                 Run(IndexOfLetter(menus[Open].Items.Select(i => i?.Run == null ? null : i.Text), key));
                 break;
@@ -96,15 +116,8 @@ internal sealed class MenuPopup(PopupHost host, IReadOnlyList<Menu> menus, int o
         return found.Text == null ? null : found.Index;
     }
 
-    private void DrawItem(Canvas canvas, MenuItem item, int index, Rectangle row)
+    private void DrawItem(Canvas canvas, MenuItem item, Rectangle row, bool isSelected)
     {
-        var isOver = canvas.Area(row, () => Run(index));
-        if (isOver && Selected != index && canvas.Mouse != _lastMouse)
-        {
-            Selected = index;
-        }
-
-        var isSelected = Selected == index && item.Run != null;
         if (isSelected)
         {
             canvas.Fill(row, Palette.Accent);
@@ -125,7 +138,7 @@ internal sealed class MenuPopup(PopupHost host, IReadOnlyList<Menu> menus, int o
 
     private void Show(int menu)
     {
-        (Open, Selected) = (menu, 0);
+        (Open, Selected) = (menu, null);
         host.Redraw();
     }
 

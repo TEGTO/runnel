@@ -12,8 +12,8 @@ internal enum ToolbarList
     Sync,
 }
 
-// The last button. Run is null when nothing can be done. While something is under way, Share is how much of it is done and Cancel ends it.
-internal sealed record SyncButton(PointF[][] Icon, string Title, string Text, int Ahead, int Behind, Action? Run, bool HasMore, double? Share = null, Action? Cancel = null);
+// The last button. Run is null when nothing can be done. While something is under way, Share is how much of it is done.
+internal sealed record SyncButton(PointF[][] Icon, string Title, string Text, int Ahead, int Behind, Action? Run, bool HasMore, double? Share = null);
 
 // Path is that of the repository. Branch is null while it isn't known; IsDetached means that it is a commit.
 internal sealed record ToolbarState(string? Path, string? Branch, bool IsDetached, bool IsMissing, ToolbarList Open, SyncButton? Sync)
@@ -38,8 +38,9 @@ internal static class Toolbar
     private const int BadgeHeight = 14;
     private const int Padding = 10;
     private const int TextLeft = 36;
+    public const int Bottom96 = Top + Height;
 
-    public static int Bottom(Canvas canvas) => canvas.Scaled(Top + Height);
+    public static int Bottom(Canvas canvas) => canvas.Scaled(Bottom96);
 
     public static Rectangle RepositoryButton(Canvas canvas, int sidebarWidth) => new(0, canvas.Scaled(Top), canvas.Scaled(sidebarWidth), canvas.Scaled(Height));
 
@@ -52,12 +53,12 @@ internal static class Toolbar
         canvas.Fill(bar, palette.Toolbar);
         var repository = RepositoryButton(canvas, sidebarWidth);
         DrawList(canvas, repository, state.IsMissing ? Icons.Warning : Icons.Computer, ("Current repository", Path.GetFileName(state.Path) ?? "Choose a repository"), state.Open == ToolbarList.Repositories,
-            new HotArea(repository, Pressing(actions.OpenRepositories), state.Path == null ? null : actions.ShowMenu, Tip: state.Path));
+            new HotArea(repository, Pressing(actions.OpenRepositories), state.Path == null ? null : actions.ShowMenu, Tip: state.Open == ToolbarList.Repositories ? null : state.Path));
         var opened = state.Open == ToolbarList.Repositories ? repository : Rectangle.Empty;
         var branch = repository with { X = repository.Right, Width = canvas.Scaled(width) };
         if (state.Worktree != null)
         {
-            DrawList(canvas, branch, Icons.Worktree, ("Current worktree", state.Worktree), state.Open == ToolbarList.Worktrees, new HotArea(branch, Pressing(actions.OpenWorktrees), Tip: state.Worktree));
+            DrawList(canvas, branch, Icons.Worktree, ("Current worktree", state.Worktree), state.Open == ToolbarList.Worktrees, new HotArea(branch, Pressing(actions.OpenWorktrees), Tip: state.Open == ToolbarList.Worktrees ? null : state.Worktree));
             opened = state.Open == ToolbarList.Worktrees ? branch : opened;
             branch.X = branch.Right;
         }
@@ -66,7 +67,7 @@ internal static class Toolbar
         {
             var isCut = canvas.Fonts.Bold.Measure(state.Branch) > branch.Width - canvas.Scaled(2 * TextLeft);
             var lines = state.IsDetached ? ("Detached HEAD", $"On {state.Branch}") : ("Current branch", state.Branch);
-            var tip = isCut ? state.Branch : null;
+            var tip = isCut && state.Open != ToolbarList.Branches ? state.Branch : null;
             // Others can't be chosen before it has ended.
             var area = state.Rebased == null ? new HotArea(branch, Pressing(actions.OpenBranches), actions.ShowBranchMenu, Tip: tip) : new HotArea(Rectangle.Empty);
             DrawList(canvas, branch, state.IsDetached && state.Rebased == null ? Icons.Commit : Icons.Branch, state.Rebased == null ? lines : ("Rebasing branch", state.Rebased), state.Open == ToolbarList.Branches, area);
@@ -123,9 +124,11 @@ internal static class Toolbar
     {
         var palette = canvas.Palette;
         var line = canvas.Scaled(1);
-        var hasArrow = sync.HasMore || sync.Cancel != null;
+        var hasArrow = sync.HasMore;
         var main = hasArrow ? bounds with { Width = bounds.Width - canvas.Scaled(ArrowWidth) } : bounds;
-        if (sync.Run != null && canvas.Area(new HotArea(main, Pressing(sync.Run))))
+        var room = main.Width - canvas.Scaled(TextLeft + 11);
+        var isCut = canvas.Fonts.Bold.Measure(sync.Title) > room || canvas.Fonts.Small.Measure(sync.Text) > room;
+        if (canvas.Area(new HotArea(main, sync.Run == null ? null : Pressing(sync.Run), Tip: isCut ? $"{sync.Title}\n{sync.Text}" : null)) && sync.Run != null)
         {
             canvas.Fill(main, Palette.TitleBarHover);
         }
@@ -136,15 +139,16 @@ internal static class Toolbar
             canvas.Fill(main with { Width = (int)(main.Width * share) }, Palette.TitleBarHover);
         }
 
-        var isPossible = sync.Run != null || sync.Cancel != null;
-        var color = isPossible ? palette.ToolbarText : palette.ToolbarSecondaryText;
-        canvas.Icon(sync.Icon, new Rectangle(main.X + canvas.Scaled(Padding), main.Y, canvas.Scaled(Icons.Side), main.Height), color);
+        // What can't be pressed is seen through.
+        var (color, quiet) = (Faded(palette.ToolbarText), Faded(palette.ToolbarSecondaryText));
+        var icon = sync.Share == null ? sync.Icon : Icons.Turning;
+        canvas.Icon(icon, new Rectangle(main.X + canvas.Scaled(Padding), main.Y, canvas.Scaled(Icons.Side), main.Height), color);
         var right = main.Right - canvas.Scaled(11);
         right -= DrawBadge(canvas, right, bounds, sync.Ahead, sync.Behind);
         // The other way round than in the buttons beside it.
         var text = Rectangle.FromLTRB(main.X + canvas.Scaled(TextLeft), main.Y + canvas.Scaled(10), right, main.Y + canvas.Scaled(26));
         canvas.Fonts.Bold.Draw(canvas.Dc, sync.Title, text, color, DRAW_TEXT_FORMAT.DT_LEFT);
-        canvas.Fonts.Small.Draw(canvas.Dc, sync.Text, text with { Y = text.Bottom - canvas.Scaled(1), Width = right - text.X }, palette.ToolbarSecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+        canvas.Fonts.Small.Draw(canvas.Dc, sync.Text, text with { Y = text.Bottom - canvas.Scaled(1), Width = right - text.X }, quiet, DRAW_TEXT_FORMAT.DT_LEFT);
         canvas.Fill(new Rectangle(main.Right - line, bounds.Y, line, bounds.Height), palette.ToolbarLine);
         if (!hasArrow)
         {
@@ -152,17 +156,18 @@ internal static class Toolbar
         }
 
         var arrow = Rectangle.FromLTRB(main.Right, bounds.Top, bounds.Right, bounds.Bottom);
-        var isOver = canvas.Area(new HotArea(arrow, Pressing(sync.Cancel ?? openList), Tip: sync.Cancel == null ? null : "Cancel"));
+        var isOver = canvas.Area(new HotArea(arrow, Pressing(openList)));
         if (isOpen || isOver)
         {
             canvas.Fill(arrow, isOpen ? palette.Background : Palette.TitleBarHover);
         }
 
-        AddStop(canvas, arrow, Pressing(sync.Cancel ?? openList));
-        var symbol = isOpen ? Icons.Up : Icons.Down;
-        canvas.Icon(sync.Cancel != null ? Icons.Cross : symbol, arrow, isOpen ? palette.Text : palette.ToolbarText);
+        AddStop(canvas, arrow, Pressing(openList));
+        canvas.Icon(isOpen ? Icons.Up : Icons.Down, arrow, isOpen ? palette.Text : palette.ToolbarText);
         canvas.Fill(new Rectangle(arrow.Right - line, bounds.Y, line, bounds.Height), palette.ToolbarLine);
         return isOpen ? arrow : null;
+
+        uint Faded(uint front) => sync.Run != null ? front : Strokes.Mix(palette.Toolbar, front, 153);
     }
 
     // Returns how much room it took.

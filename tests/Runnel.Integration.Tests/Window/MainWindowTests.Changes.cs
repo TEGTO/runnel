@@ -96,7 +96,7 @@ public sealed partial class MainWindowTests
         Press(KeyHome);
         Wheel(-120, 600, 300);
 
-        Assert.That((page, last, rows.Y), Is.EqualTo(((double)rows.View, 200, 3.0 * rows.RowHeight)));
+        Assert.That((page, last, rows.Y), Is.EqualTo(((double)rows.View, 200, (double)(int)(100 * Scale))));
     }
 
     [Test]
@@ -202,6 +202,7 @@ public sealed partial class MainWindowTests
         var point = new ScreenPoint(at.X, at.Y);
         _ = ClientToScreen(Handle, ref point);
         _ = SendMessageW(Handle, WmMouseWheel, delta << 16, (point.Y << 16) | (point.X & 0xFFFF));
+        PumpUntil(() => !_window.IsGliding);
     }
 
     private System.Drawing.Point Client(float x, float y) => new((int)(x * Scale), (int)(y * Scale));

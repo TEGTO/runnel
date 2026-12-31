@@ -5,10 +5,10 @@ using Windows.Win32.Graphics.Gdi;
 namespace Runnel.Window;
 
 // One of several, of which only the chosen one is shown. Other is a last entry that asks for something that isn't in the list; null from it changes nothing.
-internal sealed class SelectField(string label, IReadOnlyList<string> choices, int chosen, Action<Point, IReadOnlyList<MenuItem?>> open, (string Text, Func<string?> Ask)? other = null) : DialogField
+internal sealed class SelectField(string label, IReadOnlyList<string> choices, int chosen, Action<Point, IReadOnlyList<MenuItem?>> open, (string Text, Func<string?> Ask)? other = null, bool isHeading = false) : DialogField
 {
-    private const int TextLeft = 8;
-    private const int ArrowWidth = 25;
+    private const int TextLeft = 6;
+    private const int ArrowWidth = 22;
 
     private readonly List<string> _choices = [.. choices];
     private PopupHost? _host;
@@ -20,11 +20,19 @@ internal sealed class SelectField(string label, IReadOnlyList<string> choices, i
 
     public override void Attach(PopupHost host, Func<int, bool> key) => _host = host;
 
-    public override int Height(Canvas canvas, int width) => canvas.Scaled(LineHeight + 3 + BoxHeight);
+    public override int Height(Canvas canvas, int width) => canvas.Scaled((isHeading ? HeadingHeight : LineHeight + 3) + BoxHeight);
 
     public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
     {
-        canvas.Fonts.Text.Draw(canvas.Dc, label, bounds with { Height = canvas.Scaled(LineHeight) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        if (isHeading)
+        {
+            DrawHeading(canvas, label, bounds);
+        }
+        else
+        {
+            canvas.Fonts.Text.Draw(canvas.Dc, label, bounds with { Height = canvas.Scaled(LineHeight) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        }
+
         var box = Rectangle.FromLTRB(bounds.Left, bounds.Bottom - canvas.Scaled(BoxHeight), bounds.Right, bounds.Bottom);
         _below = new Point(box.Left, box.Bottom);
         _ = canvas.Area(box, () =>
@@ -34,7 +42,7 @@ internal sealed class SelectField(string label, IReadOnlyList<string> choices, i
         });
         canvas.Field(box, hasFocus);
         var arrow = box with { X = box.Right - canvas.Scaled(ArrowWidth), Width = canvas.Scaled(ArrowWidth) };
-        canvas.Icon(Icons.Down, arrow, canvas.Palette.Text);
+        canvas.Icon(Icons.Open, arrow, canvas.Palette.Text, 14);
         canvas.Fonts.Text.Draw(canvas.Dc, Value, Rectangle.FromLTRB(box.Left + canvas.Scaled(TextLeft), box.Top, arrow.Left, box.Bottom), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 

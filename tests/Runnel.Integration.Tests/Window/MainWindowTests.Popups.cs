@@ -31,7 +31,7 @@ public sealed partial class MainWindowTests
         _ = PixelAt(Client(1, 1));
         var path = ((TextField)dialog.Fields[0]).Value;
         _ = GetClientRect(Handle, out var client);
-        for (var y = 200; _window.Popup == dialog && y < client.Bottom / Scale; y += 4)
+        for (var y = (client.Bottom / Scale / 2) - 50; _window.Popup == dialog && y < client.Bottom / Scale; y += 4)
         {
             ClickAt((client.Right / Scale / 2) - 140, y);
         }
@@ -102,10 +102,10 @@ public sealed partial class MainWindowTests
         var before = PixelAt(Client(70, FirstFile + 75));
 
         _ = SendMessageW(Handle, WmTimer, 1, 0);
-        var shown = PixelAt(Client(64, FirstFile + 66));
+        var shown = Enumerable.Range(40, 60).Any(y => PixelAt(Client(64, FirstFile + y)) == (Palette.Dark.ToolTip & 0xFFFFFF));
         Press(KeyDown);
 
-        Assert.That((shown, PixelAt(Client(70, FirstFile + 75))), Is.EqualTo((Palette.Dark.ToolTip & 0xFFFFFF, before)));
+        Assert.That((shown, PixelAt(Client(70, FirstFile + 75))), Is.EqualTo((true, before)));
     }
 
     [Test]
@@ -250,6 +250,24 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void RepositoryList_CurrentOneFarBelow_OpensAtTheBeginning()
+    {
+        using var repository = WithFiles(1);
+        using var first = WithFiles(1);
+        _book.Add([new Repository(first.Root) { Group = "A" }, .. Enumerable.Range(0, 100).Select(i => new Repository($@"C:\r\r{i:00}") { Group = "B" })]);
+        Open(repository);
+        ClickAt(100, 50);
+        var popup = (RepositoryPopup)_window.Popup!;
+        _ = PixelAt(Client(1, 1));
+
+        // The first one, below its heading.
+        ClickAt(100, 163);
+        PumpUntil(() => _saved!.Repository == first.Root);
+
+        Assert.That((popup.Selected > 90, _window.Popup, _saved!.Repository), Is.EqualTo((true, (Popup?)null, first.Root)));
+    }
+
+    [Test]
     public void RepositoryList_ManyRepositories_ScrollsWithWheelAndKeys()
     {
         _book.Add(Enumerable.Range(0, 100).Select(i => new Repository($@"C:\r\r{i:00}")));
@@ -360,7 +378,7 @@ public sealed partial class MainWindowTests
         Press(KeyDown);
         Press(KeyDown);
         Press(KeyTab);
-        Press(KeyDown);
+        Press(KeyUp);
         Press(KeyEnter);
 
         using (Assert.EnterMultipleScope())

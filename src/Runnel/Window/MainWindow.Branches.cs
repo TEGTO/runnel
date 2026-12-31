@@ -1,6 +1,7 @@
 using Runnel.Branches;
 using Runnel.Git;
 using Runnel.Native;
+using Runnel.Settings;
 using System.Drawing;
 
 namespace Runnel.Window;
@@ -84,6 +85,10 @@ internal sealed partial class MainWindow
         {
             SwitchTo(branch, current, leaves: false);
         }
+        else if (_settings.OnSwitch != ChangesOnSwitch.Ask)
+        {
+            SwitchTo(branch, current, leaves: _settings.OnSwitch == ChangesOnSwitch.Leave);
+        }
         else
         {
             var name = branch.RemoteName is { } own && branch.IsRemote ? own : branch.Name;
@@ -157,8 +162,8 @@ internal sealed partial class MainWindow
         }
 
         var name = new TextField("Name", typed);
-        var correction = new TextLines(() => RefName.For(name.Value) is { Length: > 0 } allowed && allowed != name.Value.Trim() ? $"Will be created as {allowed}" : string.Empty, isWarning: true);
-        var isTaken = new TextLines(() => Taken(), isWarning: true);
+        var correction = Corrected(name, RefName.For, "created as");
+        var isTaken = new TextLines(() => Taken()) { IsProblem = true };
         var current = status.Branch ?? $"{status.Head?[..7]}";
         var from = commit == null && branches.Default is { } main && status.Head != null && main.Name != status.Branch
             ? new OptionField("Create branch based on…",
@@ -209,9 +214,10 @@ internal sealed partial class MainWindow
     {
         var upstream = _branches!.UpstreamOf(branch);
         var name = new TextField("Name", branch.Name);
-        var correction = new TextLines(() => RefName.For(name.Value) is { Length: > 0 } allowed && allowed != name.Value.Trim() ? $"Will be renamed to {allowed}" : string.Empty, isWarning: true);
+        var correction = Corrected(name, RefName.For, "renamed to");
         var onRemote = new TickField($"Also rename it on {upstream?.Remote}");
-        Ask("Rename branch", [name, correction, .. upstream == null ? Array.Empty<DialogField>() : [onRemote]], "Rename branch", _ =>
+        var isTaken = new TextLines(() => RefName.For(name.Value) is var wanted && wanted != branch.Name && _branches?.Find(wanted) != null ? $"A branch named {wanted} already exists." : string.Empty) { IsProblem = true };
+        Ask("Rename branch", [name, correction, isTaken, .. upstream == null ? Array.Empty<DialogField>() : [onRemote]], "Rename branch", _ =>
         {
             var chosen = RefName.For(name.Value);
             ClosePopup();

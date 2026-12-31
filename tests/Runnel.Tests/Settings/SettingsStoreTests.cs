@@ -23,7 +23,7 @@ public sealed class SettingsStoreTests
     [Test]
     public void Save_ChangedSettings_LoadReturnsThem()
     {
-        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, IsTree = true, Pictures = PictureSource.Host, Editor = "Zed", Terminal = Terminal.GitBash, FetchMinutes = 15, UpdatesByRebase = true, Diff = new DiffOptions { IsSplit = true, HidesWhitespace = true, WrapsLines = false }, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
+        var settings = new AppSettings { Theme = Theme.Dark, Repository = @"C:\repo", SidebarWidth = 300, IsTree = true, Pictures = PictureSource.Host, Editor = "Zed", Terminal = Terminal.GitBash, FetchMinutes = 15, UpdatesByRebase = true, AlwaysShowsWorktrees = true, Skipped = Prompts.Discard | Prompts.ForcePush, OnSwitch = ChangesOnSwitch.Leave, WarnsOfLongSummary = false, Diff = new DiffOptions { IsSplit = true, HidesWhitespace = true, WrapsLines = false }, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
 
         SettingsStore.Save(_path, settings);
 
@@ -57,6 +57,7 @@ public sealed class SettingsStoreTests
     [TestCase("[]")]
     [TestCase("""{ "Theme": "Pink", "Newer": 1 }""")]
     [TestCase("""{ "Theme": "7" }""")]
+    [TestCase("""{ "Skipped": "Discard, Pink", "OnSwitch": "9" }""")]
     [TestCase("""{ "Window": 3 }""")]
     [TestCase("""{ "Window": { "X": 1, "Y": 1, "Width": 0, "Height": 700 } }""")]
     [TestCase("""{ "Window": { "X": 1e300, "Y": 1, "Width": 900, "Height": 700 } }""")]

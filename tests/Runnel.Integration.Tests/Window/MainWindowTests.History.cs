@@ -1,3 +1,4 @@
+using Runnel.Diff;
 using Runnel.Git;
 using Runnel.History;
 using Runnel.Integration.Tests.Git;
@@ -97,17 +98,29 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void History_Find_SearchesTheDiff()
+    {
+        using var repository = WithCommits(3);
+        OpenHistory(repository);
+        PumpUntil(() => History.Diff.HasText);
+
+        Shortcut('F', KeyControl);
+
+        Assert.That(_window.Popup, Is.TypeOf<DiffSearchPopup>());
+    }
+
+    [Test]
     public void History_Search_FindsAndEscapeShowsAllAgain()
     {
         using var repository = WithCommits(20);
         OpenHistory(repository);
 
-        Shortcut('F', KeyControl);
+        Shortcut('L', KeyControl);
         History.Search!.Text = "change 7";
         PumpUntil(() => History.Commits.Count == 1 && History.Selected.Count == 1);
         _ = PixelAt(Client(1, 1));
         var found = History.Commits[0].Summary;
-        Shortcut('F', KeyControl);
+        Shortcut('L', KeyControl);
         SendToField(History.Search, KeyEscape);
         PumpUntil(() => History.Commits.Count == 20);
 

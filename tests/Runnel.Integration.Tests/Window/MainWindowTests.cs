@@ -29,6 +29,7 @@ public sealed partial class MainWindowTests
     private static readonly WindowPlace Place = new(100, 100, 1000, 700, IsMaximized: false);
 
     private MainWindow _window = null!;
+    private readonly List<string> _opened = [];
     private AppSettings? _saved;
     private RepositoryBook _book = null!;
 
@@ -36,10 +37,14 @@ public sealed partial class MainWindowTests
     public void SetUp()
     {
         _saved = null;
+        _opened.Clear();
         _book = new RepositoryBook([], _ => { });
-        _window = new MainWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place }, new WindowServices(changed => _saved = changed, _book, new GitRunner(GitExecutable.Find()!)));
+        _window = new MainWindow(new AppSettings { FetchMinutes = 0, Theme = Theme.Dark, Window = Place }, Services());
         _window.Show();
     }
+
+    // A double click must not start a real editor.
+    private WindowServices Services() => new(changed => _saved = changed, _book, new GitRunner(GitExecutable.Find()!)) { OpenFile = _opened.Add, RunEditor = (_, paths) => _opened.AddRange(paths) };
 
     [TearDown]
     public void TearDown() => _window.Dispose();

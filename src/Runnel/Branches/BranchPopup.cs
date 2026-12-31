@@ -33,6 +33,8 @@ internal sealed class BranchPopup : ListPopup
 
     public BranchPicker Picker { get; }
 
+    public override bool IsInToolbar => true;
+
     public override InlineEdit Edit => Picker.Filter;
 
     public override void TextChanged()
@@ -45,9 +47,9 @@ internal sealed class BranchPopup : ListPopup
     {
         ClearStops();
         var top = Toolbar.Bottom(canvas);
-        var area = new Rectangle(canvas.Scaled(_left), top, canvas.Scaled(Width), window.Bottom - top);
+        var area = new Rectangle(Math.Max(0, Math.Min(canvas.Scaled(_left), window.Right - canvas.Scaled(Width))), top, canvas.Scaled(Width), window.Bottom - top);
         canvas.Dim(Rectangle.FromLTRB(0, top, window.Right, window.Bottom));
-        _ = canvas.Area(window, _host.Close);
+        _ = canvas.Area(Rectangle.FromLTRB(0, top, window.Right, window.Bottom), _host.Close);
         _ = canvas.Area(new HotArea(area));
         canvas.Fill(area, canvas.Palette.Background);
         var padding = canvas.Scaled(Padding);
@@ -97,9 +99,9 @@ internal sealed class BranchPopup : ListPopup
         return Picker.Key(key);
     }
 
-    public override void Scroll(int rows)
+    public override void Scroll(int pixels)
     {
-        Picker.Scroll(rows);
+        Picker.Scroll(pixels);
         _host.Redraw();
     }
 

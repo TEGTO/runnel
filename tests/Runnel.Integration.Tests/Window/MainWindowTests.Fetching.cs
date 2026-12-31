@@ -77,7 +77,7 @@ public sealed partial class MainWindowTests
         ClickAt(100, 50);
         _ = PixelAt(Client(1, 1));
 
-        ClickAt(60, 100);
+        ClickAt(134, 100);
         PumpUntil(() => _window.Notice?.Link != null);
         var said = _window.Notice!.Text;
         _window.Notice.Link!.Value.Click();
@@ -142,7 +142,7 @@ public sealed partial class MainWindowTests
             ((SelectField)Dialog.Fields[3]).Key((int)KeyDown);
         }
 
-        ((SelectField)Dialog.Fields[4]).Key((int)KeyDown);
+        ((ChoiceField)Dialog.Fields[4]).Choose(1);
         SendToField(name.Edit!, KeyEnter);
         PumpUntil(() => File.ReadAllText(config).Contains("After", StringComparison.Ordinal));
 
@@ -156,6 +156,7 @@ public sealed partial class MainWindowTests
         OpenBranches(repository);
 
         Shortcut((char)0xBC, KeyControl, KeyShift);
+        Press(KeyTab);
         Press(KeyDown);
         Press(KeyEnter);
 
@@ -214,7 +215,7 @@ public sealed partial class MainWindowTests
         ClickAt(50, 14);
         Press('O');
         Press(KeyDown);
-        _ = ((SelectField)Dialog.Fields[4]).Key((int)KeyDown);
+        ((ChoiceField)Dialog.Fields[4]).Choose(1);
         Press(KeyEnter);
 
         Assert.That((_saved!.FetchMinutes, _saved.UpdatesByRebase), Is.EqualTo((20, true)));
@@ -255,7 +256,7 @@ public sealed partial class MainWindowTests
         _window.PullRepositories(_book.All);
         ClickAt(100, 50);
         _ = PixelAt(Client(1, 1));
-        ClickAt(60, 100);
+        ClickAt(134, 100);
         PumpUntil(() => _window.Notice?.Link != null);
 
         Assert.That((_window.Notice!.Text, File.Exists(Path.Combine(repository.Root, "theirs.txt"))), Is.EqualTo(("Pulled 0 of 1 repository.", false)));
@@ -279,7 +280,7 @@ public sealed partial class MainWindowTests
     private void UseWindow(AppSettings settings)
     {
         _window.Dispose();
-        _window = new MainWindow(settings, new WindowServices(changed => _saved = changed, _book, new GitRunner(GitExecutable.Find()!)));
+        _window = new MainWindow(settings, Services());
         _window.Show();
     }
 

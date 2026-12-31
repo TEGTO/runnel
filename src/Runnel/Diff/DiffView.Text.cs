@@ -8,11 +8,12 @@ namespace Runnel.Diff;
 // Selecting, copying and searching.
 internal sealed partial class DiffView
 {
-    private static readonly long DoubleClick = TimeSpan.FromMilliseconds(500).Ticks;
+    // In letters, each time.
+    private const int SidewaysStep = 3;
 
     // Stays in the version it was begun in. From is where it began, which may be behind the other end.
     private (bool IsRight, (int Row, int Place) From, (int Row, int Place) To)? _selection;
-    private (Point At, long When) _pressed;
+    private readonly Clicks _clicks = new();
     private string _query = string.Empty;
     private readonly List<(int Row, bool IsRight, int Start)> _hits = [];
     private int _hit = -1;
@@ -22,7 +23,7 @@ internal sealed partial class DiffView
 
     public bool HasSelection => _selection is { } selected && selected.From != selected.To;
 
-    public bool HasText => _diff is { Note: null, Lines.Count: > 0 };
+    public bool HasText => Diff is { Note: null, Lines.Count: > 0 };
 
     // Without the marks, and without what stands between the blocks.
     public string SelectedText
@@ -88,9 +89,15 @@ internal sealed partial class DiffView
     {
         _query = text;
         FindAll();
+        ChooseHit();
+        RevealHit();
+    }
+
+    // The first one that is on screen or below it.
+    private void ChooseHit()
+    {
         var top = RowOf(Math.Max(0, Rows.Visible.First));
         _hit = _hits.Count == 0 ? -1 : Math.Max(0, _hits.FindIndex(h => h.Row >= top));
-        RevealHit();
     }
 
     // Which one of how many is shown, or null while nothing is searched for.
@@ -166,7 +173,7 @@ internal sealed partial class DiffView
         actions.RedrawDiff();
     }
 
-    private bool IsText(Point at) => _diff != null && _area.Contains(at) && ExpanderAt(at) == null && SideAt(at.X) != null;
+    private bool IsText(Point at) => Diff != null && _area.Contains(at) && ExpanderAt(at) == null && SideAt(at.X) != null;
 
     // Null over the numbers.
     private bool? SideAt(int x)
@@ -209,18 +216,10 @@ internal sealed partial class DiffView
         }
 
         IsActive = true;
-        var isDouble = DateTime.UtcNow.Ticks - _pressed.When < DoubleClick && Math.Abs(at.X - _pressed.At.X) + Math.Abs(at.Y - _pressed.At.Y) < 5;
-        _pressed = (at, DateTime.UtcNow.Ticks);
-        if (isDouble)
-        {
-            var (start, end) = WordAt(TextOf(LineIn(_rows[from.Row], isRight)!.Value), from.Place);
-            _selection = (isRight, (from.Row, start), (from.Row, end));
-            actions.RedrawDiff();
-            return null;
-        }
-
-        var begin = Keyboard.IsDown(Keyboard.Shift) && _selection is { } before && before.IsRight == isRight ? before.From : from;
-        _selection = (isRight, begin, from);
+        // Letters, then words, then lines.
+        var clicks = _clicks.Add(at);
+        var begin = clicks == 1 && Keyboard.IsDown(Keyboard.Shift) && _selection is { } before && before.IsRight == isRight ? before.From : from;
+        _selection = Between(begin, from);
         actions.RedrawDiff();
         var rows = _rows;
         return to =>
@@ -236,9 +235,35 @@ internal sealed partial class DiffView
                 Rows.ScrollTo(Rows.Y + (to.Y < _area.Top ? -Rows.RowHeight : Rows.RowHeight));
             }
 
-            _selection = (isRight, begin, LetterAt(to, isRight) ?? begin);
+            var side = _sides[isRight ? 1 : 0];
+            if (!_options.WrapsLines && (to.X < side.Text || to.X >= side.TextEnd))
+            {
+                ScrollSideways(to.X < side.Text ? -SidewaysStep * _code.Cell : SidewaysStep * _code.Cell);
+            }
+
+            _selection = Between(begin, LetterAt(to, isRight) ?? begin);
             actions.RedrawDiff();
         };
+
+        (bool, (int, int), (int, int)) Between((int Row, int Place) one, (int Row, int Place) other)
+        {
+            var isBack = other.CompareTo(one) < 0;
+            var (first, last) = isBack ? (other, one) : (one, other);
+            first.Place = PartAt(first).Start;
+            last.Place = PartAt(last).End;
+            return isBack ? (isRight, last, first) : (isRight, first, last);
+        }
+
+        (int Start, int End) PartAt((int Row, int Place) letter)
+        {
+            var text = LineIn(_rows[letter.Row], isRight) is { } line ? TextOf(line) : default;
+            return clicks switch
+            {
+                1 => (letter.Place, letter.Place),
+                2 => WordAt(text, letter.Place),
+                _ => (0, text.Length),
+            };
+        }
     }
 
     // Letters, digits and "_" belong together. Anything else stands alone.

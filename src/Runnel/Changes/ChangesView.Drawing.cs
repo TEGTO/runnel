@@ -24,7 +24,7 @@ internal sealed partial class ChangesView
     private const int SuggestionsWidth = 600;
 
     private Rectangle _list;
-    private bool _hasNotice;
+    private int _notices;
 
     // For a frame in which nothing else has changed.
     public void DrawDiff(Canvas canvas)
@@ -86,19 +86,32 @@ internal sealed partial class ChangesView
     {
         var header = area with { Height = canvas.Scaled(HeaderHeight) };
         DrawFileHeader(canvas, file, header, Diff);
-        var top = header.Bottom;
-        _hasNotice = Diff.Diff?.LineEnds != null;
-        if (Diff.Diff?.LineEnds is { } ends)
-        {
-            var notice = header with { Y = top, Height = canvas.Scaled(NoticeHeight) };
-            DrawNotice(canvas, notice, $"This file uses '{ends.From}' line endings, but Git is configured to convert them to '{ends.To}' the next time the file is checked out.");
-            top = notice.Bottom;
-        }
-
-        _diffArea = Rectangle.FromLTRB(area.Left, top, area.Right, area.Bottom);
-        Diff.Explore = file.Kind == ChangeKind.Deleted ? null : () => actions.ShowInExplorer(file);
+        _notices = NoticesOf(Diff.Diff).Count;
+        _diffArea = Rectangle.FromLTRB(area.Left, DrawNotices(canvas, header, Diff.Diff), area.Right, area.Bottom);
+        Diff.Explore = actions.Explore(file);
         Diff.Draw(canvas, DiffArea);
         Diff.AddAreas(canvas, DiffArea, ChooseLines, actions.ShowLinesMenu);
+    }
+
+    // What to know about a file before reading it.
+    public static IReadOnlyList<string> NoticesOf(FileDiff? diff) =>
+    [
+        .. diff?.LineEnds is { } ends ? [$"This file uses '{ends.From}' line endings, but Git is configured to convert them to '{ends.To}' the next time the file is checked out."] : Array.Empty<string>(),
+        .. diff?.HasHiddenLetters == true ? ["This diff contains bidirectional Unicode text that may be interpreted or compiled differently than what appears below. To review, open the file in an editor that reveals hidden Unicode characters."] : Array.Empty<string>(),
+    ];
+
+    // Below the header. Returns where the diff begins.
+    public static int DrawNotices(Canvas canvas, Rectangle header, FileDiff? diff)
+    {
+        var top = header.Bottom;
+        foreach (var text in NoticesOf(diff))
+        {
+            var height = canvas.Fonts.Text.HeightOf(text, Math.Max(1, header.Width - canvas.Scaled(46 + Padding))) + canvas.Scaled(20);
+            DrawNotice(canvas, new Rectangle(header.X, top, header.Width, Math.Max(canvas.Scaled(NoticeHeight), height)), text);
+            top += Math.Max(canvas.Scaled(NoticeHeight), height);
+        }
+
+        return top;
     }
 
     private static void DrawNotice(Canvas canvas, Rectangle bounds, string text)
@@ -107,7 +120,9 @@ internal sealed partial class ChangesView
         canvas.Fill(bounds, canvas.Palette.Notice.Background);
         canvas.Fill(new Rectangle(bounds.X, bounds.Bottom - line, bounds.Width, line), canvas.Palette.Notice.Line);
         canvas.Icon(Icons.Warning, new Rectangle(bounds.X + canvas.Scaled(20), bounds.Y, canvas.Scaled(Icons.Side), bounds.Height), canvas.Palette.Notice.Icon);
-        canvas.Fonts.Text.Draw(canvas.Dc, text, Rectangle.FromLTRB(bounds.Left + canvas.Scaled(46), bounds.Top, bounds.Right - canvas.Scaled(Padding), bounds.Bottom), canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        var words = Rectangle.FromLTRB(bounds.Left + canvas.Scaled(46), bounds.Top, bounds.Right - canvas.Scaled(Padding), bounds.Bottom);
+        words.Y += (words.Height - canvas.Fonts.Text.HeightOf(text, Math.Max(1, words.Width))) / 2;
+        canvas.Fonts.Text.DrawLines(canvas.Dc, text, words, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 
     private void DrawListHeader(Canvas canvas, Rectangle header, bool isCovered)
@@ -122,7 +137,7 @@ internal sealed partial class ChangesView
             DrawFilter(canvas, Rectangle.FromLTRB(header.Left + canvas.Scaled(6), header.Top + canvas.Scaled(6), kinds.Left - canvas.Scaled(5), header.Top + canvas.Scaled(33)), Filter, isCovered);
         }
 
-        DrawSwitch(canvas, kinds, (Icons.List, "Show as a list"), (Icons.Folder, "Show as folders"), _isTree, isTree =>
+        DrawSwitch(canvas, kinds, (Icons.List, "Plain list"), (Icons.Folder, "Folder tree"), _isTree, isTree =>
         {
             IsTree = isTree;
             actions.SaveIsTree(isTree);
@@ -144,7 +159,7 @@ internal sealed partial class ChangesView
 
     public static void DrawFilter(Canvas canvas, Rectangle box, InlineEdit filter, bool isCovered)
     {
-        canvas.Field(box, filter.HasFocus && !isCovered);
+        canvas.Field(box, filter.HasFocus && !isCovered, isFilter: true);
         _ = canvas.Area(box, filter.Focus);
         canvas.Icon(Icons.Glass, new Rectangle(box.X + canvas.Scaled(5), box.Y, canvas.Scaled(Icons.Side), box.Height), canvas.Palette.SecondaryText, 12);
         var text = Rectangle.FromLTRB(box.Left + canvas.Scaled(23), box.Top, box.Right - canvas.Scaled(5), box.Bottom);
@@ -182,7 +197,11 @@ internal sealed partial class ChangesView
             }, Tip: kind.Tip));
             if (isIt == isSecond)
             {
-                canvas.RoundBox(part, 6, palette.Switch.Chosen, palette.FieldBorder);
+                canvas.RoundBox(part, 6, palette.Switch.Chosen, palette.Switch.Edge);
+            }
+            else if (isOver)
+            {
+                canvas.RoundBox(part, 6, palette.SwitchHover, palette.SwitchHover);
             }
 
             canvas.Icon(kind.Icon, part, isIt == isSecond || isOver ? palette.Text : palette.SecondaryText, 14);
@@ -233,19 +252,19 @@ internal sealed partial class ChangesView
         var isMarked = _marked.Contains(row.Key) && OpenedStash == null;
         var isLit = isMarked && _hasFocus;
         var tick = TickBounds(canvas, row, bounds);
-        var isOver = canvas.Area(new HotArea(seen, _ =>
+        var isOver = canvas.Area(new HotArea(seen, at =>
         {
-            Click(index);
+            Click(index, at);
             return null;
         }, ShowMenu, Tip: row.File == null ? null : TipFor(canvas, row, NameBounds(canvas, row, bounds).Width)));
-        isOver |= canvas.Area(new HotArea(Rectangle.Intersect(Rectangle.FromLTRB(bounds.Left, bounds.Top, tick.Right, bounds.Bottom), _list), _ =>
+        isOver |= canvas.Area(new HotArea(Rectangle.Intersect(Rectangle.FromLTRB(tick.Left - canvas.Scaled(3), bounds.Top, tick.Right, bounds.Bottom), _list), _ =>
         {
             Toggle(index);
             return null;
         }, ShowMenu));
         if (isMarked || isOver)
         {
-            canvas.Frame.Fill(seen, RowColor(palette, isMarked));
+            canvas.Frame.Fill(seen, RowColor(palette, isMarked && (isLit || !isOver), _hasFocus));
         }
 
         var line = canvas.Scaled(1);
@@ -259,7 +278,7 @@ internal sealed partial class ChangesView
             canvas.Frame.Fill(Rectangle.Intersect(new Rectangle(bounds.X + canvas.Scaled(Padding + 5 + (level * Indent)), bounds.Y, line, bounds.Height), _list), Strokes.Mix(palette.Background, palette.SecondaryText, 77));
         }
 
-        canvas.Tick(tick, string.Empty, Choices.Of(_rows.Files, row.First, row.Count));
+        canvas.Tick(tick, string.Empty, Choices.Of(_rows.Files, row.First, row.Count), isEnabled: !(IsCommitting && _isBusy));
 
         if (row.File == null)
         {
@@ -269,7 +288,13 @@ internal sealed partial class ChangesView
 
         var side = canvas.Scaled(Icons.Side);
         var (icon, color) = MarkOf(palette, row.File.Kind);
-        canvas.Icon(icon, new Rectangle(bounds.Right - canvas.Scaled(Padding) - side, bounds.Y, side, bounds.Height), isLit ? Palette.White : color);
+        var mark = new Rectangle(bounds.Right - canvas.Scaled(Padding) - side, bounds.Y, side, bounds.Height);
+        canvas.Icon(icon, mark, isLit ? Palette.White : color);
+        _ = canvas.Area(new HotArea(Rectangle.Intersect(mark, _list), at =>
+        {
+            Click(index, at);
+            return null;
+        }, ShowMenu, Tip: NameOf(row.File.Kind)));
 
         void ShowMenu(Point at)
         {
@@ -321,14 +346,14 @@ internal sealed partial class ChangesView
         return needed <= width ? null : names.Replace('/', '\\');
     }
 
-    private uint RowColor(Palette palette, bool isMarked)
+    private static uint RowColor(Palette palette, bool isMarked, bool hasFocus)
     {
         if (!isMarked)
         {
             return palette.Hover;
         }
 
-        return _hasFocus ? Palette.Accent : palette.Selected;
+        return hasFocus ? Palette.Accent : palette.Selected;
     }
 
     private Rectangle RowBounds(int row) => new(_list.X, _list.Y + Files.Top(row), _list.Width, Files.RowHeight);
@@ -341,7 +366,7 @@ internal sealed partial class ChangesView
         canvas.Fill(new Rectangle(header.X, header.Bottom - line, header.Width, line), canvas.Palette.Line);
         var (icon, color) = MarkOf(canvas.Palette, file.Kind);
         canvas.Icon(icon, new Rectangle(header.Right - canvas.Scaled(Padding) - side, header.Y, side, header.Height), color);
-        var right = diff.DrawTools(canvas, header, header.Right - canvas.Scaled(Padding + Icons.Side + 5), file.Kind is ChangeKind.Modified or ChangeKind.Renamed) - canvas.Scaled(Padding);
+        var right = diff.DrawTools(canvas, header, header.Right - canvas.Scaled(Padding + Icons.Side + 5)) - canvas.Scaled(Padding);
         diff.AddFocusStop(canvas);
         DrawPath(canvas, file, Rectangle.FromLTRB(header.Left + canvas.Scaled(Padding), header.Top, right, header.Bottom), (canvas.Palette.Text, canvas.Palette.SecondaryText));
     }
@@ -367,7 +392,7 @@ internal sealed partial class ChangesView
     {
         var text = canvas.Fonts.Text;
         var nameStart = path.TrimEnd(separator).LastIndexOf(separator) + 1;
-        if (text.Measure(path) > bounds.Width && text.Measure(nameStart == 0 ? path : $"…{separator}{path[nameStart..]}") > bounds.Width)
+        if (text.Measure(path[nameStart..]) > bounds.Width)
         {
             path = WithoutMiddle(text, path, bounds.Width);
         }
@@ -465,8 +490,9 @@ internal sealed partial class ChangesView
             row.Y += canvas.Scaled(22);
         }
 
-        var x = Write(row.X, suggestion.Menu.Length > 0 ? $"{suggestion.Menu} menu or " : "Always available in the toolbar or ");
-        foreach (var key in suggestion.Keys.Split('+'))
+        var x = Write(row.X, suggestion.Where ?? $"{suggestion.Menu} menu or ");
+        // The one for stashes only says where they are.
+        foreach (var key in suggestion.Where?.EndsWith('.') == true ? [] : suggestion.Keys.Split('+'))
         {
             if (x > row.X && key != suggestion.Keys.Split('+')[0])
             {
@@ -474,13 +500,15 @@ internal sealed partial class ChangesView
             }
 
             var box = new Rectangle(x, row.Y + canvas.Scaled(1), text.Measure(key) + canvas.Scaled(6), row.Height - canvas.Scaled(2));
-            canvas.RoundBox(box, 4, canvas.Palette.Background, canvas.Palette.Line);
+            canvas.RoundBox(box, 4, suggestion.Text == null ? canvas.Palette.Background : canvas.Palette.Tip.Background, canvas.Palette.FieldBorder);
             text.Draw(canvas.Dc, key, box, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_CENTER);
             x = box.Right;
         }
 
         var width = text.Measure(suggestion.Button) + canvas.Scaled(Icons.Side + 3 + 21);
-        canvas.Button(new Rectangle(bounds.Right - width, bounds.Y + ((bounds.Height - canvas.Scaled(25)) / 2), width, canvas.Scaled(25)), suggestion.Button, suggestion.Text == null ? canvas.Palette.Secondary : canvas.Palette.Primary, suggestion.Run, suggestion.Icon, isIconFirst: true);
+        var button = new Rectangle(bounds.Right - width, bounds.Y + ((bounds.Height - canvas.Scaled(25)) / 2), width, canvas.Scaled(25));
+        canvas.FocusStop(button, suggestion.Run);
+        canvas.Button(button, suggestion.Button, suggestion.Text == null ? canvas.Palette.Secondary : canvas.Palette.Primary, suggestion.Run, suggestion.Icon, isIconFirst: true);
 
         int Write(int from, string words)
         {
@@ -488,6 +516,16 @@ internal sealed partial class ChangesView
             return from + text.Measure(words);
         }
     }
+
+    // For the tip of the mark.
+    public static string NameOf(ChangeKind kind) => kind switch
+    {
+        ChangeKind.New => "New",
+        ChangeKind.Deleted => "Deleted",
+        ChangeKind.Renamed => "Renamed",
+        ChangeKind.Conflicted => "Conflicted",
+        ChangeKind.Modified or _ => "Modified",
+    };
 
     public static (PointF[][] Icon, uint Color) MarkOf(Palette palette, ChangeKind kind) => kind switch
     {

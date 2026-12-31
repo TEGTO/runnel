@@ -10,6 +10,9 @@ internal sealed record BranchList(IReadOnlyList<Branch> Local, IReadOnlyList<Bra
 
     public string? RemoteUrl { get; init; }
 
+    // The commits that have one.
+    public IReadOnlySet<string> Tagged { get; init; } = new HashSet<string>();
+
     public IReadOnlySet<string> Tags { get; init; } = new HashSet<string>();
 
     // Another one whenever any branch or tag has moved, came or went.

@@ -160,6 +160,10 @@ internal sealed partial class Scanner
         {
             Add(start, TokenKind.Definition);
         }
+        else if (language.ColorsNames && (before != '.' || language.PlainNames.Count == 0) && !language.PlainNames.Contains(name))
+        {
+            Add(start, TokenKind.Variable);
+        }
 
         return ('a', false);
     }

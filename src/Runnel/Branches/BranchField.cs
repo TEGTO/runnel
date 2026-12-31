@@ -31,7 +31,7 @@ internal sealed class BranchField(BranchList branches, string? current, bool isB
 
     public override bool Key(int key) => key != Keyboard.Enter && _picker!.Key(key);
 
-    public override void Scroll(int rows) => _picker!.Scroll(rows);
+    public override void Scroll(int pixels) => _picker!.Scroll(pixels);
 
     protected override void Dispose(bool disposing)
     {

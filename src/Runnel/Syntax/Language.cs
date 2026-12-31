@@ -33,6 +33,12 @@ internal sealed record Language(Dialect Dialect)
     // Keywords that are followed by the name of something new.
     public IReadOnlySet<string> Definers { get; init; } = new HashSet<string>();
 
+    // Whether all other names have the colour of variables, as in Desktop Plus.
+    public bool ColorsNames { get; init; }
+
+    // Names that have no colour even so.
+    public IReadOnlySet<string> PlainNames { get; init; } = new HashSet<string>();
+
     // Besides letters, digits and "_".
     public string NameLetters { get; init; } = string.Empty;
 

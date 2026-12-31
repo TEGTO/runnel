@@ -19,7 +19,8 @@ internal sealed class RowList
 
     public void Layout(int count, int rowHeight, int view)
     {
-        var y = Y / RowHeight * rowHeight;
+        // Dividing and multiplying again would move it by a tiny bit.
+        var y = rowHeight == RowHeight ? Y : Y / RowHeight * rowHeight;
         (Count, RowHeight, View) = (count, rowHeight, view);
         ScrollTo(y);
     }

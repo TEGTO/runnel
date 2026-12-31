@@ -25,7 +25,7 @@ internal static class MenuBar
         return bounds;
     }
 
-    public static void Draw(Canvas canvas, int? open, bool showKeys, Action<int>? click = null)
+    public static void Draw(Canvas canvas, int? open, bool showKeys, Action<int>? click = null, int strength = 255)
     {
         var bounds = Bounds(canvas);
         for (var i = 0; i < bounds.Count; i++)
@@ -38,7 +38,7 @@ internal static class MenuBar
                 canvas.Fill(bounds[i], isOpen ? canvas.Palette.Menu : Palette.TitleBarHover);
             }
 
-            canvas.Fonts.Text.DrawMenuText(canvas.Dc, Titles[i], bounds[i] with { X = bounds[i].X + canvas.Scaled(Padding) }, isOpen ? canvas.Palette.Text : canvas.Palette.ToolbarText, showKeys);
+            canvas.Fonts.Text.DrawMenuText(canvas.Dc, Titles[i], bounds[i] with { X = bounds[i].X + canvas.Scaled(Padding) }, isOpen ? canvas.Palette.Text : Strokes.Mix(Palette.TitleBar, canvas.Palette.ToolbarText, strength), showKeys);
         }
     }
 }

@@ -25,6 +25,26 @@ internal sealed partial class MainWindow
         }
     }
 
+    // First it has to be known where the name comes from.
+    private void ShowAuthor(System.Drawing.Rectangle picture)
+    {
+        if (_path is not { } path || _services.Git is not { } git || _changes.Panel?.Author is not { } author)
+        {
+            return;
+        }
+
+        var isLocal = false;
+        Do(async () => isLocal = await ReadIdentityAsync(git, path) != (string.Empty, string.Empty), _ =>
+        {
+            if (path == _path && _popup == null && !_isHistory)
+            {
+                OpenPopup(() => new AuthorPopup(_host, author, picture, new AuthorActions(isLocal, isLocal ? OfRepository : () => ShowOptions(GitPage), OfRepository)));
+            }
+        });
+
+        void OfRepository() => ShowRepositoryOptions(_services.Book.Find(ListedPath!) ?? new Repositories.Repository(ListedPath!), isForGit: true);
+    }
+
     public void AskForCoAuthor()
     {
         if (_path is not { } path || _services.Git is not { } git)
@@ -33,8 +53,9 @@ internal sealed partial class MainWindow
         }
 
         var panel = _changes.Panel!;
+        panel.ShowCoAuthors();
         CoAuthorPopup popup = null!;
-        OpenPopup(() => popup = new CoAuthorPopup(_host, Others(), () => panel.DescriptionPlace, person => panel.AddCoAuthors([person])));
+        OpenPopup(() => popup = new CoAuthorPopup(_host, Others(), () => panel.CoAuthorPlace, person => panel.AddCoAuthors([person])));
         IReadOnlyList<Person> found = [];
         // Without a commit there are none, which is no error here.
         Do(async () => found = await new HistoryReader(git, path).ReadPeopleAsync(), _ =>

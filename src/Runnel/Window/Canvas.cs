@@ -19,6 +19,15 @@ internal sealed record HotArea(Rectangle Bounds, Func<Point, Action<Point>?>? Pr
 
     // Instead of one tip for all of it.
     public Func<Point, string?>? TipAt { get; init; }
+
+    // Where the mouse is a hand.
+    public Func<Point, bool>? IsHand { get; init; }
+
+    // Whose thumb is moved with it.
+    public RowList? Scrolled { get; init; }
+
+    // What that one is about, if it is only a part.
+    public Func<Point, Rectangle>? TipFor { get; init; }
 }
 
 // What the parts of the window draw with. While drawing they also say what can be clicked; where areas overlap, the later one is on top.
@@ -59,6 +68,9 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     // Where the mouse is, or null when what is drawn now lies under something else.
     public Point? Mouse { get; set; } = mouse;
 
+    // The list that is being scrolled with its thumb.
+    public RowList? Held { get; init; }
+
     // Of the people in what is drawn. Null for initials only.
     public Pictures? Pictures { get; init; }
 
@@ -78,6 +90,19 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
         click();
         return null;
     }));
+
+    // Only when the button is released there too, so that it can still be thought better of.
+    public bool Released(Rectangle bounds, Action click, string? tip = null, bool isLink = false) => Area(new HotArea(bounds, _ => _ => { }, Tip: tip)
+    {
+        IsHand = _ => isLink,
+        Drop = at =>
+        {
+            if (bounds.Contains(at))
+            {
+                click();
+            }
+        },
+    });
 
     public void Fill(Rectangle area, uint color)
     {
@@ -100,6 +125,20 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
         Shapes.RoundBox(Frame.Pixels(), Frame.Size, Clip ?? bounds, bounds, radius * dpiScale, MathF.Max(1, MathF.Floor(dpiScale)), fill, border);
     }
 
+    // What lies over the window.
+    public void Panel(Rectangle bounds)
+    {
+        Shadow(bounds, 2, 7, Palette.Shadow);
+        RoundBox(bounds, 6, Palette.Background, Palette.Line);
+    }
+
+    public void Shadow(Rectangle bounds, float below, float blur, (uint Color, float Share) look)
+    {
+        Finish();
+        bounds.Y += Scaled(below);
+        Shapes.Shadow(Frame.Pixels(), Frame.Size, bounds, blur * dpiScale, look.Color, look.Share);
+    }
+
     // In a circle that fills the bounds, which are as large as the picture.
     public void Picture(Rectangle bounds, uint[] picture)
     {
@@ -110,9 +149,10 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     // How a control shows that it has the keyboard.
     public void FocusRing(Rectangle control)
     {
-        var around = Rectangle.Inflate(control, Scaled(2), Scaled(2));
-        RoundBox(around, ButtonRadius + 2, Palette.Background, Palette.Accent);
-        RoundBox(Rectangle.Inflate(around, -1, -1), ButtonRadius + 1, Palette.Background, Palette.Accent);
+        // Two pixels wide, and one apart from the control.
+        var around = Rectangle.Inflate(control, Scaled(3), Scaled(3));
+        RoundBox(around, ButtonRadius + 3, Palette.Background, Palette.Accent);
+        RoundBox(Rectangle.Inflate(around, -1, -1), ButtonRadius + 2, Palette.Background, Palette.Accent);
     }
 
     // Before the control itself is drawn.
@@ -140,7 +180,7 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
 
     public void Link(Rectangle bounds, string text, Action click)
     {
-        var isOver = Area(bounds, click);
+        var isOver = Released(bounds, click, isLink: true);
         Fonts.Text.Draw(Dc, text, bounds, isOver ? Palette.AccentHover : Palette.Link, DRAW_TEXT_FORMAT.DT_LEFT);
         Fill(new Rectangle(bounds.X, bounds.Y + ((bounds.Height + Fonts.Text.LineHeight) / 2) - Scaled(2), bounds.Width, Scaled(1)), isOver ? Palette.AccentHover : Palette.Link);
     }
@@ -178,10 +218,10 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
             RoundBox(Rectangle.Inflate(dot, Scaled(2), Scaled(2)), (TickSide / 2f) + 2, Palette.Background, Palette.Accent);
         }
 
-        RoundBox(dot, TickSide / 2f, isOn ? Palette.Accent : Palette.Field, isOn ? Palette.Accent : Palette.FieldBorder);
+        RoundBox(dot, TickSide / 2f, Palette.Field, isOn ? Palette.Accent : Palette.FieldBorder);
         if (isOn)
         {
-            RoundBox(Rectangle.Inflate(dot, -Scaled(4), -Scaled(4)), 2.5f, Palette.White, Palette.White);
+            RoundBox(Rectangle.Inflate(dot, -Scaled(3), -Scaled(3)), 3.5f, Palette.Accent, Palette.Accent);
         }
 
         return dot;
@@ -190,11 +230,7 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     // BoldEnd follows the text and is what gets shortened.
     public void Button(Rectangle bounds, string text, ButtonColors colors, Action click, PointF[][]? icon = null, bool isEnabled = true, bool isIconFirst = false, string? boldEnd = null, string? tip = null)
     {
-        var isOver = Area(new HotArea(bounds, _ =>
-        {
-            click();
-            return null;
-        }, Tip: tip)) && isEnabled;
+        var isOver = Released(bounds, click, tip) && isEnabled;
         if (!isEnabled)
         {
             colors = new(Faded(colors.Background), 0, Faded(colors.Border), 0, Faded(colors.Text));
@@ -221,8 +257,8 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
 
     private uint Faded(uint color) => Strokes.Mix(Palette.Background, color, 153);
 
-    // Around the edit box of Windows, which has no border of its own.
-    public void Field(Rectangle bounds, bool hasFocus)
+    // Around the edit box of Windows, which has no border of its own. That of a filter is hardly seen.
+    public void Field(Rectangle bounds, bool hasFocus, bool isFilter = false)
     {
         if (hasFocus)
         {
@@ -230,12 +266,21 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
             RoundBox(Rectangle.Inflate(bounds, Scaled(1), Scaled(1)), ButtonRadius + 1, ring, ring);
         }
 
-        RoundBox(bounds, ButtonRadius, Palette.Field, hasFocus ? Palette.Accent : Palette.FieldBorder);
+        var border = isFilter ? Palette.Line : Palette.FieldBorder;
+        RoundBox(bounds, ButtonRadius, Palette.Field, hasFocus ? Palette.Accent : border);
     }
+
+    // What lies behind is still there from the frame before.
+    public bool IsDimmed { get; init; }
 
     // For what lies behind a dialog or an open list. Share is of black.
     public void Dim(Rectangle area, float? share = null)
     {
+        if (IsDimmed)
+        {
+            return;
+        }
+
         Finish();
         Shapes.Dim(Frame.Pixels(), Frame.Size, area, share ?? Palette.Shade);
     }
@@ -245,7 +290,7 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     {
         if (rows.ScrollBar(Scaled(MinThumb)).Needed)
         {
-            if (Mouse is { } at && area.Contains(at))
+            if (Held == rows || (Mouse is { } at && area.Contains(at)))
             {
                 ScrollThumb(rows, area);
             }
@@ -261,7 +306,7 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
         if (bar.Needed)
         {
             var track = Track(area);
-            var isOver = Mouse is { } at && track.Contains(at);
+            var isOver = Held == rows || (Mouse is { } at && track.Contains(at));
             var width = Scaled(isOver ? WideThumb : ThumbWidth);
             var color = isOver ? Palette.ThumbHover : Palette.Thumb;
             RoundBox(new Rectangle(track.X + ((track.Width - width) / 2), track.Y + bar.ThumbStart, width, bar.ThumbLength), isOver ? WideThumb / 2 : ThumbWidth / 2, color, color);
@@ -291,7 +336,7 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
                 rows.ScrollTo(now.PositionFor(to.Y - track.Y - grip));
                 redraw();
             }
-        }));
+        }) { Scrolled = rows });
     }
 
     private Rectangle Track(Rectangle area) => Rectangle.FromLTRB(area.Right - Scaled(TrackWidth), area.Top, area.Right, area.Bottom);

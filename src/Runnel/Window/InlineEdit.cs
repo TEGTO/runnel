@@ -16,8 +16,10 @@ internal sealed unsafe class InlineEdit : IDisposable
     private const uint DeletedWord = 0x7F;
 
     private readonly GCHandle _self;
+    private readonly HWND _parent;
     private readonly Func<int, bool> _key;
     private readonly bool _isMultiLine;
+    private readonly bool _isSecret;
     private string _hint;
     private TextPainter? _painter;
     private Palette _palette = Palette.Light;
@@ -27,12 +29,13 @@ internal sealed unsafe class InlineEdit : IDisposable
     private bool _isShown = true;
     private Rectangle _cutOut;
     private bool _isMoved;
-    private bool _hasSize;
+    private bool _isWider;
+    private bool _isReadOnly;
     private HBRUSH _brush;
 
     public InlineEdit(HWND parent, string hint, Func<int, bool> key, bool isMultiLine = false, bool isSecret = false)
     {
-        (_key, _hint, _isMultiLine) = (key, hint, isMultiLine);
+        (_parent, _key, _hint, _isMultiLine, _isSecret) = (parent, key, hint, isMultiLine, isSecret);
         var kind = isMultiLine ? PInvoke.ES_MULTILINE | PInvoke.ES_AUTOVSCROLL | PInvoke.ES_WANTRETURN : PInvoke.ES_AUTOHSCROLL;
         kind |= isSecret ? PInvoke.ES_PASSWORD : 0;
         _self = GCHandle.Alloc(this);
@@ -110,14 +113,54 @@ internal sealed unsafe class InlineEdit : IDisposable
 
         if (!_isShown)
         {
-            var (text, color) = _isEmpty ? (_hint, canvas.Palette.SecondaryText) : (Text, canvas.Palette.Text);
+            var (text, color) = _isEmpty ? (_hint, canvas.Palette.SecondaryText) : (SeenText, canvas.Palette.Text);
             if (_isMultiLine && !_isEmpty)
             {
-                canvas.Fonts.Text.DrawLines(canvas.Dc, text, _place, color, DRAW_TEXT_FORMAT.DT_LEFT);
+                canvas.Fonts.Text.DrawLikeEdit(canvas.Dc, text, _place, color, DRAW_TEXT_FORMAT.DT_LEFT);
             }
             else
             {
                 canvas.Fonts.Text.Draw(canvas.Dc, text, _place with { Height = canvas.Fonts.Text.LineHeight }, color, DRAW_TEXT_FORMAT.DT_LEFT);
+            }
+        }
+    }
+
+    // From the first letter that isn't scrolled out.
+    private string SeenText
+    {
+        get
+        {
+            // Asked for the letter at its corner, a box with several lines tells one of the line before.
+            var first = _isMultiLine
+                ? (int)PInvoke.SendMessage(Handle, PInvoke.EM_LINEINDEX, (nuint)PInvoke.SendMessage(Handle, PInvoke.EM_GETFIRSTVISIBLELINE, 0, 0).Value, 0).Value
+                : (int)(PInvoke.SendMessage(Handle, PInvoke.EM_CHARFROMPOS, 0, 0).Value & 0xFFFF);
+            var text = _isSecret ? new string('●', Text.Length) : Text.ReplaceLineEndings("\r\n");
+            return first < text.Length ? text[first..].ReplaceLineEndings("\n") : string.Empty;
+        }
+    }
+
+    // The part of the lines that is seen, or null when it is all of them.
+    public (float From, float Share)? Seen
+    {
+        get
+        {
+            var (all, fit) = ((int)PInvoke.SendMessage(Handle, PInvoke.EM_GETLINECOUNT, 0, 0).Value, _place.Height / (_painter?.LineHeight ?? 1));
+            return all <= fit ? null : ((float)PInvoke.SendMessage(Handle, PInvoke.EM_GETFIRSTVISIBLELINE, 0, 0).Value / all, (float)fit / all);
+        }
+    }
+
+    public void ScrollLines(int lines) => PInvoke.SendMessage(Handle, PInvoke.EM_LINESCROLL, 0, lines);
+
+    // Still can be read and copied.
+    public bool IsReadOnly
+    {
+        get => _isReadOnly;
+        set
+        {
+            if (value != _isReadOnly)
+            {
+                _isReadOnly = value;
+                _ = PInvoke.SendMessage(Handle, PInvoke.EM_SETREADONLY, value ? 1u : 0, 0);
             }
         }
     }
@@ -160,6 +203,7 @@ internal sealed unsafe class InlineEdit : IDisposable
 
         if (place != _place)
         {
+            _isWider |= place.Width > _place.Width;
             _place = place;
             _isMoved = true;
         }
@@ -176,16 +220,18 @@ internal sealed unsafe class InlineEdit : IDisposable
         if (_isMoved)
         {
             _isMoved = false;
-            _ = PInvoke.SetWindowPos(Handle, HWND.Null, _place.X, _place.Y, _place.Width, _place.Height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
-            if (!_hasSize && _place.Width > 0)
+            _ = PInvoke.SetWindowPos(Handle, HWND.Null, _place.X, _place.Y, _place.Width, _place.Height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOCOPYBITS);
+            Repaint();
+            // Windows leaves the beginning scrolled out, also when all of it fits now.
+            if (_isWider && !_isMultiLine)
             {
-                _hasSize = true;
                 ShowBeginning();
             }
+
+            _isWider = false;
         }
     }
 
-    // Without a width the box has scrolled to the end of a text that was selected.
     private void ShowBeginning()
     {
         int start, end;
@@ -193,6 +239,10 @@ internal sealed unsafe class InlineEdit : IDisposable
         _ = PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, 0, 0);
         _ = PInvoke.SendMessage(Handle, PInvoke.EM_SCROLLCARET, 0, 0);
         _ = PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, (nuint)start, end);
+        if (HasFocus)
+        {
+            _ = PInvoke.SendMessage(Handle, PInvoke.EM_SCROLLCARET, 0, 0);
+        }
     }
 
     // Lets a tooltip be seen that lies over it. Hiding the box instead would take the keyboard away from it.
@@ -306,7 +356,7 @@ internal sealed unsafe class InlineEdit : IDisposable
     // Over what Windows has drawn.
     private void DrawHint()
     {
-        if (_painter == null || _hint.Length == 0 || PInvoke.GetWindowTextLength(Handle) > 0)
+        if (_painter == null || _hint.Length == 0 || !_isShown || PInvoke.GetWindowTextLength(Handle) > 0)
         {
             return;
         }
@@ -329,7 +379,10 @@ internal sealed unsafe class InlineEdit : IDisposable
         var self = (InlineEdit)GCHandle.FromIntPtr((nint)data).Target!;
         switch (msg)
         {
-            case PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN:
+            // Alt is for the menu of the window, and the wheel for what is under the mouse.
+            case PInvoke.WM_SYSKEYDOWN or PInvoke.WM_SYSKEYUP or PInvoke.WM_SYSCHAR or PInvoke.WM_MOUSEWHEEL:
+                return PInvoke.SendMessage(self._parent, msg, wParam, lParam);
+            case PInvoke.WM_KEYDOWN:
                 self._swallowLetter = false;
                 if (self.EditKey((int)wParam.Value) || (!IsOwn((int)wParam.Value) && self._key((int)wParam.Value)))
                 {
@@ -342,7 +395,8 @@ internal sealed unsafe class InlineEdit : IDisposable
             // The edit box beeps at letters it has no use for, such as the one Ctrl+F makes.
             case PInvoke.WM_CHAR when wParam.Value is Keyboard.Escape or Keyboard.Tab || (wParam.Value == Keyboard.Enter && !self._isMultiLine) || (self._swallowLetter && wParam.Value is <= LastControlLetter or DeletedWord or Keyboard.Space):
                 return default;
-            case PInvoke.WM_PAINT:
+            // The box also paints over the hint without asking, whenever its cursor or selection changes.
+            case PInvoke.WM_PAINT or PInvoke.WM_SETFOCUS or PInvoke.WM_KILLFOCUS or PInvoke.WM_LBUTTONDOWN or PInvoke.WM_LBUTTONUP or PInvoke.WM_LBUTTONDBLCLK or PInvoke.EM_SETSEL:
                 var result = PInvoke.DefSubclassProc(window, msg, wParam, lParam);
                 self.DrawHint();
                 return result;

@@ -6,7 +6,7 @@ namespace Runnel.Integration.Tests.Window;
 public sealed partial class MainWindowTests
 {
     [Test]
-    public void Stash_WithAName_IsListedAndShown()
+    public void Stash_ByShortcut_AsksNothingAndIsListed()
     {
         using var repository = WithBranches();
         repository.Write("a.txt", "in progress\n");
@@ -15,8 +15,6 @@ public sealed partial class MainWindowTests
         PumpUntil(() => _window.NextStep != null);
 
         Shortcut('S', KeyControl, KeyShift);
-        ((TextField)Dialog.Fields[1]).Value = "half done";
-        SendToField(Dialog.Edit!, KeyEnter);
         PumpUntil(() => Changes.OwnStashes.Count == 1 && Changes.Status!.Files.Count == 0);
         Shortcut('H', KeyControl);
         PumpUntil(() => Changes.Stashed.Diff.Diff != null);
@@ -27,7 +25,7 @@ public sealed partial class MainWindowTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That((Changes.OpenedStash!.Name, Changes.Stashed.Changes!.Files.Count, Changes.Stashed.Selected!.Path), Is.EqualTo(("half done", 2, "new.txt")));
+            Assert.That((Changes.OpenedStash!.Name, Changes.Stashed.Changes!.Files.Count, Changes.Stashed.Selected!.Path), Is.EqualTo(((string?)null, 2, "new.txt")));
             Assert.That(Changes.Stashed.Diff.Diff!.Lines, Has.Count.EqualTo(2));
         }
     }
@@ -103,7 +101,7 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
-    public void Stash_OfAnotherBranch_IsShownWhenAsked()
+    public void Stash_OfAnotherBranch_IsNotShown()
     {
         using var repository = WithBranches();
         repository.Write("a.txt", "in progress\n");
@@ -113,10 +111,8 @@ public sealed partial class MainWindowTests
         _ = PixelAt(Client(1, 1));
 
         ClickAt(100, StashRowAt());
-        _ = PixelAt(Client(1, 1));
-        ClickAt(100, StashRowAt());
 
-        Assert.That((Changes.OwnStashes.Count, Changes.OpenedStash?.Branch), Is.EqualTo((0, "main")));
+        Assert.That((Changes.OwnStashes.Count, Changes.OpenedStash?.Branch), Is.EqualTo((0, (string?)null)));
     }
 
     [Test]
@@ -181,7 +177,7 @@ public sealed partial class MainWindowTests
         using var other = WithBranches();
         repository.Write("a.txt", "in progress\n");
         OpenBranches(repository);
-        Shortcut('S', KeyControl, KeyShift);
+        Shortcut('N', KeyControl, KeyShift);
         var isOpen = _window.Popup is Dialog;
 
         _window.OpenFolder(other.Root);

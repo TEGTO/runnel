@@ -20,7 +20,7 @@ public sealed class ChangesViewTests
     {
         _fonts = new Fonts(1);
         _view = new ChangesView(new ChangesActions()) { Status = new RepositoryStatus("1", "main", null, 0, 0, [new ChangedFile("a.txt", ChangeKind.Modified)]) };
-        _view.Diff.Diff = DiffParser.Parse("@@ -1,99 +1,100 @@\n" + string.Concat(Enumerable.Range(0, 99).Select(i => $" \tline {i}\n")) + "+added\n");
+        _view.Diff.Replace(DiffParser.Parse("@@ -1,99 +1,100 @@\n" + string.Concat(Enumerable.Range(0, 99).Select(i => $" \tline {i}\n")) + "+added\n"));
     }
 
     [TearDown]
@@ -54,16 +54,18 @@ public sealed class ChangesViewTests
     {
         using var changed = Empty();
         using var complete = Empty();
-        // A changed file has a button above that goes away with the lines, and then the whole window is drawn anyway.
-        _view.Status = _view.Status! with { Files = [new ChangedFile("a.txt", ChangeKind.New)] };
         _view.Draw(On(changed), Area, 250);
 
-        _view.Diff.Diff = FileDiff.Only("This binary file has changed.");
+        _view.Diff.Replace(FileDiff.Only("This binary file has changed."));
+        var hasOtherTools = _view.Diff.HasOtherTools;
         _view.DrawDiff(On(changed));
         _view.Draw(On(complete), Area, 250);
 
-        Assert.That(Drawn(changed).SequenceEqual(Drawn(complete)), Is.True);
+        // The button above goes away with the lines, and then the whole window is drawn anyway.
+        Assert.That((hasOtherTools, Below(changed).SequenceEqual(Below(complete))), Is.EqualTo((true, true)));
     }
+
+    private static IEnumerable<uint> Below(DibSurface frame) => Drawn(frame).Skip(900 * (78 + 30));
 
     private static uint[] Drawn(DibSurface frame)
     {

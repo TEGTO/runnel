@@ -13,6 +13,11 @@ internal abstract class DialogField : IDisposable
     protected const int LineHeight = 18;
     protected const int BoxHeight = 25;
     protected const int TickSide = Canvas.TickSide;
+    protected const int HeadingHeight = 28;
+
+    // Above a part of a page.
+    protected static void DrawHeading(Canvas canvas, string text, Rectangle bounds) =>
+        canvas.Fonts.Heading.Draw(canvas.Dc, text, bounds with { Height = canvas.Scaled(LineHeight) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
 
     public virtual bool CanFocus => true;
 
@@ -35,7 +40,7 @@ internal abstract class DialogField : IDisposable
     // To another place in this field, or false to leave it.
     public virtual bool MoveInside(bool isBack) => false;
 
-    public virtual void Scroll(int rows)
+    public virtual void Scroll(int pixels)
     {
     }
 
@@ -60,10 +65,20 @@ internal sealed class TextLines(Func<string> text, bool isPath = false, bool isW
     {
     }
 
+    // Small and quiet, below the field it belongs to; red when that can't be used.
+    public bool IsRemark { get; init; }
+
+    public bool IsProblem { get; init; }
+
     public override bool CanFocus => false;
 
     public override int Height(Canvas canvas, int width)
     {
+        if (text().Length > 0 && (IsRemark || IsProblem))
+        {
+            return Math.Max(canvas.Scaled(WarningSide), canvas.Fonts.Small.HeightOf(text(), width - (IsProblem ? canvas.Scaled(WarningWidth) : 0)));
+        }
+
         if (text().Length == 0)
         {
             return 0;
@@ -86,6 +101,18 @@ internal sealed class TextLines(Func<string> text, bool isPath = false, bool isW
             return;
         }
 
+        if (IsRemark || IsProblem)
+        {
+            if (IsProblem)
+            {
+                canvas.Icon(Icons.Stop, new Rectangle(bounds.X, bounds.Y, canvas.Scaled(WarningSide), canvas.Scaled(WarningSide)), canvas.Palette.Error, 14);
+                bounds = Rectangle.FromLTRB(bounds.X + canvas.Scaled(WarningWidth), bounds.Top, bounds.Right, bounds.Bottom);
+            }
+
+            canvas.Fonts.Small.DrawLines(canvas.Dc, text(), bounds, IsProblem ? canvas.Palette.Error : canvas.Palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
+            return;
+        }
+
         if (isPath)
         {
             canvas.RoundBox(bounds, 6, canvas.Palette.PathBackground, canvas.Palette.PathBackground);
@@ -104,9 +131,23 @@ internal sealed class TextLines(Func<string> text, bool isPath = false, bool isW
     }
 }
 
+internal sealed class HeadingField(string text) : DialogField
+{
+    public override bool CanFocus => false;
+
+    public override int Height(Canvas canvas, int width) => canvas.Scaled(LineHeight);
+
+    public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus) => DrawHeading(canvas, text, bounds);
+}
+
 // Browse offers a button that asks for a folder; null from it changes nothing.
 internal sealed class TextField(string label, string value, string hint = "", Func<string?>? browse = null, bool isSecret = false) : DialogField
 {
+    // As long as something else on the page asks for it.
+    public Func<bool> IsShown { get; init; } = () => true;
+
+    public override bool CanFocus => IsShown();
+
     private const int BrowseWidth = 70;
 
     private InlineEdit? _edit;
@@ -123,10 +164,17 @@ internal sealed class TextField(string label, string value, string hint = "", Fu
 
     public override void Attach(PopupHost host, Func<int, bool> key) => (_host, _edit) = (host, new InlineEdit(host.Window, hint, key, isSecret: isSecret) { Text = value });
 
-    public override int Height(Canvas canvas, int width) => canvas.Scaled(LineHeight + 3 + BoxHeight);
+    public override int Height(Canvas canvas, int width) => IsShown() ? canvas.Scaled(LineHeight + 3 + BoxHeight) : 0;
 
     public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
     {
+        if (!IsShown())
+        {
+            _edit!.Hide();
+            return;
+        }
+
+        _edit!.ShowAgain();
         canvas.Fonts.Text.Draw(canvas.Dc, label, bounds with { Height = canvas.Scaled(LineHeight) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         var box = Rectangle.FromLTRB(bounds.Left, bounds.Bottom - canvas.Scaled(BoxHeight), bounds.Right, bounds.Bottom);
         if (browse != null)
@@ -230,6 +278,9 @@ internal sealed class TickField(string label, bool isOn = false) : DialogField
 {
     public bool IsOn { get; private set; } = isOn;
 
+    // Not what the dialog asks for, so the keyboard is not there at first.
+    public bool IsAside { get; init; }
+
     public override int Height(Canvas canvas, int width) => canvas.Scaled(LineHeight);
 
     public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
@@ -254,15 +305,17 @@ internal sealed class ChoiceField(string label, IReadOnlyList<string> choices, i
 {
     public int Chosen { get; private set; } = chosen;
 
-    public override int Height(Canvas canvas, int width) => canvas.Scaled(LineHeight + 5 + (choices.Count * (LineHeight + 5)));
+    public void Choose(int choice) => Chosen = choice;
+
+    public override int Height(Canvas canvas, int width) => canvas.Scaled(HeadingHeight + (choices.Count * (LineHeight + 5)) - 5);
 
     public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
     {
-        canvas.Fonts.Bold.Draw(canvas.Dc, label, bounds with { Height = canvas.Scaled(LineHeight) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        DrawHeading(canvas, label, bounds);
         for (var i = 0; i < choices.Count; i++)
         {
             var choice = i;
-            var row = bounds with { Y = bounds.Y + canvas.Scaled((i + 1) * (LineHeight + 5)), Height = canvas.Scaled(LineHeight) };
+            var row = bounds with { Y = bounds.Y + canvas.Scaled(HeadingHeight + (i * (LineHeight + 5))), Height = canvas.Scaled(LineHeight) };
             _ = canvas.Area(row, () =>
             {
                 focus();
@@ -353,7 +406,7 @@ internal sealed class TickList(string emptyText) : DialogField
         return true;
     }
 
-    public override void Scroll(int rows) => _rows.ScrollTo(_rows.Y + (rows * _rows.RowHeight));
+    public override void Scroll(int pixels) => _rows.ScrollTo(_rows.Y + pixels);
 
     private void Toggle()
     {
@@ -439,7 +492,7 @@ internal sealed class OutputField(string text, Action<string> copy, Action<Point
         return to != null;
     }
 
-    public override void Scroll(int rows) => _rows.ScrollTo(_rows.Y + (rows * _rows.RowHeight));
+    public override void Scroll(int pixels) => _rows.ScrollTo(_rows.Y + pixels);
 
     // As it was said, not as it is broken here.
     private void Copy() => copy(_text.ReplaceLineEndings("\r\n"));

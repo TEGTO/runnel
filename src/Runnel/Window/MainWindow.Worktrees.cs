@@ -3,6 +3,7 @@ using Runnel.Branches;
 using Runnel.Git;
 using Runnel.Native;
 using Runnel.Repositories;
+using Runnel.Settings;
 using Runnel.Worktrees;
 using System.Drawing;
 
@@ -13,8 +14,10 @@ internal sealed partial class MainWindow
 {
     private IReadOnlyList<Worktree> Worktrees => _branches?.Worktrees ?? [];
 
-    // There is nothing to choose from with only one.
     private bool HasWorktrees => Worktrees.Count > 1;
+
+    // There is nothing to choose from with only one, unless the user wants to see it.
+    private bool ShowsWorktrees => _path != null && !_isMissing && (HasWorktrees || _settings.AlwaysShowsWorktrees || _popup is WorktreePopup);
 
     private string? MainPath => HasWorktrees && Worktrees.FirstOrDefault(w => w.IsMain) is { } main ? main.Path : _path;
 
@@ -27,8 +30,8 @@ internal sealed partial class MainWindow
         get
         {
             var (window, left) = ((int)(ClientSize.Width / _dpiScale), SidebarWidth(ClientSize.Width));
-            var width = HasWorktrees ? Math.Min(Toolbar.ButtonWidth, (window - left) / 3) : Toolbar.ButtonWidth;
-            var branch = HasWorktrees ? left + width : left;
+            var width = ShowsWorktrees ? Math.Min(Toolbar.ButtonWidth, (window - left) / 3) : Toolbar.ButtonWidth;
+            var branch = ShowsWorktrees ? left + width : left;
             return (left, branch, branch + width, width);
         }
     }
@@ -54,6 +57,8 @@ internal sealed partial class MainWindow
         var isThere = !worktree.IsMissing;
         AskMenu(at,
         [
+            new("Open worktree", string.Empty, isThere && !worktree.IsAt(_path) ? () => OpenWorktree(worktree) : null),
+            null,
             new("Copy worktree name", string.Empty, () => Shell.CopyText(Handle, worktree.Name)),
             new("Copy worktree path", string.Empty, () => Shell.CopyText(Handle, worktree.Path)),
             null,
@@ -62,7 +67,7 @@ internal sealed partial class MainWindow
             new("Show in Explorer", string.Empty, isThere ? () => Shell.Open(worktree.Path) : null),
             null,
             // The current one can only go when there is another one to go to.
-            new("Delete worktree…", string.Empty, worktree.IsMain || (worktree.IsAt(_path) && !Worktrees.Any(w => w.IsMain)) || _writingIn != null ? null : () => AskToDelete(worktree)),
+            new($"Delete worktree{Dots(Prompts.DeleteWorktree)}", string.Empty, worktree.IsMain || (worktree.IsAt(_path) && !Worktrees.Any(w => w.IsMain)) || _writingIn != null ? null : () => AskToDelete(worktree)),
         ]);
     }
 
@@ -112,7 +117,7 @@ internal sealed partial class MainWindow
             (_, { IsRemote: true } found) => $"Will check out remote branch *{found.Name}*.",
             (_, var found) => $"Will check out existing branch *{found.Name}*.",
         });
-        Ask("Add worktree", [name, folder, branchName, about, place, new TextLines(Problem, isWarning: true)], "Create worktree", _ =>
+        Ask("Add worktree", [name, folder, branchName, about, place, new TextLines(Problem) { IsProblem = true }], "Create worktree", _ =>
         {
             var (path, wanted, existing) = (Target(), Wanted(), Existing());
             ClosePopup();
@@ -121,9 +126,9 @@ internal sealed partial class MainWindow
                 await writer.Worktrees.AddAsync(path, wanted, existing);
                 return Outcome.Done;
             }, _ => OpenWorktree(new Worktree(path, wanted, null)));
-        }, width: 500).IsReady = () => name.Value.Trim().Length > 0 && Path.IsPathFullyQualified(folder.Value.Trim()) && Wanted().Length > 0 && Problem().Length == 0;
+        }, width: 500).IsReady = () => name.Value.Trim().Length > 0 && Path.IsPathFullyQualified(PathIn(folder)) && Wanted().Length > 0 && Problem().Length == 0;
 
-        string Target() => Path.GetFullPath(Path.Combine(folder.Value.Trim(), name.Value.Trim()));
+        string Target() => Path.GetFullPath(Path.Combine(PathIn(folder), name.Value.Trim()));
 
         string Wanted() => RefName.For(branchName.Value.Trim().Length > 0 ? branchName.Value : name.Value);
 
@@ -178,11 +183,8 @@ internal sealed partial class MainWindow
                 fields.AddRange([new TextLines("These changes are not committed and will be lost:", isWarning: true), new TextLines(Listed(files), isPath: true)]);
             }
 
-            Ask("Delete worktree", fields, "Delete", _ =>
-            {
-                ClosePopup();
-                Delete(worktree, isForced: files.Count > 0);
-            }, width: 500, isDangerous: true).AnswerIcon = Icons.Trash;
+            // Always when something would be lost.
+            Confirm(files.Count > 0 ? Prompts.None : Prompts.DeleteWorktree, "Delete worktree", fields, "Delete", () => Delete(worktree, isForced: files.Count > 0), width: 500, icon: Icons.Trash);
         });
     }
 

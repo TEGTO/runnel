@@ -60,7 +60,7 @@ internal sealed class PullSummary(IReadOnlyList<PullResult> results) : DialogFie
         return true;
     }
 
-    public override void Scroll(int rows) => _rows.ScrollTo(_rows.Y + (rows * _rows.RowHeight));
+    public override void Scroll(int pixels) => _rows.ScrollTo(_rows.Y + pixels);
 
     private static string OneLine(string text) => text.ReplaceLineEndings(" ");
 

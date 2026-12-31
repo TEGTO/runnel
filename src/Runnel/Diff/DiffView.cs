@@ -20,6 +20,9 @@ internal sealed record DiffActions
 
     public Action<string> Copy { get; init; } = _ => { };
 
+    // Asked for when the next diff may take long.
+    public Action RedrawLater { get; init; } = () => { };
+
     // Because lines can't be chosen while some changes are hidden.
     public Action AskForWhitespace { get; init; } = () => { };
 }
@@ -44,9 +47,14 @@ internal sealed partial class DiffView(DiffActions actions)
     // A part of a line that stands in one visual row.
     private readonly record struct Piece(int Row, bool IsRight, int Start, int End, int Y, bool IsFirst);
 
+    // Of the diff before.
+    private const int LongWait = 150;
+
     private readonly List<Piece> _pieces = [];
     private readonly RowList _sideways = new();
     private FileDiff? _diff;
+    // Null while the diff is that of the chosen file.
+    private long? _waitingSince;
     private FileContents? _contents;
     // Whether the contents belong to the diff, and not to the one before it. Those are good enough for colours.
     private bool _isCurrent;
@@ -75,33 +83,60 @@ internal sealed partial class DiffView(DiffActions actions)
     public RowList Rows { get; } = new();
 
     // Null shows nothing.
-    public FileDiff? Diff
+    public FileDiff? Diff => _waitingSince == null ? _diff : null;
+
+    public void Replace(FileDiff? diff)
     {
-        get => _diff;
-        set
+        if (_waitingSince != null)
         {
-            if (value != null && _diff != null && value.Text == _diff.Text && value.Note == _diff.Note)
-            {
-                _diff = value;
-                return;
-            }
-
-            if (value == null)
-            {
-                (_contents, _anchor, IsForced) = (null, null, false);
-            }
-            else
-            {
-                KeepPlace();
-            }
-
-            // The whole file stays wanted, also of the next one.
-            _expansion = _expansion.IsAll ? Expansion.All : Expansion.None;
-            (_diff, _isCurrent, _sidewaysAt, _cursor) = (value, false, 0, -1);
-            _digits = Math.Max(MinDigits, $"{value?.Lines.TakeLast(3).Max(l => (int?)Math.Max(l.OldNumber, l.NewNumber)) ?? 0}".Length);
-            Build();
+            // Nothing of the other file is taken for this one.
+            _waitingSince = null;
+            Set(null);
         }
+
+        Set(diff);
     }
+
+    private void Set(FileDiff? value)
+    {
+        if (value != null && _diff != null && value.Text == _diff.Text && value.Note == _diff.Note)
+        {
+            _diff = value;
+            return;
+        }
+
+        if (value == null)
+        {
+            (_contents, _anchor, IsForced) = (null, null, false);
+        }
+        else
+        {
+            KeepPlace();
+        }
+
+        // The whole file stays wanted, also of the next one.
+        _expansion = _expansion.IsAll ? Expansion.All : Expansion.None;
+        (_diff, _isCurrent, _sidewaysAt, _cursor) = (value, false, 0, -1);
+        _digits = Math.Max(MinDigits, $"{value?.Lines.TakeLast(3).Max(l => (int?)Math.Max(l.OldNumber, l.NewNumber)) ?? 0}".Length);
+        Build();
+    }
+
+    // Another file was chosen. What is there stays on screen until its diff has arrived, unless that takes long, and does nothing meanwhile.
+    public void Wait()
+    {
+        if (_diff == null)
+        {
+            Rows.ScrollTo(0);
+            return;
+        }
+
+        (_waitingSince, IsForced) = (Environment.TickCount64, false);
+        actions.RedrawLater();
+    }
+
+    public bool IsWaiting => _waitingSince != null;
+
+    private bool IsLate => Environment.TickCount64 - _waitingSince >= LongWait;
 
     // Room for ticks beside the numbers, also while there are none.
     public bool HasTicks { get; init; } = true;
@@ -128,7 +163,7 @@ internal sealed partial class DiffView(DiffActions actions)
     // Returns whether they are of the diff that is shown.
     public bool Show(FileDiff diff, FileContents contents)
     {
-        if (!ReferenceEquals(diff, _diff))
+        if (IsWaiting || !ReferenceEquals(diff, _diff))
         {
             return false;
         }
@@ -156,13 +191,13 @@ internal sealed partial class DiffView(DiffActions actions)
     public void AddAreas(Canvas canvas, Rectangle area, Action<LineChoice>? choose = null, Action<Point, LineChoice>? showMenu = null)
     {
         // Also without a diff: it may arrive later, and then only the diff is drawn. One without lines has its own buttons.
-        if (_diff?.Note != null)
+        if (!IsWaiting && _diff?.Note != null)
         {
             return;
         }
 
         (_press, _menu) = (Press, Menu);
-        _ = canvas.Area(new HotArea(area, Press, Menu, Part: Part) { IsText = IsText, TipAt = TipAt });
+        _ = canvas.Area(new HotArea(area, Press, Menu, Part: Part) { IsText = IsText, IsHand = at => ExpanderAt(at) != null || (Choice != null && choose != null && PlaceAt(at) != null), TipAt = TipAt, TipFor = at => new Rectangle(_area.X, _area.Y + Rows.Top(Rows.RowAt(at.Y - _area.Y) ?? 0), ExpanderWidth, Rows.RowHeight) });
         canvas.ScrollTrack(Rows, area, actions.RedrawDiff);
         AddSidewaysTrack(canvas, area);
 
@@ -179,6 +214,11 @@ internal sealed partial class DiffView(DiffActions actions)
 
         Action<Point>? Press(Point at)
         {
+            if (IsWaiting)
+            {
+                return null;
+            }
+
             if (ExpanderAt(at) is var (row, expander))
             {
                 Expand(_rows[row].Gap, expander);
@@ -190,7 +230,7 @@ internal sealed partial class DiffView(DiffActions actions)
                 return BeginSelection(at);
             }
 
-            if (choose != null && Choice is { } before)
+            if (choose != null && !_options.HidesWhitespace && Choice is { } before)
             {
                 return PressNumber(before, at, line, isHandle, isRight);
             }
@@ -228,12 +268,12 @@ internal sealed partial class DiffView(DiffActions actions)
 
         void Menu(Point at)
         {
-            if (Choice is { } choice && PlaceAt(at) is var (line, isHandle, _))
+            if (!_options.HidesWhitespace && Choice is { } choice && PlaceAt(at) is var (line, isHandle, _))
             {
                 var (first, last) = isHandle ? choice.BlockAt(line) : (line, line);
                 showMenu?.Invoke(at, LineChoice.Only(choice.Diff, Enumerable.Range(first, last - first + 1)));
             }
-            else if (_diff != null)
+            else if (Diff != null)
             {
                 actions.ShowMenu(at, TextMenu);
             }
@@ -294,9 +334,10 @@ internal sealed partial class DiffView(DiffActions actions)
 
         _rows = _diff == null ? [] : DiffRows.Build(_diff, _options.IsSplit, expansion, _newLines);
         _pieces.Clear();
-        (_selection, _hit) = (null, -1);
+        _selection = null;
         Wrap();
         FindAll();
+        ChooseHit();
     }
 
     // After the rows or the width have changed.
@@ -416,7 +457,7 @@ internal sealed partial class DiffView(DiffActions actions)
     // Null where there is no changed line, and right of the numbers.
     private (int Line, bool IsHandle, bool IsRight)? PlaceAt(Point at)
     {
-        if (!_area.Contains(at) || RowAt(at.Y) is not { } row)
+        if (IsWaiting || !_area.Contains(at) || RowAt(at.Y) is not { } row)
         {
             return null;
         }
@@ -442,7 +483,7 @@ internal sealed partial class DiffView(DiffActions actions)
     // The row with the button, and what it does.
     private (int Row, Expander Expander)? ExpanderAt(Point at)
     {
-        if (!CanExpand || !_area.Contains(at) || at.X >= _area.X + ExpanderWidth || Rows.RowAt(at.Y - _area.Y) is not { } visualRow)
+        if (IsWaiting || !CanExpand || !_area.Contains(at) || at.X >= _area.X + ExpanderWidth || Rows.RowAt(at.Y - _area.Y) is not { } visualRow)
         {
             return null;
         }

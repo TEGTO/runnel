@@ -62,17 +62,17 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 - FR-R3: **Add all repositories in a folder** searches a folder and its subfolders and lists what it found to choose from.
 - FR-R4: Clone by URL, with progress and Cancel. A cancelled clone removes only the folder it created itself.
 - FR-R5: Create a new repository.
-- FR-R6: Repositories can be pinned and put into named groups. Without a group they are sorted under the host and owner of their remote.
-- FR-R7: Each row shows the branch, the number of changed files and ahead/behind. This is read when the list opens, a few repositories at a time, from what is on disk. Nothing is fetched, so "behind" is as old as the last fetch.
+- FR-R6: Repositories can be pinned and put into named groups. Without a group they stand under their owner on GitHub, or under "Other", as in Desktop Plus. "Recent" is above them when there are more than seven.
+- FR-R7: Each row shows whether files have changed and whether there is something to pull or push; the tooltip has the branch and the numbers. This is read when the list opens, a few repositories at a time, from what is on disk, so "behind" is as old as the last fetch (FR-N5).
 - FR-R8: **Pull all** fetches every repository and fast-forwards those without local changes or commits of their own. A summary lists what was pulled, skipped and why.
 - FR-R9: Remove from the list, with the option to move the folder to the Recycle Bin. A repository that is no longer there offers Locate and Remove.
 - FR-R10: Runnel starts with the repository that was open last. A second start hands its folder to the running window.
 
 ### 4.2 Worktrees
 
-- FR-W1: When a repository has more than one worktree, the toolbar shows a worktree dropdown; it opens any of them.
+- FR-W1: When a repository has more than one worktree, the toolbar shows a worktree dropdown; it opens any of them. An option shows it always.
 - FR-W2: Create a worktree for a new or existing branch, choosing the folder.
-- FR-W3: Remove a worktree. With changes in it, Runnel lists them and asks first.
+- FR-W3: Remove a worktree. With changes in it, Runnel lists them and always asks first.
 - FR-W4: A branch that is checked out in another worktree says so, and choosing it opens that worktree.
 
 ### 4.3 Changes
@@ -82,7 +82,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 - FR-C3: Filter by name.
 - FR-C4: Refreshed when the window gets the focus and after Runnel's own operations.
 - FR-C5: **Single lines**: clicking or dragging over line numbers in the diff includes or excludes lines; the bar beside them does so for a block.
-- FR-C6: Discard files, blocks or lines. Whole files go to the Recycle Bin; what can't go there asks first.
+- FR-C6: Discard files, blocks or lines. Whole files go to the Recycle Bin; what can't go there asks first (FR-O4).
 - FR-C7: Context menu: discard, ignore the file, folder or extension, copy the path, show in Explorer, open in the editor or with the default program.
 
 ### 4.4 Commit
@@ -135,9 +135,9 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 
 ### 4.9 Stashes
 
-- FR-S1: Stash all changes or the ticked files, with a name.
-- FR-S2: The stashes of the current branch are listed below the changes, as in Desktop Plus; those of other branches can be shown too. Selecting one shows its files and diffs.
-- FR-S3: Apply (keeps the stash), pop, rename, drop. Drop asks first.
+- FR-S1: Stash all changes or the ticked files, at once and without a question. A name can be given afterwards.
+- FR-S2: The stashes of the current branch are listed below the changes, as in Desktop Plus. Those of other branches show up there. Selecting one shows its files and diffs.
+- FR-S3: Apply (keeps the stash), pop, rename, drop. Drop asks first (FR-O4).
 - FR-S4: Stashes made in Desktop Plus or a terminal are shown as well.
 
 ### 4.10 Tags
@@ -148,10 +148,10 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 ### 4.11 Remote
 
 - FR-N1: One toolbar button that does what is next: publish the branch, fetch, pull or push, with the ahead/behind numbers and the time of the last fetch. Its arrow offers the others.
-- FR-N2: Progress is shown in the button; the operation can be cancelled.
+- FR-N2: Progress is shown in the button, whose icon turns. Cloning and Pull all can be cancelled.
 - FR-N3: Pull follows the user's Git configuration. If nothing is configured and the branches have diverged, it merges.
-- FR-N4: **Force push** only as `--force-with-lease`, offered after a rewrite, and always asks first.
-- FR-N5: **Background fetch** as in GitHub Desktop: on opening a repository, then every hour, for the open repository only. 5 minutes is the shortest interval; it can be switched off. A failure is only noted beside the button.
+- FR-N4: **Force push** only as `--force-with-lease`, offered after a rewrite, and asks first (FR-O4).
+- FR-N5: **Background fetch** as in GitHub Desktop: on opening a repository, then every hour. Other repositories follow one after another every 15 minutes, so that the list knows which have something to pull. 5 minutes is the shortest interval; it can be switched off. A failure is only noted beside the button.
 - FR-N6: Signing in is left to Git's credential helper or SSH agent. When Git asks for something itself, Runnel shows a small window and passes the answer on. Runnel stores no passwords.
 - FR-N7: **Create or view the merge request / pull request** in the browser, for GitLab and GitHub, also self-hosted. Only `http` and `https` addresses open.
 
@@ -184,17 +184,22 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 | Sort branches by (last changed / name) | last changed |
 | Pictures of authors (host and Gravatar / only the host / only initials) | host and Gravatar |
 | Name and email for commits | from Git's configuration |
+| Worktree button always there | off |
+| Confirmations, each on its own (FR-O4) | all on |
+| Changes when switching branches (ask / bring / stash and leave) | ask |
+| Warning for long summaries | on |
 
 - FR-O1: Editors are found as in Desktop Plus, through the installed programs in the registry: Zed, Visual Studio Code, Cursor, JetBrains Rider and others. Visual Studio is found too.
 - FR-O2: The editor can be set per repository.
 - FR-O3: Settings live in `%APPDATA%\runnel`. A corrupt file falls back to the defaults and logs a warning. Writes go to a temporary file that is then swapped in.
+- FR-O4: These confirmations can be switched off in the options, and all but the first also in the question itself: removing a repository, discarding changes, discarding them for good, discarding a stash, force pushing, removing a worktree, committing changes hidden by the filter. Discarding everything at once and removing a worktree with changes in it always ask.
 
 ### 4.15 People
 
 - FR-A1: Authors have a circle with a picture, or with their initials on a colour made from their name. Initials are there at once; pictures replace them in the background.
 - FR-A2: Pictures are looked up by email without signing in: first where the repository is hosted (GitHub, GitLab, also self-hosted), then at Gravatar. No password or token is ever sent. Those found, and that there is none, are kept on disk for some days.
 - FR-A3: A setting: all sources, only the host of the repository, or only initials. The README says what is sent and where.
-- FR-A4: Co-authors can be added below the commit message, suggested from the authors in the history. They become `Co-Authored-By` lines. The history shows them with their commit.
+- FR-A4: Co-authors can be added in a field below the commit message, which its button opens and which stays; they are suggested from the authors in the history. They become `Co-Authored-By` lines. The history shows them with their commit.
 
 ## 5. UI
 
@@ -223,7 +228,7 @@ As in Desktop Plus.
 | Ctrl+T / Ctrl+B / Ctrl+Alt+W | Repository / branch / worktree list |
 | Ctrl+G | Go to the commit summary |
 | Ctrl+Enter | Commit |
-| Ctrl+F / Ctrl+L | Find / filter changes |
+| Ctrl+F / Ctrl+L | Find in the diff / filter changes, or search commits in the history |
 | Ctrl+H | Show or hide stashes |
 | Ctrl+P / Ctrl+Shift+P / Ctrl+Shift+T | Push / pull / fetch |
 | Ctrl+Shift+N / Ctrl+Shift+R / Ctrl+Shift+D | New / rename / delete branch |
@@ -307,6 +312,7 @@ As in Desktop Plus.
 | M7 | Side by side, syntax colours, image diff | §4.5 |
 | M8 | Status in the repository list, Pull all, background fetch, options | §4.1, §4.14; G8 passes |
 | M9 | Installer, comparison, full parity run, README | All goals pass in `publish.sh`; no open parity defects |
+| M10 | Feedback on 0.4.0: details of text, scrolling, dialogs, options and lists | Looks and feels like Desktop Plus, side by side in both themes |
 
 If a budget can't be met, work stops until a different approach is agreed.
 
@@ -516,6 +522,23 @@ The final comparison, medians of 5 runs of `tools/compare-clients.ps1`, `git sta
 - Runnel beats both on launch, memory and size. What they can do and Runnel can't is in the README.
 - The installer was tested with the released versions 0.2.0 and 0.3.0: install, start, update while Runnel is open, uninstall. Every update emptied the folder with the logs and the pictures of authors, so they moved to `runnel-data`.
 
+### M10
+
+0.4.0 was built again and measured in turns with M10, twice each, because the computer was slower than on the day of M9.
+
+| Goal | M10 | 0.4.0, same day |
+|---|---|---|
+| G1 | 36 to 40 ms | 46 to 59 ms |
+| G3 | first commits 37 ms after the click, `git log` alone 31 ms | 35 ms, 36 ms |
+| G4 | 20 to 24 ms for 95% of the switches | 11 to 19 ms |
+| G6 | 8 to 12 ms for the history | 7 to 8 ms |
+| G7 | 19 MB | 19 MB |
+| G8 | 0 ms in 10 s | 0 to 16 ms |
+| G9 | 4.6 MB | 4.4 MB |
+
+- Text is measured on a picture of the same kind as that of the window. Without one GDI gives other widths than it draws with.
+- Lists glide in step with the screen instead of a timer. In the list of repositories only the list is drawn again: 5 ms for 95% of the frames instead of 11 ms.
+
 ## 13. Open questions
 
 None.
@@ -525,7 +548,7 @@ None.
 - Git CLI is the performance reference; SourceGit and Desktop Plus are the apps to beat.
 - One window, one repository at a time, no tabs.
 - Rebase is used often, so it comes with M4 and not with the rest of rewriting in M6.
-- Other repositories are never fetched in the background. Desktop Plus refreshes all of them every 15 minutes.
+- Other repositories are fetched in the background every 15 minutes, as in Desktop Plus. Until M10 they were not.
 - No import of the repository list from Desktop Plus (FR-R3 instead).
 - Staging in a terminal is overruled by the ticks (FR-M2).
 - Not in v1: comparing with another branch, and "squash and merge" of a whole branch. Squashing commits before a merge request is FR-E3.

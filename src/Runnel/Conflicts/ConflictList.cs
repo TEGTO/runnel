@@ -129,14 +129,14 @@ internal sealed class ConflictList(Func<ConflictState> state, ConflictActions ac
         }
     }
 
-    public override void Scroll(int rows) => _rows.ScrollTo(_rows.Y + (rows * _rows.RowHeight));
+    public override void Scroll(int pixels) => _rows.ScrollTo(_rows.Y + pixels);
 
     private void DrawFile(Canvas canvas, ConflictState now, int index, Rectangle row, bool hasFocus)
     {
         var (file, palette) = (now.Files[index], canvas.Palette);
         var isDone = now.IsDone(file);
         var line = canvas.Scaled(18);
-        canvas.Icon(Icons.Code, new Rectangle(row.X, row.Y, canvas.Scaled(Icons.Side), line), palette.Text);
+        canvas.Icon(Icons.CodeFile, new Rectangle(row.X, row.Y, canvas.Scaled(Icons.Side), line), palette.Text);
         var right = isDone ? DrawDone(canvas, now, file, row, hasFocus) : DrawButtons(canvas, file, row, hasFocus, index);
         var text = Rectangle.FromLTRB(row.Left + canvas.Scaled(TextLeft), row.Top, right - canvas.Scaled(10), row.Top + line);
         canvas.Fonts.Text.Draw(canvas.Dc, file.Path.Replace('/', '\\'), text, palette.Text, DRAW_TEXT_FORMAT.DT_PATH_ELLIPSIS);

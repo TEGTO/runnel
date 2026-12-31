@@ -1,6 +1,7 @@
 using Runnel.Branches;
 using Runnel.Git;
 using Runnel.People;
+using Runnel.Settings;
 using System.Drawing;
 
 namespace Runnel.Window;
@@ -47,11 +48,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        Ask($"{name} will require force push", [new TextLines($"Are you sure you want to {char.ToLowerInvariant(name[0])}{name[1..]}?"), new TextLines("Some of these commits are on the remote already. Afterwards you have to force push the branch, which changes its history for everybody who works on it.")], answer, _ =>
-        {
-            ClosePopup();
-            go();
-        }, width: 450, isDangerous: true).AnswerWidth = 140;
+        Confirm(Prompts.ForcePush, $"{name} will require force push", [new TextLines($"Are you sure you want to {char.ToLowerInvariant(name[0])}{name[1..]}?"), new TextLines("Some of these commits are on the remote already. Afterwards you have to force push the branch, which changes its history for everybody who works on it.")], answer, go, width: 450, answerWidth: 140);
     }
 
     // Git doesn't start with changes in files that it may have to write.
@@ -168,8 +165,8 @@ internal sealed partial class MainWindow
         var branches = _branches!;
         var main = branches.Default is { } local ? branches.UpstreamOf(local) ?? local : CurrentBranch!;
         var name = new TextField("Name", typed);
-        var correction = new TextLines(() => RefName.For(name.Value) is { Length: > 0 } allowed && allowed != name.Value.Trim() ? $"Will be created as {allowed}" : string.Empty, isWarning: true);
-        var isTaken = new TextLines(() => IsTaken() ? $"A branch named {RefName.For(name.Value)} already exists." : string.Empty, isWarning: true);
+        var correction = Corrected(name, RefName.For, "created as");
+        var isTaken = new TextLines(() => IsTaken() ? $"A branch named {RefName.For(name.Value)} already exists." : string.Empty) { IsProblem = true };
         Ask("Cherry-pick to new branch", [name, correction, isTaken, new RichLines($"The new branch will start at *{main.Name}* and get *{Count(commits.Count, "commit")}*.")], "Create branch", _ =>
         {
             var chosen = RefName.For(name.Value);
@@ -285,7 +282,16 @@ internal sealed partial class MainWindow
     {
         if (_popup is BranchPopup)
         {
-            _ = HotAt(at)?.Press?.Invoke(at);
+            var area = at.Y >= Toolbar.Bottom96 * _dpiScale ? HotAt(at) : null;
+            if (area?.Press is { } press)
+            {
+                _ = press(at);
+            }
+            else
+            {
+                ClosePopup();
+            }
+
             Redraw();
         }
     }

@@ -5,14 +5,16 @@ using Windows.Win32.Graphics.Gdi;
 
 namespace Runnel.People;
 
-// Who else has made the next commit: a filter with the authors of the history below it. Place is where the message is typed, which it covers. Sizes are for 96 dpi.
+// Who else has made the next commit: the authors of the history who match what is typed, above the field for that. Place is where that is in the panel. Sizes are for 96 dpi.
 internal sealed class CoAuthorPopup : Popup
 {
     private const int Width = 330;
     private const int MostHeight = 300;
     private const int Padding = 10;
-    private const int FieldHeight = 25;
+    private const int Edge = 6;
+    private const int HelpHeight = 74;
     private const int RowHeight = 30;
+    public const string Hint = "Name or email";
 
     private readonly PopupHost _host;
     private readonly Func<Rectangle> _place;
@@ -24,7 +26,7 @@ internal sealed class CoAuthorPopup : Popup
     public CoAuthorPopup(PopupHost host, IReadOnlyList<Person> people, Func<Rectangle> place, Action<Person> choose)
     {
         (_host, _people, _place, _choose) = (host, people, place, choose);
-        Edit = new InlineEdit(host.Window, "Name or email", Key);
+        Edit = new InlineEdit(host.Window, Hint, Key);
         Rows = people;
         Edit.Focus();
     }
@@ -69,25 +71,24 @@ internal sealed class CoAuthorPopup : Popup
         }
     }
 
-    public override void Scroll(int rows)
+    public override void Scroll(int pixels)
     {
-        _list.ScrollTo(_list.Y + (rows * _list.RowHeight));
+        _list.ScrollTo(_list.Y + pixels);
         _host.Redraw();
     }
 
     public override void Draw(Canvas canvas, Rectangle window)
     {
         var (palette, place, padding) = (canvas.Palette, _place(), canvas.Scaled(Padding));
-        var box = new Rectangle(place.X, place.Bottom - canvas.Scaled(MostHeight), Math.Max(place.Width, canvas.Scaled(Width)), canvas.Scaled(MostHeight));
+        var height = canvas.Scaled(Rows.Count == 0 ? HelpHeight : Math.Min(MostHeight, (Rows.Count * RowHeight) + (2 * Edge)));
+        var box = new Rectangle(place.X, place.Y - canvas.Scaled(Edge) - height, canvas.Scaled(Width), height);
         _ = canvas.Area(window, _host.Close);
         _ = canvas.Area(new HotArea(box));
-        canvas.RoundBox(box, 6, palette.Background, palette.FieldBorder);
-        var field = new Rectangle(box.X + padding, box.Y + padding, box.Width - (2 * padding), canvas.Scaled(FieldHeight));
-        canvas.Field(field, hasFocus: true);
-        _ = canvas.Area(field, Edit.Focus);
-        Edit.Place(Rectangle.Inflate(field, -canvas.Scaled(5), 0), canvas.Fonts.Text);
+        canvas.Panel(box);
+        _ = canvas.Area(place, Edit.Return);
+        Edit.Place(place, canvas.Fonts.Text);
         var line = canvas.Scaled(1);
-        var rows = Rectangle.FromLTRB(box.Left + line, field.Bottom + padding, box.Right - line, box.Bottom - canvas.Scaled(6));
+        var rows = Rectangle.FromLTRB(box.Left + line, box.Top + canvas.Scaled(Edge), box.Right - line, box.Bottom - canvas.Scaled(Edge));
         if (Rows.Count == 0)
         {
             canvas.Fonts.Text.DrawLines(canvas.Dc, _people.Count == 0 && Edit.Text.Length == 0 ? "Nobody else was found in the history.\nType a name and an address:\nName <name@example.com>" : "Nobody found.\nAdd somebody new with name and address:\nName <name@example.com>", Rectangle.Inflate(rows, -padding, 0), palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);

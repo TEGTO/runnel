@@ -61,7 +61,7 @@ internal sealed partial class RepositoryReader(GitRunner git, string root)
         }
 
         // Git says nothing at all about a file in which only whitespace has changed. Lines are chosen for a commit by their place, and here some are missing.
-        return diff with { HasChoice = false, Note = output.Text.Length == 0 ? "Only whitespace changes found." : diff.Note };
+        return diff with { HasChoice = false, HidesWhitespace = true, Note = output.Text.Length == 0 ? "Only whitespace changes found" : diff.Note };
     }
 
     public static string[] DiffArguments(ChangedFile file, string? head, string? to = null, bool hidesWhitespace = false)

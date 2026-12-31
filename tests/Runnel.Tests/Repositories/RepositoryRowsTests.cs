@@ -10,13 +10,14 @@ public sealed class RepositoryRowsTests
         Repository[] all =
         [
             new(@"C:\r\loose"),
-            new(@"C:\r\zeta", "gitlab.example/team"),
-            new(@"C:\r\Alpha", "gitlab.example/team"),
-            new(@"C:\r\named", "gitlab.example/team", "Work"),
-            new(@"C:\r\top", "gitlab.example/team", "Work", IsPinned: true),
+            new(@"C:\r\elsewhere", "gitlab.example/team"),
+            new(@"C:\r\zeta", "github.com/team"),
+            new(@"C:\r\Alpha", "github.com/team"),
+            new(@"C:\r\named", "github.com/team", "Work"),
+            new(@"C:\r\top", "github.com/team", "Work", IsPinned: true),
         ];
 
-        Assert.That(Titles(all), Is.EqualTo(["Pinned", "-top", "Work", "-named", "gitlab.example/team", "-Alpha", "-zeta", "Other", "-loose"]));
+        Assert.That(Titles(all), Is.EqualTo(["Pinned", "-top", "Work", "-named", "team", "-Alpha", "-zeta", "Other", "-elsewhere", "-loose"]));
     }
 
     [Test]
@@ -34,6 +35,11 @@ public sealed class RepositoryRowsTests
     public void Build_Filter_FindsPartsAndThenLettersInOrder(string filter, string[] expected) =>
         Assert.That(Titles([new(@"C:\r\MyApp"), new(@"C:\r\server")], filter), Is.EqualTo(expected));
 
+    [TestCase("", new[] { "Other" })]
+    [TestCase("app", new[] { "Other", "-MyApp" })]
+    public void Build_ClosedGroup_ShowsOnlyItsNameUntilSomethingIsLookedFor(string filter, string[] expected) =>
+        Assert.That(Titles([new(@"C:\r\MyApp"), new(@"C:\r\server")], filter, closed: "Other"), Is.EqualTo(expected));
+
     [Test]
     public void Build_SameNameTwice_TellsTheirFoldersApart()
     {
@@ -42,6 +48,6 @@ public sealed class RepositoryRowsTests
         Assert.That(rows.Skip(1).Select(r => r.Prefix), Is.EqualTo([@"one\", @"two\", string.Empty]));
     }
 
-    private static string[] Titles(IReadOnlyList<Repository> all, string filter = "", string? current = null) =>
-        [.. RepositoryRows.Build(all, filter, current).Select(r => (r.Repository == null ? string.Empty : "-") + r.Title)];
+    private static string[] Titles(IReadOnlyList<Repository> all, string filter = "", string? current = null, string closed = "") =>
+        [.. RepositoryRows.Build(all, filter, current, new HashSet<string> { closed }).Select(r => (r.Repository == null ? string.Empty : "-") + r.Title)];
 }

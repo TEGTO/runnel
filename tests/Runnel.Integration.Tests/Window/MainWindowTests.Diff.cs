@@ -112,7 +112,7 @@ public sealed partial class MainWindowTests
         var top = Changes.Diff.Rows.Top(row) / Scale;
         ChooseFromMenu(257, FirstDiffRow + top + 10, KeyDown);
         var question = _window.Popup is Runnel.Window.Dialog;
-        Press(KeyTab);
+        Press(KeyTab, KeyShift);
         _ = PixelAt(Client(1, 1));
         Press(KeyEnter);
         PumpUntil(() => !Changes.IsBusy && File.ReadAllText(Path.Combine(repository.Root, "file 00.txt")) == before);

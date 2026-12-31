@@ -27,10 +27,24 @@ internal sealed record HistoryActions
 
     public Action<ChangedFile, Point> ShowFileMenu { get; init; } = (_, _) => { };
 
+    // At 96 dpi.
+    public Func<int> FilesWidth { get; init; } = () => CommittedFiles.UsualWidth;
+
+    public Action<int> ResizeFiles { get; init; } = _ => { };
+
+    // In the editor.
+    public Action<ChangedFile> Open { get; init; } = _ => { };
+
+    public Func<ChangedFile, Action?> Explore { get; init; } = _ => null;
+
+    // The name of the current one.
+    public Func<string?> Branch { get; init; } = () => null;
+
     // Tags that go with the next push.
     public Func<IReadOnlyList<string>> NewTags { get; init; } = () => [];
 
-    public Action<string> Copy { get; init; } = _ => { };
+    // The hash of a commit, by a button that is there.
+    public Action<string, Rectangle> Copy { get; init; } = (_, _) => { };
 
     // Whether commits can be moved to another place in the list.
     public Func<bool> CanMove { get; init; } = () => false;
@@ -69,6 +83,8 @@ internal sealed partial class HistoryView : IDisposable
     // The rows on screen are still those of the request before.
     private bool _isOutdated;
     private bool _hasMore;
+    // Where the list was before it was read anew.
+    private double? _scrolled;
     private bool _isLoading;
     private int _cursor = -1;
     private int _anchor = -1;
@@ -80,7 +96,7 @@ internal sealed partial class HistoryView : IDisposable
     public HistoryView(HistoryActions actions)
     {
         _actions = actions;
-        _files = new CommittedFiles(new CommittedActions(_actions.Diff, _actions.ReadDiff, () => (_isInFiles, _hasFocus) = (true, true), _actions.ShowFileMenu, _actions.Redraw), "No files in commit");
+        _files = new CommittedFiles(new CommittedActions(_actions.Diff, _actions.ReadDiff, _actions.ShowFileMenu, _actions.Redraw) { Open = _actions.Open, Explore = _actions.Explore, Width = _actions.FilesWidth, Resize = _actions.ResizeFiles }, "No files in commit") { Chosen = () => (_isInFiles, _hasFocus) = (true, true) };
     }
 
     public RowList Rows { get; } = new();
@@ -186,6 +202,7 @@ internal sealed partial class HistoryView : IDisposable
         if (_isOutdated)
         {
             StopMoving();
+            _scrolled = Rows.Y;
             ForgetRows();
         }
 
@@ -201,6 +218,13 @@ internal sealed partial class HistoryView : IDisposable
         }
 
         Rows.Layout(_commits.Count, Rows.RowHeight, Rows.View);
+        if (_scrolled is { } y)
+        {
+            // Comes in parts, and the first ones may not reach that far.
+            Rows.ScrollTo(y);
+            _scrolled = read.IsLast ? null : y;
+        }
+
         // More at the end changes nothing for those above.
         if (read.Request.Skip == 0)
         {
@@ -268,19 +292,18 @@ internal sealed partial class HistoryView : IDisposable
     }
 
     // Whether only the diff moved.
-    public bool Scroll(Point at, int rows)
+    public bool Scroll(Point at, int pixels)
     {
         if (_messageArea.Contains(at))
         {
-            _description = Math.Max(0, _description + rows);
+            _description = Math.Max(0, _description + pixels);
             return false;
         }
 
-        var list = _listArea.Contains(at) ? Rows : _files.ListAt(at) ?? Diff.Rows;
-        // A commit is as high as several lines.
-        list.ScrollTo(list.Y + (rows * list.RowHeight / (list == Rows ? 2 : 1)));
+        var list = _listArea.Contains(at) ? Rows : _files.ListAt(at);
+        list?.ScrollTo(list.Y + pixels);
         ReadMore();
-        return list == Diff.Rows;
+        return list == null || list == Diff.Rows;
     }
 
     public void ScrollDiff(double y) => Diff.Rows.ScrollTo(y);

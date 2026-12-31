@@ -18,6 +18,29 @@ internal enum PictureSource
     None,
 }
 
+// Questions that can be switched off.
+[Flags]
+internal enum Prompts
+{
+    None = 0,
+    RemoveRepository = 1,
+    Discard = 2,
+    DiscardForGood = 4,
+    DropStash = 8,
+    ForcePush = 16,
+    DeleteWorktree = 32,
+    CommitHidden = 64,
+    All = 127,
+}
+
+// What becomes of changes when another branch is checked out.
+internal enum ChangesOnSwitch
+{
+    Ask,
+    Bring,
+    Leave,
+}
+
 // In pixels, as Windows counts them for a window that is not maximized, also while it is.
 internal sealed record WindowPlace(int X, int Y, int Width, int Height, bool IsMaximized);
 
@@ -30,6 +53,9 @@ internal sealed record AppSettings
 
     // Of the list of changes, at 96 dpi.
     public int SidebarWidth { get; init; } = 250;
+
+    // Of the files of a commit or a stash.
+    public int FilesWidth { get; init; } = 250;
 
     // Changed files as folders instead of a list.
     public bool IsTree { get; init; }
@@ -57,7 +83,17 @@ internal sealed record AppSettings
     // In the lists of branches, instead of the last changed first.
     public bool SortsBranchesByName { get; init; }
 
+    // The button for them in the toolbar, also when there is only one.
+    public bool AlwaysShowsWorktrees { get; init; }
+
     public PictureSource Pictures { get; init; } = PictureSource.All;
+
+    // Those that the user doesn't want to see any more.
+    public Prompts Skipped { get; init; }
+
+    public ChangesOnSwitch OnSwitch { get; init; }
+
+    public bool WarnsOfLongSummary { get; init; } = true;
 
     public DiffOptions Diff { get; init; } = new();
 

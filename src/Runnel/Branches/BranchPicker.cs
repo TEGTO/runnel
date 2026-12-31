@@ -90,11 +90,11 @@ internal sealed class BranchPicker : IDisposable
         }
     }
 
-    public void Scroll(int rows) => _list.ScrollTo(_list.Y + (rows * _list.RowHeight));
+    public void Scroll(int pixels) => _list.ScrollTo(_list.Y + pixels);
 
     public void DrawFilter(Canvas canvas, Rectangle field, bool hasFocus)
     {
-        canvas.Field(field, hasFocus);
+        canvas.Field(field, hasFocus, isFilter: true);
         _ = canvas.Area(field, Filter.Focus);
         var glass = field with { Width = canvas.Scaled(25) };
         canvas.Icon(Icons.Glass, glass, canvas.Palette.SecondaryText);
@@ -166,7 +166,7 @@ internal sealed class BranchPicker : IDisposable
         canvas.Clip = area;
         canvas.Icon((isCurrent, isOnlyHere) switch
         {
-            (true, _) => Icons.Tick,
+            (true, false) => Icons.Tick,
             _ when elsewhere != null => Icons.Worktree,
             (_, true) => Icons.Publish,
             _ => Icons.Branch,
@@ -177,7 +177,7 @@ internal sealed class BranchPicker : IDisposable
         var right = row.Right - canvas.Scaled(side + Gap);
         var timeLeft = right - Math.Min(canvas.Fonts.Small.Measure(time) + 1, row.Width / 2);
         canvas.Fonts.Small.Draw(canvas.Dc, time, Rectangle.FromLTRB(timeLeft, row.Top, right, row.Bottom), index == Index ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
-        (isOnlyHere ? canvas.Fonts.Bold : canvas.Fonts.Text).Draw(canvas.Dc, branch.Name, Rectangle.FromLTRB(icon.Right + canvas.Scaled(Gap), row.Top, timeLeft - canvas.Scaled(Padding), row.Bottom), color, DRAW_TEXT_FORMAT.DT_LEFT);
+        NameFilter.Draw(canvas, branch.Name, Filter.Text, Rectangle.FromLTRB(icon.Right + canvas.Scaled(Gap), row.Top, timeLeft - canvas.Scaled(Padding), row.Bottom), color, isOnlyHere);
     }
 
     private int IndexOf(string? name) => name == null ? -1 : Rows.ToList().FindIndex(r => r.Branch?.Name == name);

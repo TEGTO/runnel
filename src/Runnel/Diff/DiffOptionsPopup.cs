@@ -54,7 +54,7 @@ internal sealed class DiffOptionsPopup(PopupHost host, Rectangle button, Func<Di
         var box = new Rectangle(Math.Max(0, button.Right - width), button.Bottom, width, height);
         _ = canvas.Area(window, host.Close);
         _ = canvas.Area(new HotArea(box));
-        canvas.RoundBox(box, 6, palette.Background, palette.FieldBorder);
+        canvas.Panel(box);
         var row = new Rectangle(box.X + padding, box.Y + padding, box.Width - (2 * padding), canvas.Scaled(24));
         canvas.Fonts.Heading.Draw(canvas.Dc, "Diff Options", row, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
         row = row with { Y = row.Bottom + gap, Height = line };
