@@ -63,7 +63,7 @@ internal sealed class SelectField(string label, IReadOnlyList<string> choices, i
 
     private void Open() => open(_below,
     [
-        .. _choices.Select((c, i) => new MenuItem(c.Replace("&", "&&", StringComparison.Ordinal), string.Empty, () => Choose(i), IsChecked: i == Chosen)),
+        .. _choices.Select((c, i) => new MenuItem(c, string.Empty, () => Choose(i), IsChecked: i == Chosen)),
         .. other is var (text, ask) ? [null, new(text, string.Empty, () => Add(ask()))] : Array.Empty<MenuItem?>(),
     ]);
 

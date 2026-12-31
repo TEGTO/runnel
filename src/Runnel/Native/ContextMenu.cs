@@ -58,8 +58,8 @@ internal sealed unsafe class ContextMenu(MenuLook look)
         if (item != null)
         {
             var keys = item.Keys.Length > 0 ? look.Font.Measure(item.Keys) + Scaled(KeysGap) : 0;
-            // Windows adds the width of a tick, but takes a little for its frame.
-            place->itemWidth = (uint)(look.Font.Measure(item.Text) + keys + (2 * Scaled(Side + 1)) - PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXMENUCHECK));
+            // Windows adds the width of a tick, but takes a little for its frame. How much depends on its version and the scale, so there is some room left.
+            place->itemWidth = (uint)(look.Font.Measure(item.Text) + keys + (2 * Scaled(Side + 3)) - PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXMENUCHECK));
         }
     }
 
