@@ -1,5 +1,6 @@
 using Runnel.Branches;
 using Runnel.Git;
+using Runnel.People;
 using System.Drawing;
 
 namespace Runnel.Window;
@@ -217,9 +218,11 @@ internal sealed partial class MainWindow
                 return;
             }
 
-            var first = messages[0].Split('\n', 2);
+            // Only at its end do the hosts see who else has made a commit.
+            var parts = messages.Select(Trailers.Split).ToList();
+            var first = parts[0].Text.Split('\n', 2);
             var summary = new TextField("Summary", first[0]);
-            var description = new TextArea("Description", string.Join("\n\n", messages.Skip(1).Prepend(first.ElementAtOrDefault(1) ?? string.Empty).Select(m => m.Trim()).Where(m => m.Length > 0)));
+            var description = new TextArea("Description", Trailers.Append(string.Join("\n\n", parts.Skip(1).Select(p => p.Text).Prepend(first.ElementAtOrDefault(1) ?? string.Empty).Select(m => m.Trim()).Where(m => m.Length > 0)), Trailers.Distinct(parts.SelectMany(p => p.CoAuthors))).Trim());
             var count = others.Count + 1;
             var dialog = Ask($"Squash {count} commits", [summary, description], $"Squash {count} commits", _ =>
             {

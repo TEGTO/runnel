@@ -19,6 +19,7 @@ internal static class SettingsStore
         json.WriteBoolean(nameof(AppSettings.ShowsAllBranches), settings.ShowsAllBranches);
         json.WriteString(nameof(AppSettings.Editor), settings.Editor);
         json.WriteBoolean(nameof(AppSettings.SortsBranchesByName), settings.SortsBranchesByName);
+        json.WriteString(nameof(AppSettings.Pictures), settings.Pictures.ToString());
         if (settings.Window is { } window)
         {
             json.WriteStartObject(nameof(AppSettings.Window));
@@ -51,6 +52,7 @@ internal static class SettingsStore
                 ShowsAllBranches = JsonFile.Flag(json, nameof(AppSettings.ShowsAllBranches)) ?? defaults.ShowsAllBranches,
                 Editor = JsonFile.Text(json, nameof(AppSettings.Editor)),
                 SortsBranchesByName = JsonFile.Flag(json, nameof(AppSettings.SortsBranchesByName)) ?? defaults.SortsBranchesByName,
+                Pictures = JsonFile.Name<PictureSource>(json, nameof(AppSettings.Pictures)) ?? defaults.Pictures,
                 Window = ReadWindow(json),
             };
     }

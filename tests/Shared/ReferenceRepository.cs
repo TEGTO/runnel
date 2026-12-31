@@ -6,6 +6,7 @@ namespace Runnel.Tests.Shared;
 // The repository the budgets are measured with: 6,500 commits, 5,200 files, 100 branches, and 60 changed files in its folder.
 internal static class ReferenceRepository
 {
+    public const int Authors = 12;
     public const int ChangedFiles = 60;
     private const int Commits = 6500;
     private const int Files = 5200;
@@ -55,7 +56,7 @@ internal static class ReferenceRepository
         using var writer = new StreamWriter(output, new UTF8Encoding(false), leaveOpen: true) { NewLine = "\n" };
         for (var commit = 0; commit < Commits; commit++)
         {
-            Write(writer, $"commit refs/heads/main\nmark :{commit + 1}\ncommitter Author {commit % 12} <author{commit % 12}@example.com> {1700000000 + (commit * 3600)} +0000\n");
+            Write(writer, $"commit refs/heads/main\nmark :{commit + 1}\ncommitter Author {commit % Authors} <author{commit % Authors}@example.com> {1700000000 + (commit * 3600)} +0000\n");
             WriteData(writer, $"feat: change number {commit}\n\nWhy it was made.\n");
             if (commit > 0)
             {

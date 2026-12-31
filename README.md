@@ -6,7 +6,16 @@
 
 A small, fast Git client for Windows that looks like [Desktop Plus](https://github.com/desktop-plus/desktop-plus). One native exe that works through the Git you have installed: no account, no telemetry.
 
-**Status:** early development. So far it keeps a list of your repositories, commits changes down to single lines, fetches, pulls, pushes and clones, works with branches, helps to resolve conflicts, shows and searches the history, also as a graph, rewrites it, and knows stashes and worktrees. Side-by-side diffs and syntax colours come next. What it will do is in [docs/PRD.md](docs/PRD.md).
+**Status:** early development. So far it keeps a list of your repositories, commits changes down to single lines, fetches, pulls, pushes and clones, works with branches, helps to resolve conflicts, shows and searches the history, also as a graph, rewrites it, and knows stashes, worktrees and co-authors. Side-by-side diffs and syntax colours come next. What it will do is in [docs/PRD.md](docs/PRD.md).
+
+## Pictures of authors
+
+Runnel shows a picture beside each author. To find it, it sends the email address of the author, but never a password, a token or a cookie:
+
+- to the host of the repository. GitHub (`avatars.githubusercontent.com`) and GitLab, also your own, get the address as it is. They know it already if the commits were pushed there.
+- to [Gravatar](https://gravatar.com) if the host has no picture. It gets only a SHA-256 hash of the address, from which an address can still be guessed.
+
+What was found, and that there is nothing, is kept for 7 days in `%LOCALAPPDATA%\runnel\pictures`. **File > Options** limits this to the host of the repository, or turns it off: then there are only initials, and Runnel connects to nothing but your Git remotes.
 
 ## Build it yourself
 

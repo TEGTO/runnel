@@ -89,7 +89,9 @@ internal sealed partial class MainWindow
         _history.Clear();
         _changes.Restore(worker == null ? null : _known.GetValueOrDefault(path));
         var draft = _services.Book.Find(path);
-        _changes.Panel!.Load(draft?.Summary ?? string.Empty, draft?.Description ?? string.Empty);
+        _changes.Panel!.Load(draft == null ? Draft.Empty : new Draft(draft.Summary, draft.Description, draft.CoAuthors));
+        _changes.Panel.Author = null;
+        ForgetPeople();
         _changes.IsBusy = path == _writingIn;
         if (worker == null)
         {
@@ -193,6 +195,10 @@ internal sealed partial class MainWindow
                     break;
                 case LastCommitRead read:
                     _changes.Last = read.Commit;
+                    Redraw();
+                    break;
+                case IdentityRead read:
+                    _changes.Panel!.Author = read.Author;
                     Redraw();
                     break;
                 case BranchesRead read:

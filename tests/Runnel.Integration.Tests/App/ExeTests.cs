@@ -56,7 +56,8 @@ public sealed class ExeTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exit, Is.Zero);
-            Assert.That(Directory.EnumerateFileSystemEntries(_home.Path), Is.Empty);
+            // Which the test has put there.
+            Assert.That(Directory.EnumerateFileSystemEntries(_home.Path).Select(Path.GetFileName), Is.EqualTo(["settings.json"]));
         }
     }
 

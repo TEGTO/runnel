@@ -182,6 +182,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 | Changes as a folder tree | off |
 | Update from the default branch by (merge / rebase) | merge |
 | Sort branches by (last changed / name) | last changed |
+| Pictures of authors (host and Gravatar / only the host / only initials) | host and Gravatar |
 | Name and email for commits | from Git's configuration |
 
 - FR-O1: Editors are found as in Desktop Plus, through the installed programs in the registry: Zed, Visual Studio Code, Cursor, JetBrains Rider and others. Visual Studio is found too.
@@ -430,6 +431,25 @@ With stashes, worktrees and rewriting. From the release build, on slower hardwar
 
 - The history shows its first rows about 5 ms earlier than in M5: `git log` starts before the Git that finds out what is not pushed.
 - The test for G3 looked for the rows with `PrintWindow`, which waits for the screen and rounded every time up. It reads what is painted now; M5 was measured again with it.
+
+### M6b
+
+With pictures of authors and co-authors, on faster hardware than M6, whose build was measured again beside it, in turns:
+
+| Goal | M6b | M6 |
+|---|---|---|
+| G1 | 44 ms | |
+| G2 | 83 ms; `git status` alone 59 ms | |
+| G3 | First commits 35 to 36 ms after the click in turns with M6, 31 to 39 ms in all runs; `git log` alone 31 to 34 ms | 33 to 37 ms |
+| G4 | 12 to 21 ms for 95% of the switches | |
+| G5 | 6 ms for 95% of frames while selecting files | |
+| G6 | 9 ms for the history, 3 ms for the diff | |
+| G7 | 19 MB, after scrolling through a history where everybody has a picture | |
+| G8 | 16 ms in 10 s, the smallest step that Windows counts | |
+| G9 | 3.9 MB | 3.8 MB |
+
+- Pictures come from disk while measuring, so neither the network nor its delay is in the numbers.
+- WinHTTP and the decoder of Windows are used: the client of .NET would add several MB.
 
 ## 13. Open questions
 

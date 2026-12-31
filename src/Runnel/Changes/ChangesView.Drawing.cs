@@ -47,7 +47,7 @@ internal sealed partial class ChangesView
         var side = area with { Width = canvas.Scaled(sidebarWidth) - line };
         var tabs = side with { Height = canvas.Scaled(RowHeight) };
         var header = tabs with { Y = tabs.Bottom, Height = canvas.Scaled(ListHeaderHeight) };
-        var panel = side with { Y = side.Bottom - (Panel?.HeightFor(canvas) ?? 0) };
+        var panel = side with { Y = side.Bottom - (Panel?.HeightFor(canvas, side.Width) ?? 0) };
         panel.Height = side.Bottom - panel.Y;
         _list = Rectangle.FromLTRB(side.Left, header.Bottom, side.Right, panel.Top - HeightOfStashes(canvas));
         var right = Rectangle.FromLTRB(side.Right + line, area.Top, area.Right, area.Bottom);

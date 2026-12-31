@@ -3,6 +3,7 @@ using Runnel.Changes;
 using Runnel.Git;
 using Runnel.History;
 using Runnel.Native;
+using Runnel.People;
 using Runnel.Remotes;
 using Runnel.Repositories;
 using Runnel.Settings;
@@ -24,6 +25,9 @@ internal sealed record WindowServices(Action<AppSettings> Save, RepositoryBook B
 
     // Only for addresses that Runnel has built itself.
     public Action<string> OpenPage { get; init; } = page => Shell.Open(page);
+
+    // Null when no pictures of people are wanted at all.
+    public Func<string, string?, PictureSource, byte[]?>? FindPicture { get; init; }
 
     // Where the program that Git asks can find this window.
     public string? QuestionAddress { get; init; }
@@ -50,6 +54,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     public MainWindow(AppSettings settings, WindowServices services)
     {
         (_settings, _services, _palette) = (settings, services, Palette.For(settings.Theme));
+        _pictures = services.FindPicture is { } find ? new Pictures(find, Post, Redraw) : null;
         var bounds = new Rectangle(PInvoke.CW_USEDEFAULT, PInvoke.CW_USEDEFAULT, MinWidth, MinHeight);
         _window = new NativeWindow("Runnel.Main", new WindowOptions(Style: WINDOW_STYLE.WS_OVERLAPPEDWINDOW | WINDOW_STYLE.WS_CLIPCHILDREN, Bounds: bounds), OnMessage);
         _dpiScale = PInvoke.GetDpiForWindow(Handle) / 96f;
@@ -73,6 +78,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             ReadStashDiff = ReadDiff,
             ShowStashFileMenu = (file, at) => Choose(at, ItemsFor(file)),
             Suggestions = () => Suggestions,
+            AddCoAuthor = AskForCoAuthor,
         })
         { IsTree = settings.IsTree };
         _changes.Attach(Handle, Key);
@@ -270,7 +276,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void Compose(DibSurface frame, bool isDiffOnly)
     {
-        var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _popup == null ? _mouse : null) { FocusedStop = _popup == null ? _focusedStop : -1 };
+        var canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _popup == null ? _mouse : null) { FocusedStop = _popup == null ? _focusedStop : -1, Pictures = _pictures };
         if (isDiffOnly && _isHistory)
         {
             _history.DrawDiff(canvas);
@@ -289,7 +295,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             if (_popup != null)
             {
                 // Its own areas are the only ones that count.
-                canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse);
+                canvas = new Canvas(frame, _dpiScale, _palette, _fonts, _mouse) { Pictures = _pictures };
                 _popup.Draw(canvas, window);
             }
 

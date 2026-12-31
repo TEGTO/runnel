@@ -51,6 +51,8 @@ internal sealed record ChangesActions
 
     public Action<ChangedFile, Point> ShowStashFileMenu { get; init; } = (_, _) => { };
 
+    public Action AddCoAuthor { get; init; } = () => { };
+
     public Func<IReadOnlyList<Suggestion>> Suggestions { get; init; } = () => [];
 }
 
@@ -152,7 +154,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
 
     public void Attach(HWND window, Func<int, bool> key)
     {
-        Panel = new CommitPanel(window, key, new CommitActions(actions.Commit, actions.Undo, actions.Redraw));
+        Panel = new CommitPanel(window, key, new CommitActions(actions.Commit, actions.Undo, actions.Redraw, actions.AddCoAuthor));
         Filter = new InlineEdit(window, "Filter", key);
         HideFields();
     }

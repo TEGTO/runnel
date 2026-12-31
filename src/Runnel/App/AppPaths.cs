@@ -7,6 +7,8 @@ internal static class AppPaths
 
     public static string LogDirectory { get; } = Path.Combine(DataIn(Environment.SpecialFolder.LocalApplicationData), "logs");
 
+    public static string PictureDirectory { get; } = Path.Combine(DataIn(Environment.SpecialFolder.LocalApplicationData), "pictures");
+
     public static string SettingsFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "settings.json");
 
     public static string RepositoriesFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "repositories.json");

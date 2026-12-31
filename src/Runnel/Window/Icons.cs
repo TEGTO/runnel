@@ -44,6 +44,7 @@ internal static class Icons
     public static readonly PointF[][] Pencil = [[new(2, 14), new(2.8f, 10.8f), new(11, 2.6f), new(13.4f, 5), new(5.2f, 13.2f), new(2, 14)], [new(9.3f, 4.3f), new(11.7f, 6.7f)]];
     public static readonly PointF[][] Worktree = [Box(1.3f, 1.5f, 5.4f, 3.6f), Box(9.3f, 6.2f, 5.4f, 3.6f), Box(9.3f, 10.9f, 5.4f, 3.6f), [new(4, 5.1f), new(4, 12.7f), new(9.3f, 12.7f)], [new(4, 8), new(9.3f, 8)]];
     public static readonly PointF[][] Reset = [Arc(8, 8.5f, 5.5f, -150, 130), [new(2.8f, 2.2f), new(3.2f, 5.9f), new(6.9f, 5.6f)]];
+    public static readonly PointF[][] AddPerson = [Circle(6, 4.6f, 2.8f), [new(1, 14), new(1.2f, 12), new(2.4f, 10.4f), new(4.2f, 9.6f), new(7.8f, 9.6f), new(9.6f, 10.4f), new(10.8f, 12), new(11, 14)], [new(13, 4.5f), new(13, 9.5f)], [new(10.5f, 7), new(15.5f, 7)]];
     // Runnel's own.
     public static readonly PointF[][] Drop = [[new(8, 1.2f), .. Arc(8, 9.6f, 5, -30, 210), new(8, 1.2f)], Arc(8, 9.6f, 2.4f, 20, 100)];
 

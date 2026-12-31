@@ -93,6 +93,36 @@ public sealed class HistoryReaderTests
     }
 
     [Test]
+    public async Task Read_CoAuthors_AreKnownAndNotInTheMessage()
+    {
+        Commit("together\n\nThe text.\n\nSigned-off-by: X <x@example.com>\nCo-authored-by: Ada L <ada@example.com>\nCo-Authored-By: Test <TEST@example.com>\nCo-Authored-By: nobody", "a.txt");
+        Commit("alone", "b.txt");
+
+        var (commits, _) = await ReadAsync(new HistoryRequest(false, false, string.Empty, 0, 100));
+        var (found, _) = await ReadAsync(new HistoryRequest(false, false, "ada@", 0, 100));
+        var changes = await _reader.ReadChangesAsync(commits[1], commits[1], default);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(commits.Select(c => string.Join(", ", c.People)), Is.EqualTo(["Test <test@example.com>", "Test <test@example.com>, Ada L <ada@example.com>"]));
+            Assert.That(found.Single().People, Has.Count.EqualTo(2));
+            Assert.That(changes.Message, Is.EqualTo("The text.\n\nSigned-off-by: X <x@example.com>\nCo-Authored-By: nobody"));
+        }
+    }
+
+    [Test]
+    public async Task ReadPeople_SeveralAuthors_TheMostActiveComesFirst()
+    {
+        Commit("one", "a.txt");
+        _ = _repository.Git("commit", "-q", "--allow-empty", "-m", "two", "--author=Ada L <ada@example.com>");
+        _ = _repository.Git("commit", "-q", "--allow-empty", "-m", "three", "--author=Ada Lovelace <ADA@example.com>");
+        Commit("four", "b.txt");
+        Commit("five\n\nCo-Authored-By: Bob <bob@example.com>\nCo-Authored-By: nobody", "c.txt");
+
+        Assert.That((await _reader.ReadPeopleAsync()).Select(p => p.Address.ToLowerInvariant()), Is.EqualTo(["test@example.com", "ada@example.com", "bob@example.com"]));
+    }
+
+    [Test]
     public async Task Read_SearchByHashAndLimit_StopsWhenThereIsEnough()
     {
         FillWith(100);

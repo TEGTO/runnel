@@ -37,6 +37,9 @@ tools/runnel-window.ps1           drives Runnel and takes pictures of it
 - Everything that talks to a remote is in `RemoteClient` and runs through `MainWindow.StartSync`: beside commits, one per repository, can be cancelled. It must not touch files or the index; pull is a fetch followed by `git pull .`.
 - Git and SSH ask through Runnel itself (`App/Questions`): they start the exe with the question, which goes through a pipe to the window. Nothing is stored or logged.
 - The history: `HistoryReader` streams `git log` in parts; `CommitGraph` works out the lanes one commit after another; `HistoryView` is the counterpart of `ChangesView`. It is read again only when `BranchList.Fingerprint` or HEAD is another one.
+- People: `Avatars` draws them through `Canvas.Pictures`; `Pictures` has what is in memory, `PictureFinder` asks the hosts and keeps files. No lookup before the host of the open repository is known. In tests nothing is looked up: `WindowServices.FindPicture` is null, and `RunnelProcess` turns it off. Never send a real address while testing.
+- Window tests run without the manifest, so with the old edit box of Windows. How a text field scrolls can only be seen in `Runnel.exe`: check it with a picture.
+- HTTP goes through `Native/Web` (WinHTTP); `HttpClient` would add several MB.
 - Reads of which only the last one counts go through `Latest`: diffs, histories, the files of a commit.
 - What has stopped halfway is `MainWindow.Stopped`. While it is set, branches can't be changed, and committing opens the window with the conflicts.
 - The line below the toolbar is `MainWindow.Notice`; `Tell` shows news for 5 seconds.

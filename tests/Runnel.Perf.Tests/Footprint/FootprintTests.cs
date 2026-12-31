@@ -1,5 +1,7 @@
 using Runnel.Git;
 using Runnel.Native;
+using Runnel.People;
+using Runnel.Settings;
 using Runnel.Tests.Shared;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -39,6 +41,7 @@ public sealed partial class FootprintTests
 
     private static readonly string[] StatusCommand = ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"];
 
+    private readonly byte[] _picture = CreatePicture();
     private TempFolder _home = null!;
     private string _exe = null!;
     private string _repository = null!;
@@ -57,6 +60,13 @@ public sealed partial class FootprintTests
         _exe = Path.Combine(RepoRoot(), "artifacts", "publish", "Runnel.exe");
         Assume.That(File.Exists(_exe), Is.True);
         _home = new TempFolder();
+        // Everybody has a picture, which was found already: nothing is looked up while measuring.
+        _ = _home.Write("settings.json", "{ \"Pictures\": \"All\" }"u8.ToArray());
+        var finder = new PictureFinder(Path.Combine(_home.Path, "pictures"), _ => new WebAnswer(200, _picture));
+        foreach (var address in Enumerable.Range(0, ReferenceRepository.Authors).Select(i => $"author{i}@example.com").Append(RunnelProcess.Address))
+        {
+            _ = finder.Find(address, null, PictureSource.All);
+        }
     }
 
     [TearDown]
@@ -81,6 +91,15 @@ public sealed partial class FootprintTests
             for (var i = 0; i < ReferenceRepository.ChangedFiles; i++)
             {
                 _ = SendMessageW(app.MainWindowHandle, WmKeyDown, VkDown, 0);
+                await Task.Delay(20);
+            }
+
+            // The pictures too.
+            OpenHistory(app.MainWindowHandle);
+            await Task.Delay(SettleTime);
+            for (var i = 0; i < 40; i++)
+            {
+                _ = SendMessageW(app.MainWindowHandle, WmMouseWheel, -120 << 16, ScreenPointIn(app.MainWindowHandle, 100, 400));
                 await Task.Delay(20);
             }
 
@@ -343,6 +362,18 @@ public sealed partial class FootprintTests
         git.Output.CopyTo(Stream.Null);
         _ = git.WaitForExit();
         return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+
+    // A bitmap of the size that the hosts send.
+    private static byte[] CreatePicture()
+    {
+        const int Side = 64;
+        const int Header = 54;
+        var file = new byte[Header + (Side * Side * 4)];
+        Random.Shared.NextBytes(file.AsSpan(Header));
+        "BM"u8.CopyTo(file);
+        (file[10], file[14], file[18], file[22], file[26], file[28]) = (Header, 40, Side, Side, 1, 32);
+        return file;
     }
 
     private static double Median(IEnumerable<double> values) => values.Order().ToArray() is var sorted ? sorted[sorted.Length / 2] : 0;

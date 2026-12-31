@@ -1,3 +1,4 @@
+using Runnel.People;
 using System.Globalization;
 
 namespace Runnel.Git;
@@ -8,6 +9,9 @@ internal sealed record Commit(string Hash, IReadOnlyList<string> Parents, string
     public IReadOnlyList<string> Tags { get; init; } = [];
 
     public IReadOnlyList<string> Branches { get; init; } = [];
+
+    // The author first, then who else is named in the message.
+    public IReadOnlyList<Person> People { get; init; } = [new(Author, Address)];
 
     public bool IsMerge => Parents.Count > 1;
 
@@ -32,7 +36,10 @@ internal sealed class HistoryReader(GitRunner git, string root)
     private const int MaxOutput = 64 << 20;
     // Shown as soon as they are there; the others follow.
     private const int FirstRows = 60;
-    private const int Fields = 7;
+    private const int Fields = 8;
+    private const char Between = '\x1f';
+    // Enough to find everybody who still works on it.
+    private const int MostCommits = 10_000;
     private const string TagPrefix = "tag: refs/tags/";
     private const string BranchPrefix = "refs/heads/";
     private const string RemotePrefix = "refs/remotes/";
@@ -45,7 +52,7 @@ internal sealed class HistoryReader(GitRunner git, string root)
         // A search looks at the whole message, and reads until there is enough.
         string[] arguments =
         [
-            "log", "-z", "--no-show-signature", "--decorate=full", "--encoding=UTF-8", $"--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%D%x00{(isSearch ? "%s%n%b" : "%s")}",
+            "log", "-z", "--no-show-signature", "--decorate=full", "--encoding=UTF-8", $"--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%D%x00%(trailers:key=Co-Authored-By,valueonly,unfold,separator=%x1f)%x00{(isSearch ? "%s%n%b" : "%s")}",
             .. isSearch ? Array.Empty<string>() : [$"--skip={request.Skip}", $"--max-count={request.Count}"],
             .. request.IsGraph ? ["--topo-order"] : Array.Empty<string>(),
             .. request.IsAllBranches ? ["--branches", "--remotes", "HEAD"] : new[] { "HEAD" },
@@ -109,7 +116,7 @@ internal sealed class HistoryReader(GitRunner git, string root)
         var message = oldest == newest ? git.RunAsync(root, ["log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%b", newest.Hash], MaxOutput, cancel) : null;
         var output = await git.RunAsync(root, ChangesBetween(from ?? RepositoryReader.EmptyTree, newest.Hash), MaxOutput, cancel);
         var (files, added, deleted) = ParseChanges(RepositoryReader.Checked(output).Text);
-        return new CommitChanges(from, newest.Hash, message == null ? string.Empty : RepositoryReader.Checked(await message).Text.Trim(), files, added, deleted);
+        return new CommitChanges(from, newest.Hash, message == null ? string.Empty : Trailers.Split(RepositoryReader.Checked(await message).Text.Trim()).Text, files, added, deleted);
     }
 
     // Git keeps new files in a commit of their own, which is only there when there were any.
@@ -130,6 +137,13 @@ internal sealed class HistoryReader(GitRunner git, string root)
     {
         var output = await git.RunAsync(root, ["log", "--no-walk=unsorted", "--no-show-signature", "--encoding=UTF-8", "--format=%B%x00", .. commits], MaxOutput, CancellationToken.None);
         return [.. RepositoryReader.Checked(output).Text.Split('\0').Take(commits.Count).Select(m => m.Trim())];
+    }
+
+    // Of all branches, those with the most commits first, also those who are only co-authors.
+    public async Task<IReadOnlyList<Person>> ReadPeopleAsync()
+    {
+        var output = await git.RunAsync(root, ["shortlog", "--summary", "--numbered", "--email", "--group=author", "--group=trailer:co-authored-by", $"--max-count={MostCommits}", "--branches", "--remotes"], MaxOutput, CancellationToken.None);
+        return Trailers.Distinct(RepositoryReader.Checked(output).Text.Split('\n').Select(l => Person.Parse(l[(l.IndexOf('\t') + 1)..])).OfType<Person>());
     }
 
     private static string[] ChangesBetween(string from, string to) => ["diff", "--raw", "--numstat", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--find-renames", from, to, "--"];
@@ -168,11 +182,13 @@ internal sealed class HistoryReader(GitRunner git, string root)
     public static Commit Parse(IReadOnlyList<string> fields)
     {
         var refs = fields[5].Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(r => r.StartsWith(HeadPrefix, StringComparison.Ordinal) ? r[HeadPrefix.Length..] : r).ToList();
-        var message = fields[6].TrimStart();
+        var message = fields[7].TrimStart();
+        var coAuthors = fields[6].Split(Between, StringSplitOptions.RemoveEmptyEntries).Select(Person.Parse).OfType<Person>();
         return new Commit(fields[0], fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries), fields[2], fields[3], DateTimeOffset.FromUnixTimeSeconds(long.TryParse(fields[4], CultureInfo.InvariantCulture, out var at) ? at : 0), message.Split('\n')[0])
         {
             Tags = [.. refs.Where(r => r.StartsWith(TagPrefix, StringComparison.Ordinal)).Select(r => r[TagPrefix.Length..])],
             Branches = BranchesIn(refs),
+            People = Trailers.Distinct(coAuthors.Prepend(new Person(fields[2], fields[3]))),
         };
     }
 
@@ -188,7 +204,7 @@ internal sealed class HistoryReader(GitRunner git, string root)
         fields[0].StartsWith(search, StringComparison.OrdinalIgnoreCase)
         || fields[2].Contains(search, StringComparison.OrdinalIgnoreCase)
         || fields[3].Contains(search, StringComparison.OrdinalIgnoreCase)
-        || fields[6].Contains(search, StringComparison.OrdinalIgnoreCase)
+        || fields[7].Contains(search, StringComparison.OrdinalIgnoreCase)
         || (fields[5].Contains(TagPrefix, StringComparison.Ordinal) && Parse(fields).Tags.Any(t => t.Contains(search, StringComparison.OrdinalIgnoreCase)));
 
     private static int Number(string text) => int.TryParse(text, CultureInfo.InvariantCulture, out var number) ? number : 0;

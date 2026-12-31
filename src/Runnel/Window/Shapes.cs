@@ -32,6 +32,25 @@ internal static class Shapes
         }
     }
 
+    // Cut to a circle. The colours of the picture are multiplied by how solid they are already.
+    public static void Picture(Span<uint> pixels, Size size, Rectangle clip, Rectangle bounds, ReadOnlySpan<uint> picture)
+    {
+        var seen = Rectangle.Intersect(Rectangle.Intersect(bounds, clip), new Rectangle(Point.Empty, size));
+        for (var y = seen.Top; y < seen.Bottom; y++)
+        {
+            var row = pixels.Slice(y * size.Width, size.Width);
+            for (var x = seen.Left; x < seen.Right; x++)
+            {
+                var pixel = picture[((y - bounds.Top) * bounds.Width) + x - bounds.Left];
+                var behind = 255 - (pixel >> 24);
+                var (red, green, blue) = (Channel(pixel, row[x], 16), Channel(pixel, row[x], 8), Channel(pixel, row[x], 0));
+                row[x] = Strokes.Mix(row[x], 0xFF000000 | red | green | blue, Alpha(Inside(bounds, bounds.Width / 2f, x + 0.5f, y + 0.5f) + 0.5f));
+
+                uint Channel(uint front, uint back, int shift) => Math.Min(255, ((front >> shift) & 0xFF) + (((back >> shift) & 0xFF) * behind / 255)) << shift;
+            }
+        }
+    }
+
     // Towards black.
     public static void Dim(Span<uint> pixels, Size size, Rectangle area, float share)
     {

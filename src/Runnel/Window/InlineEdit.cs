@@ -27,6 +27,7 @@ internal sealed unsafe class InlineEdit : IDisposable
     private bool _isShown = true;
     private Rectangle _cutOut;
     private bool _isMoved;
+    private bool _hasSize;
     private HBRUSH _brush;
 
     public InlineEdit(HWND parent, string hint, Func<int, bool> key, bool isMultiLine = false, bool isSecret = false)
@@ -173,7 +174,22 @@ internal sealed unsafe class InlineEdit : IDisposable
         {
             _isMoved = false;
             _ = PInvoke.SetWindowPos(Handle, HWND.Null, _place.X, _place.Y, _place.Width, _place.Height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+            if (!_hasSize && _place.Width > 0)
+            {
+                _hasSize = true;
+                ShowBeginning();
+            }
         }
+    }
+
+    // Without a width the box has scrolled to the end of a text that was selected.
+    private void ShowBeginning()
+    {
+        int start, end;
+        _ = PInvoke.SendMessage(Handle, PInvoke.EM_GETSEL, (nuint)(&start), (nint)(&end));
+        _ = PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, 0, 0);
+        _ = PInvoke.SendMessage(Handle, PInvoke.EM_SCROLLCARET, 0, 0);
+        _ = PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, (nuint)start, end);
     }
 
     // Lets a tooltip be seen that lies over it. Hiding the box instead would take the keyboard away from it.

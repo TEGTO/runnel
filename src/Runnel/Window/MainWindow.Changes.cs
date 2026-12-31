@@ -102,11 +102,11 @@ internal sealed partial class MainWindow
             // Not what was typed for the next one while this one was running.
             if (isHere && !request.IsAmend && panel.Draft == typed)
             {
-                panel.Load(string.Empty, string.Empty);
+                panel.Load(Draft.Empty);
             }
             else if (!isHere && !request.IsAmend)
             {
-                SaveDraft(path, (string.Empty, string.Empty));
+                SaveDraft(path, Draft.Empty);
             }
 
             SaveDraft();
@@ -152,7 +152,7 @@ internal sealed partial class MainWindow
                 }
                 else
                 {
-                    SaveDraft(path, (last.Summary, last.Description));
+                    SaveDraft(path, Draft.Of(last));
                 }
             }, Undo);
         }
@@ -566,11 +566,11 @@ internal sealed partial class MainWindow
         }
     }
 
-    private void SaveDraft(string path, (string Summary, string Description) draft)
+    private void SaveDraft(string path, Draft draft)
     {
-        if (_services.Book.Find(path) is { } known && (known.Summary, known.Description) != draft)
+        if (_services.Book.Find(path) is { } known && new Draft(known.Summary, known.Description, known.CoAuthors) != draft)
         {
-            _services.Book.Replace(path, known with { Summary = draft.Summary, Description = draft.Description });
+            _services.Book.Replace(path, known with { Summary = draft.Summary, Description = draft.Description, CoAuthors = draft.CoAuthors });
         }
     }
 }

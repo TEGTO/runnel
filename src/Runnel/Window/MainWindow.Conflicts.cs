@@ -95,6 +95,7 @@ internal sealed partial class MainWindow
         }
 
         (_branches, _conflicts) = (read.Branches, read.Conflicts);
+        UsePictures();
         foreach (var path in _resolved.Keys.Where(k => _conflicts.All(c => c.Path != k)).ToList())
         {
             _ = _resolved.Remove(path);

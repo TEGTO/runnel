@@ -1,4 +1,5 @@
 using Runnel.Diff;
+using Runnel.People;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -59,6 +60,14 @@ internal sealed partial class RepositoryReader(GitRunner git, string root)
         var parents = parts[1].Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return new LastCommit(parts[0], parents.FirstOrDefault(), parents.Length > 1, DateTimeOffset.FromUnixTimeSeconds(long.Parse(parts[2], CultureInfo.InvariantCulture)),
             parts[3].TrimEnd(), Checked(await unpushed).Text.Length == 0);
+    }
+
+    // Who commits here, or null when Git doesn't know.
+    public async Task<Person?> ReadIdentityAsync(CancellationToken cancel)
+    {
+        var output = await git.RunAsync(root, ["var", "GIT_AUTHOR_IDENT"], MaxDiffBytes, cancel);
+        // "Name <address> time zone"
+        return output.ExitCode == 0 ? Person.Parse(output.Text[..(output.Text.LastIndexOf('>') + 1)]) : null;
     }
 
     // Git only warns about it, in words.

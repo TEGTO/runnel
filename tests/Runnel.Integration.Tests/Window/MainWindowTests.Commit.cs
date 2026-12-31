@@ -443,6 +443,7 @@ public sealed partial class MainWindowTests
         SendToField(Panel.Description, KeyTab);
         _ = PixelAt(Client(1, 1));
         Press(KeyTab);
+        Press(KeyTab);
         Press(KeyDown, KeyShift);
         Press(KeyTab, KeyShift);
         Press(KeyEnter);
@@ -519,6 +520,7 @@ public sealed partial class MainWindowTests
 
         Panel.Description.Focus();
         SendToField(Panel.Description, KeyTab);
+        Press(KeyTab);
         _ = PixelAt(Client(1, 1));
         Press(KeyEnter);
         PumpUntil(() => Changes.Last?.Summary == "Update file 00.txt");

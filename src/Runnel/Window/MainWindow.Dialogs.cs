@@ -262,10 +262,13 @@ internal sealed partial class MainWindow
         var theme = new ChoiceField("Theme", ["As in Windows", "Dark", "Light"], (int)_settings.Theme);
         var editor = new ChoiceField("Editor", [.. _editors.Select(e => e.Name)], Math.Max(0, _editors.ToList().FindIndex(e => e == ChosenEditor)));
         var order = new ChoiceField("Sort branches", ["Last changed", "Alphabetical"], _settings.SortsBranchesByName ? 1 : 0);
-        Ask("Options", _editors.Count == 0 ? [theme, order] : [theme, editor, order], "Save", _ =>
+        // In the order of the PictureSource enumeration.
+        var pictures = new ChoiceField("Pictures of authors", ["From the host of the repository and Gravatar", "Only from the host of the repository", "None, only initials"], (int)_settings.Pictures);
+        Ask("Options", _editors.Count == 0 ? [theme, order, pictures] : [theme, editor, order, pictures], "Save", _ =>
         {
             ClosePopup();
-            SaveSettings(_settings with { Theme = (Theme)theme.Chosen, SortsBranchesByName = order.Chosen == 1, Editor = _editors.Count == 0 ? _settings.Editor : _editors[editor.Chosen].Name });
+            SaveSettings(_settings with { Theme = (Theme)theme.Chosen, SortsBranchesByName = order.Chosen == 1, Pictures = (PictureSource)pictures.Chosen, Editor = _editors.Count == 0 ? _settings.Editor : _editors[editor.Chosen].Name });
+            UsePictures();
             ApplyTheme();
         });
     }

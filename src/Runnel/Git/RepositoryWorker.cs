@@ -1,4 +1,5 @@
 using Runnel.Diff;
+using Runnel.People;
 using System.Collections.Concurrent;
 
 namespace Runnel.Git;
@@ -9,6 +10,9 @@ internal sealed record StatusRead(RepositoryStatus Status) : RepositoryEvent;
 
 // Follows StatusRead when it is another one than before.
 internal sealed record LastCommitRead(LastCommit Commit) : RepositoryEvent;
+
+// Who commits here. Once, as soon as Git knows it.
+internal sealed record IdentityRead(Person Author) : RepositoryEvent;
 
 // Follows every StatusRead. Conflicts are those of the files in it.
 internal sealed record BranchesRead(BranchList Branches, IReadOnlyList<Conflict> Conflicts) : RepositoryEvent;
@@ -64,6 +68,7 @@ internal sealed class RepositoryWorker : IDisposable
     // What the last commit was read for. Pushing it changes the second part.
     private (string? Head, string? Upstream, int Ahead) _commitOf;
     private bool _isReading;
+    private bool _hasIdentity;
     private bool _readAgain;
 
     // Called on another thread whenever something is ready to collect, and at once if something already is.
@@ -161,7 +166,7 @@ internal sealed class RepositoryWorker : IDisposable
             Finish(answer);
             try
             {
-                await Task.WhenAll(ReadLastCommitAsync(status, cancel), ReadBranchesAsync(status, cancel));
+                await Task.WhenAll(ReadLastCommitAsync(status, cancel), ReadBranchesAsync(status, cancel), status == null ? Task.CompletedTask : ReadIdentityAsync(cancel));
             }
             catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
             {
@@ -186,6 +191,15 @@ internal sealed class RepositoryWorker : IDisposable
         {
             var conflicts = Conflict.ReadAllAsync(_git, _root, status.Files, cancel);
             Finish(new BranchesRead(await new BranchReader(_git, _root).ReadAsync(status.Branch, cancel), await conflicts));
+        }
+    }
+
+    private async Task ReadIdentityAsync(CancellationToken cancel)
+    {
+        if (!_hasIdentity && await _reader.ReadIdentityAsync(cancel) is { } author)
+        {
+            _hasIdentity = true;
+            Finish(new IdentityRead(author));
         }
     }
 

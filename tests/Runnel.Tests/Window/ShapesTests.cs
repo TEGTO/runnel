@@ -20,6 +20,17 @@ public sealed class ShapesTests
     }
 
     [Test]
+    public void Picture_HalfSolid_IsACircleMixedWithWhatIsBehind()
+    {
+        // Half of white, already multiplied.
+        var picture = Enumerable.Repeat(0x80808080u, 100).ToArray();
+
+        Shapes.Picture(_pixels, Size, new Rectangle(5, 5, 10, 5), new Rectangle(5, 5, 10, 10), picture);
+
+        Assert.That((At(5, 5), At(10, 9), At(10, 10)), Is.EqualTo((Back, 0xFF878F97, Back)));
+    }
+
+    [Test]
     public void RoundBox_InsideTheFrame_LeavesOutItsCorners()
     {
         Shapes.RoundBox(_pixels, Size, new Rectangle(Point.Empty, Size), new Rectangle(5, 5, 20, 20), 6, 1, Fill, Border);

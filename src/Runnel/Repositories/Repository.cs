@@ -10,5 +10,8 @@ internal sealed record Repository(string Path, string? Owner = null, string? Gro
     // Opened from the list of worktrees. Not in the list of repositories, where its repository is already.
     public bool IsWorktree { get; init; }
 
+    // For the next commit, a line for each.
+    public string CoAuthors { get; init; } = string.Empty;
+
     public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } name ? name : Path;
 }

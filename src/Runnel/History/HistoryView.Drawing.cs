@@ -1,6 +1,7 @@
 using Runnel.Changes;
 using Runnel.Diff;
 using Runnel.Git;
+using Runnel.People;
 using Runnel.Window;
 using System.Drawing;
 using Windows.Win32;
@@ -135,7 +136,7 @@ internal sealed partial class HistoryView
 
             _actions.Redraw();
             _actions.ShowMenu(at);
-        }, Tip: IsGraph ? $"{commit.Summary}\n{commit.Author}, {Ago.Text(commit.At, DateTimeOffset.Now)}" : null)
+        }, Tip: IsGraph ? $"{commit.Summary}\n{MadeBy(commit)}" : MadeBy(commit))
         {
             Drop = at => Release(index, at),
         });
@@ -153,7 +154,16 @@ internal sealed partial class HistoryView
         }
 
         DrawPills(canvas, commit, row, textOnly: false);
+        if (!IsGraph)
+        {
+            Avatars.DrawStack(canvas, commit.People, PeopleIn(canvas, row), textOnly: false);
+        }
     }
+
+    private static string MadeBy(Commit commit) => $"{string.Join('\n', commit.People)}\n{commit.At.LocalDateTime:yyyy-MM-dd HH:mm}";
+
+    // Beside the time, in the list.
+    private static Point PeopleIn(Canvas canvas, Rectangle row) => new(row.X + canvas.Scaled(Padding), row.Y + canvas.Scaled(26));
 
     private static void DrawLanes(Canvas canvas, GraphRow graph, Rectangle row, bool isLit)
     {
@@ -192,7 +202,7 @@ internal sealed partial class HistoryView
         }
     }
 
-    // Branches, tags and the mark of what was not pushed, from the right. Returns where they begin.
+    // Branches, tags, the authors in the graph and the mark of what was not pushed, from the right. Returns where they begin.
     private int DrawPills(Canvas canvas, Commit commit, Rectangle row, bool textOnly)
     {
         var (palette, isLit) = (canvas.Palette, IsLit(commit));
@@ -206,6 +216,13 @@ internal sealed partial class HistoryView
             {
                 canvas.Icon(Icons.ArrowUp, pill, front, 12);
             }
+        }
+
+        if (IsGraph)
+        {
+            var width = canvas.Scaled(Avatars.WidthOf(commit.People.Count));
+            Avatars.DrawStack(canvas, commit.People, new Point(right - width, row.Y + ((row.Height - canvas.Scaled(Avatars.Side)) / 2)), textOnly);
+            right -= width + canvas.Scaled(5);
         }
 
         foreach (var name in commit.Tags.Concat(IsGraph ? commit.Branches : []))
@@ -260,7 +277,10 @@ internal sealed partial class HistoryView
         (commit.IsMerge ? canvas.Fonts.Italic : canvas.Fonts.Bold).Draw(canvas.Dc, text, summary, isQuiet ? quiet : loud, DRAW_TEXT_FORMAT.DT_LEFT);
         if (!IsGraph)
         {
-            canvas.Fonts.Small.Draw(canvas.Dc, $"{commit.Author} • {Ago.Text(commit.At, DateTimeOffset.Now)}", summary with { Y = summary.Bottom + canvas.Scaled(2) }, quiet, DRAW_TEXT_FORMAT.DT_LEFT);
+            var people = PeopleIn(canvas, row);
+            Avatars.DrawStack(canvas, commit.People, people, textOnly: true);
+            var line = Rectangle.FromLTRB(people.X + canvas.Scaled(Avatars.WidthOf(commit.People.Count)), people.Y, right, people.Y + canvas.Scaled(Avatars.Side));
+            canvas.Fonts.Small.Draw(canvas.Dc, $"{Avatars.Names(commit.People)} • {Ago.Text(commit.At, DateTimeOffset.Now)}", line, quiet, DRAW_TEXT_FORMAT.DT_LEFT);
         }
     }
 
@@ -342,7 +362,11 @@ internal sealed partial class HistoryView
         }
 
         var side = canvas.Scaled(Icons.Side);
-        var x = Write(row.X, commit.Author, $"{commit.Author} <{commit.Address}>\n{commit.At.LocalDateTime:yyyy-MM-dd HH:mm}") + canvas.Scaled(Padding);
+        var circles = new Point(row.X, row.Y + ((row.Height - canvas.Scaled(Avatars.Side)) / 2));
+        Avatars.DrawStack(canvas, commit.People, circles, textOnly: false);
+        Avatars.DrawStack(canvas, commit.People, circles, textOnly: true);
+        _ = canvas.Area(new HotArea(row with { Width = canvas.Scaled(Avatars.WidthOf(commit.People.Count)) }, Tip: MadeBy(commit)));
+        var x = Write(row.X + canvas.Scaled(Avatars.WidthOf(commit.People.Count)), Avatars.Names(commit.People), MadeBy(commit)) + canvas.Scaled(Padding);
         canvas.Icon(Icons.Commit, row with { X = x, Width = side }, palette.Text, 14);
         x = Write(x + side + canvas.Scaled(3), commit.ShortHash, commit.Hash) + canvas.Scaled(5);
         var copy = row with { X = x, Width = side };

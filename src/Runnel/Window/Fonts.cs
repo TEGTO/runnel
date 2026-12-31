@@ -13,6 +13,8 @@ internal sealed class Fonts(float scale) : IDisposable
     // By icon, size and where between two pixels it starts. Several dozen are in every frame, and working out their edges each time took a third of it.
     private readonly Dictionary<(PointF[][], float, float, float), (byte[] Covered, int Side)> _icons = [];
 
+    private readonly Dictionary<int, TextPainter> _initials = [];
+
     public TextPainter Text { get; } = new(scale, TextPainter.Interface, 12);
 
     public TextPainter Bold { get; } = new(scale, TextPainter.SemiBold, 12);
@@ -30,6 +32,17 @@ internal sealed class Fonts(float scale) : IDisposable
     public TextPainter Huge { get; } = new(scale, Light, 42);
 
     public TextPainter Code { get; } = new(scale, TextPainter.Code, 11);
+
+    // For a circle that is so many pixels wide.
+    public TextPainter Initials(int width)
+    {
+        if (!_initials.TryGetValue(width, out var font))
+        {
+            _initials[width] = font = new TextPainter(1, TextPainter.SemiBold, width * 0.45f);
+        }
+
+        return font;
+    }
 
     // The top left corner may lie between two pixels.
     public void DrawIcon(DibSurface frame, Rectangle clip, PointF[][] icon, PointF at, float side, uint color)
@@ -49,7 +62,7 @@ internal sealed class Fonts(float scale) : IDisposable
 
     public void Dispose()
     {
-        foreach (var font in new[] { Text, Bold, Italic, Small, Count, Heading, Large, Huge, Code })
+        foreach (var font in new[] { Text, Bold, Italic, Small, Count, Heading, Large, Huge, Code }.Concat(_initials.Values))
         {
             font.Dispose();
         }

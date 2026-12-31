@@ -1,6 +1,8 @@
 using Runnel.App;
 using Runnel.Git;
 using Runnel.Logging;
+using Runnel.Native;
+using Runnel.People;
 using Runnel.Repositories;
 using Runnel.Settings;
 using Runnel.Window;
@@ -60,8 +62,10 @@ internal static class Program
         }
 
         var book = new RepositoryBook(repositories, all => Try(() => JsonFile.Save(AppPaths.RepositoriesFile, RepositoryBook.Serialize(all)), log));
+        var web = new Lazy<Web>();
+        var pictures = new PictureFinder(AppPaths.PictureDirectory, page => web.Value.Get(page));
         // As warnings, because those are written in every build.
-        var services = new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git) { Log = log.Warning, QuestionAddress = questions };
+        var services = new WindowServices(changed => Try(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), book, git) { Log = log.Warning, QuestionAddress = questions, FindPicture = pictures.Find };
         using var window = new MainWindow(settings, services);
         if (problem != null)
         {

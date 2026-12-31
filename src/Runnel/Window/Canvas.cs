@@ -1,5 +1,6 @@
 using Runnel.Diff;
 using Runnel.Native;
+using Runnel.People;
 using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Graphics.Gdi;
@@ -49,7 +50,12 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     // Where the mouse is, or null when what is drawn now lies under something else.
     public Point? Mouse { get; set; } = mouse;
 
+    // Of the people in what is drawn. Null for initials only.
+    public Pictures? Pictures { get; init; }
+
     public int Scaled(float size) => (int)MathF.Round(size * dpiScale);
+
+    public float Unscaled(int pixels) => pixels / dpiScale;
 
     // Returns whether the mouse is over it.
     public bool Area(HotArea area)
@@ -83,6 +89,13 @@ internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, 
     {
         Finish();
         Shapes.RoundBox(Frame.Pixels(), Frame.Size, Clip ?? bounds, bounds, radius * dpiScale, MathF.Max(1, MathF.Floor(dpiScale)), fill, border);
+    }
+
+    // In a circle that fills the bounds, which are as large as the picture.
+    public void Picture(Rectangle bounds, uint[] picture)
+    {
+        Finish();
+        Shapes.Picture(Frame.Pixels(), Frame.Size, Clip ?? bounds, bounds, picture);
     }
 
     // How a control shows that it has the keyboard.

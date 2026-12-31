@@ -25,9 +25,15 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Theme choice | As in Windows, Dark, Light | PRD §4.14 |
 | Empty window | "Add all repositories in a folder…"; no drawing at the side | FR-R3 |
 | Create repository | No choice of Git ignore and licence | Not in the PRD |
-| Options | Only the theme and the editor so far | M8 |
+| Options | Only the theme, the editor, the order of branches and the pictures so far | M8 |
 | Above the list of changes | Only a filter by name, no button with more filters | PRD FR-C3 |
-| Commit message | No picture of the author and no co-authors | Not in v1 |
+| Commit message | Co-authors are chosen from the authors in the history, or typed as "Name <address>" | PRD FR-A4, no accounts |
+| Commit message | Co-authors can be added in every repository, not only in those on GitHub | They are plain text in the message |
+| Commit message | Co-authors are gone after the commit instead of staying for the next one | Nobody is named by mistake |
+| Commit message | Four rows of co-authors at most, then their number | The list of files stays |
+| History | The message of a commit doesn't show the lines of its co-authors | They stand below it, with pictures |
+| Pictures of authors | Initials on a colour when there is none, instead of a grey figure | PRD FR-A1 |
+| Pictures of authors | From the host of the repository, also GitLab, and Gravatar | PRD FR-A2 |
 | Commit message | Amending loads the last message and gives the typed one back afterwards | Nothing typed is lost |
 | Undo | A message typed since the commit stays below the one that comes back | Nothing typed is lost |
 | Undo | Not offered for merge commits | It would not say which side comes back |
@@ -64,7 +70,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Conflicts | Committing opens the window with the conflicts | Half of a merge can't be committed by accident |
 | Switching with changes | When they don't fit, Abort goes back to the branch they came from | PRD FR-X3 |
 | Clone | Its progress is in the dialog; no list of the repositories of an account | No accounts |
-| History | No pictures of authors, no Compare | Not in v1 |
+| History | No Compare | Not in v1 |
 | History, search | Looks through the whole history, also for names of authors | Desktop Plus only searches in what it has loaded |
 | Graph | One tick for all branches, instead of a tick for each branch and tag | PRD FR-H2 |
 | Graph | A branch goes straight to the commit it began at | The main line stays on the left |
@@ -107,6 +113,8 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Where | Difference |
 |---|---|
 | Dialogs | No shadow around the box |
+| Pictures of authors | A single one in the graph is 7 px further left; dependabot and other bots have the pattern of GitHub instead of their logo |
+| Commit message | The icon for co-authors is 2 px narrower; long names of co-authors end in "…" and have a tooltip instead of more lines |
 | Create repository | The path it will get is above the line of the buttons, not below |
 | Start | "Let's get started!" is 2% narrower: GDI has no sizes between two pixels |
 | Tooltips | No arrow and no shadow; "Full name:" and "Path:" are not bold |
@@ -150,3 +158,4 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | M5 | First review: a range of commits was lost when more were loaded, and showed the files of rewritten ones; long titles were cut; commits were marked as not pushed without a remote, but those with new tags were not; the empty history said nothing; branches of the remote had no names in the graph |
 | M6 | First review: a new file was lost after bringing changes to a branch that has one with its name; a dialog stayed open for another repository and acted on that; Abort forgot where to go back to after another repository was open; the sides of a conflict in a reorder had each other's names; a switch that had worked was called a failure; diffs in the history stayed empty; the toolbar said "Detached HEAD" while commits were reordered; menus and the line below the toolbar could not be reached with the keyboard |
 | M6 | Second review: new files that a file or folder was in the way of were lost after "Done"; "Done" and Abort took the stash of Runnel for one that was restored in a terminal; the way back was forgotten when another repository was opened before the operation had stopped |
+| M6b | First review: co-authors after an indented block of code were lost for Git; a click beside the button for co-authors selected the whole description; a long title in a dialog was scrolled out of sight; many co-authors covered the list of files |

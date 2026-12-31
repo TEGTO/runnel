@@ -47,6 +47,7 @@ internal sealed class RepositoryBook(IEnumerable<Repository> repositories, Actio
             json.WriteNumber(nameof(Repository.OpenedAt), repository.OpenedAt);
             json.WriteString(nameof(Repository.Summary), repository.Summary);
             json.WriteString(nameof(Repository.Description), repository.Description);
+            json.WriteString(nameof(Repository.CoAuthors), repository.CoAuthors);
             json.WriteBoolean(nameof(Repository.IsWorktree), repository.IsWorktree);
             json.WriteStartArray(nameof(Repository.NewTags));
             foreach (var tag in repository.NewTags)
@@ -76,6 +77,7 @@ internal sealed class RepositoryBook(IEnumerable<Repository> repositories, Actio
                    JsonFile.Text(json, nameof(Repository.Summary)) ?? string.Empty, JsonFile.Text(json, nameof(Repository.Description)) ?? string.Empty)
                {
                    NewTags = TagsIn(json),
+                   CoAuthors = JsonFile.Text(json, nameof(Repository.CoAuthors)) ?? string.Empty,
                    IsWorktree = JsonFile.Flag(json, nameof(Repository.IsWorktree)) ?? false,
                },
         ];
