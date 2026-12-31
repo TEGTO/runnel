@@ -35,12 +35,20 @@ public sealed class ChangeRowsTests
         }
     }
 
-    [TestCase(@"SRC\", new[] { "src (2)", " deep (1)", "  x.cs", " App.cs" })]
+    [TestCase(@"SRC\", new[] { "src (2)", " deep (1)", "  x.cs", " App.cs", "src-old (1)", " y.cs" })]
     [TestCase(" zed ", new[] { "Zed.txt" })]
     [TestCase("nothing like it", new string[0])]
     public void Build_FilteredTree_OpensClosedFoldersToo(string filter, string[] expected)
     {
         Assert.That(Drawn(filter, "src"), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Build_FilterMatchesOnlyTheLetters_ListsTheFileAfterThoseWithTheText()
+    {
+        ChangedFile[] files = [Changed("tests/Acme.GenericModule.Tests/Acme.GenericModule.Tests.csproj"), Changed("tests/data/cross-module-leak.json"), Changed("src/Other.cs")];
+
+        Assert.That(ChangeRows.Build(files, "cross-module", null).Files, Is.EqualTo([files[1], files[0]]));
     }
 
     [Test]
@@ -58,6 +66,8 @@ public sealed class ChangeRowsTests
 
         Assert.That(rows.Rows.Select(r => (r.Name, r.File != null)), Is.EqualTo([("tools", false), ("nested", true)]));
     }
+
+    private static ChangedFile Changed(string path) => new(path, ChangeKind.Modified);
 
     private static IEnumerable<string> Drawn(string filter, params string[] closed) =>
         ChangeRows.Build(Files, filter, closed.ToHashSet()).Rows.Select(r => new string(' ', r.Depth) + r.Name + (r.File == null ? $" ({r.Count})" : string.Empty));

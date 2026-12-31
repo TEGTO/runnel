@@ -50,7 +50,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Undo | Doesn't ask when there are other changes, and leaves what comes back staged | The files are not touched, so nothing can be lost |
 | Undo | Also with a detached HEAD | Works there too |
 | Selecting a folder | Shows no diff, also not the one of the file before | The folder is what Space and Delete act on |
-| Filter | Looks for the text itself, not for its letters in order | Fewer rows to read |
+| Filter | Files whose path has the text itself come first, then those with only its letters in order; no other ranking | The order of the files stays easy to follow |
 | Commit while the filter hides ticked files | Only the question, no bar before it | The button names the number |
 | Menu of the header | No "Permanently discard all changes" | PRD FR-C6 |
 | Menu of a file | Ignoring is disabled for files Git knows already | It would have no effect |

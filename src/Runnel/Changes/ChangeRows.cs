@@ -1,4 +1,5 @@
 using Runnel.Git;
+using Runnel.Window;
 
 namespace Runnel.Changes;
 
@@ -26,7 +27,8 @@ internal sealed class ChangeRows
     public static ChangeRows Build(IReadOnlyList<ChangedFile> files, string filter, IReadOnlySet<string>? closed)
     {
         var wanted = filter.Trim().Replace('\\', '/');
-        List<ChangedFile> shown = wanted.Length == 0 ? [.. files] : [.. files.Where(f => IsMatch(f.Path) || (f.OldPath != null && IsMatch(f.OldPath)))];
+        // Those with the text itself come first, then those with only its letters in this order.
+        List<ChangedFile> shown = wanted.Length == 0 ? [.. files] : [.. files.Where(f => IsAny(f, HasText) || IsAny(f, HasLetters)).OrderBy(f => !IsAny(f, HasText))];
         if (closed == null)
         {
             return new(shown, [.. shown.Select((f, i) => new ChangeRow(f.Path, f.Path, 0, i, 1, f))]);
@@ -37,7 +39,11 @@ internal sealed class ChangeRows
         Add(0, shown.Count, 0, 0);
         return new(shown, rows);
 
-        bool IsMatch(string path) => path.Contains(wanted, StringComparison.OrdinalIgnoreCase);
+        static bool IsAny(ChangedFile file, Func<string, bool> isMatch) => isMatch(file.Path) || (file.OldPath != null && isMatch(file.OldPath));
+
+        bool HasText(string path) => path.Contains(wanted, StringComparison.CurrentCultureIgnoreCase);
+
+        bool HasLetters(string path) => NameFilter.HasLetters(path, wanted);
 
         // Start is where the names begin in the paths.
         void Add(int first, int end, int depth, int start)

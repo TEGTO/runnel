@@ -1,6 +1,5 @@
 using Runnel.Diff;
 using Runnel.Git;
-using Runnel.Native;
 using Runnel.Window;
 using System.Drawing;
 using Windows.Win32;
@@ -408,11 +407,10 @@ internal sealed partial class ChangesView
     // The folder is shortened first, because the name says more. When the name alone is too long, the middle of everything goes, so its end can be read.
     private static void DrawName(Canvas canvas, string path, Rectangle bounds, (uint Name, uint Folder) colors, char separator, List<Range> marks)
     {
-        var text = canvas.Fonts.Text;
         var nameStart = path.TrimEnd(separator).LastIndexOf(separator) + 1;
         if (NameFilter.Measure(canvas, path[nameStart..], NameFilter.Within(marks, nameStart, path.Length)) > bounds.Width)
         {
-            (path, marks) = (WithoutMiddle(text, path, bounds.Width), []);
+            (path, marks) = NameFilter.Shorten(canvas, path, marks, bounds.Width, letters => ((letters + 1) / 2, path.Length - (letters / 2)));
         }
 
         var slash = path.TrimEnd(separator).LastIndexOf(separator) + 1;
@@ -442,24 +440,7 @@ internal sealed partial class ChangesView
         NameFilter.Draw(canvas, name, inName, bounds, colors.Name);
     }
 
-    // The list is filtered by the text itself, never by its letters in order.
-    private static List<Range> MarksIn(string path, string filter) =>
-        filter.Trim().Replace('\\', '/') is var wanted && path.Contains(wanted, StringComparison.OrdinalIgnoreCase) ? NameFilter.Marks(path, wanted) : [];
-
-    private static string WithoutMiddle(TextPainter text, string path, int width)
-    {
-        // So many letters fit, and so many don't.
-        var (fits, tooMany) = (0, path.Length);
-        while (tooMany - fits > 1)
-        {
-            var middle = (fits + tooMany) / 2;
-            (fits, tooMany) = text.Measure(Shortened(middle)) <= width ? (middle, tooMany) : (fits, middle);
-        }
-
-        return Shortened(fits);
-
-        string Shortened(int letters) => $"{path[..((letters + 1) / 2)]}…{path[^(letters / 2)..]}";
-    }
+    private static List<Range> MarksIn(string path, string filter) => NameFilter.Marks(path, filter.Trim().Replace('\\', '/'));
 
     private void DrawNoChanges(Canvas canvas, Rectangle area)
     {
