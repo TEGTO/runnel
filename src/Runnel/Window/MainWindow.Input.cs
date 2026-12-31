@@ -25,6 +25,7 @@ internal sealed unsafe partial class MainWindow
     // What of it is under the mouse.
     private int? _part;
     private Action<Point>? _drag;
+    private Action<Point>? _drop;
     private Popup? _popup;
     private int _menusEnd;
     private int _wheel;
@@ -49,8 +50,8 @@ internal sealed unsafe partial class MainWindow
         PInvoke.WM_MOUSEMOVE => Done(() => MouseMoved(PointIn(lParam))),
         PInvoke.WM_MOUSELEAVE => Done(() => MouseMoved(null)),
         PInvoke.WM_LBUTTONDOWN => Done(() => Press(PointIn(lParam))),
-        PInvoke.WM_LBUTTONUP => Done(() => PInvoke.ReleaseCapture()),
-        PInvoke.WM_CAPTURECHANGED => Done(() => _drag = null),
+        PInvoke.WM_LBUTTONUP => Done(() => ReleaseMouse(PointIn(lParam))),
+        PInvoke.WM_CAPTURECHANGED => Done(StopDragging),
         PInvoke.WM_RBUTTONUP => Done(() => HotAt(PointIn(lParam))?.Menu?.Invoke(PointIn(lParam))),
         PInvoke.WM_SETCURSOR when _hot is { IsDivider: true } && (lParam.Value & 0xFFFF) == PInvoke.HTCLIENT => SetCursor(),
         PInvoke.WM_MOUSEWHEEL => Done(() => Wheel((short)(wParam.Value >> 16), ClientPoint(lParam))),
@@ -216,17 +217,36 @@ internal sealed unsafe partial class MainWindow
             _ = PInvoke.SetFocus(Handle);
         }
 
-        if (HotAt(at)?.Press is { } press)
+        if (HotAt(at) is { Press: { } press } area)
         {
             if (press(at) is { } drag)
             {
                 _ = PInvoke.SetCapture(Handle);
-                _drag = drag;
+                (_drag, _drop) = (drag, area.Drop);
             }
             else
             {
                 Redraw();
             }
+        }
+    }
+
+    private void ReleaseMouse(Point at)
+    {
+        var drop = _drop;
+        _drop = null;
+        _ = PInvoke.ReleaseCapture();
+        drop?.Invoke(at);
+    }
+
+    // Also when another window took the mouse away, and then nothing is let go here.
+    private void StopDragging()
+    {
+        _drag = null;
+        if (_drop != null)
+        {
+            _drop = null;
+            _history.StopMoving();
         }
     }
 
@@ -255,6 +275,12 @@ internal sealed unsafe partial class MainWindow
     private bool Key(int key)
     {
         HideTip();
+        if (_drop != null && key == Keyboard.Escape)
+        {
+            _ = PInvoke.ReleaseCapture();
+            return true;
+        }
+
         if (_popup != null)
         {
             return _popup.Key(key) || (!_popup.IsDialog && Shortcut(key));
@@ -276,7 +302,7 @@ internal sealed unsafe partial class MainWindow
             return false;
         }
 
-        var rows = (_isHistory ? _history.Diff : _changes.Diff).Rows;
+        var rows = _isHistory ? _history.Diff.Rows : _changes.DiffRows;
         switch (key)
         {
             case Keyboard.F10:

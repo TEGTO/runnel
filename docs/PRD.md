@@ -122,7 +122,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 - FR-E2: **Cherry-pick** one or more commits to another branch, by menu or by dragging them onto it.
 - FR-E3: **Squash** and **reorder** by dragging in the list, or by menu.
 - FR-E4: Rewriting pushed commits warns that a force push will be needed.
-- FR-E5: After each of these a notice offers **Undo**, which returns the branch to where it was, as long as nothing else changed it.
+- FR-E5: After a cherry-pick, revert, reset, squash or reorder a notice offers **Undo**, which returns the branch to where it was, as long as nothing else changed it.
 
 ### 4.8 Branches
 
@@ -136,7 +136,7 @@ Merge request and pipeline status, sign-in to hosting services, a built-in merge
 ### 4.9 Stashes
 
 - FR-S1: Stash all changes or the ticked files, with a name.
-- FR-S2: The stashes of the current branch are listed above the changes; those of other branches can be shown too. Selecting one shows its files and diffs.
+- FR-S2: The stashes of the current branch are listed below the changes, as in Desktop Plus; those of other branches can be shown too. Selecting one shows its files and diffs.
 - FR-S3: Apply (keeps the stash), pop, rename, drop. Drop asks first.
 - FR-S4: Stashes made in Desktop Plus or a terminal are shown as well.
 
@@ -403,6 +403,24 @@ With the history, its graph, search and tags. From the release build, with the h
 
 - The first 60 commits are shown while Git is still writing the others.
 - Commits are read in batches that double in size, because Git has to pass over those it has told already.
+
+### M6
+
+With stashes, worktrees and rewriting. From the release build, on slower hardware than M5: `git log` takes twice as long there. M5 measured again beside it:
+
+| Goal | M6 | M5 |
+|---|---|---|
+| G1 | 76 ms | |
+| G2 | 150 ms; `git status` alone 65 ms | |
+| G3 | First commits 113 ms after the click; `git log` alone 58 ms. **Over the budget** | 98 to 113 ms; `git log` alone 52 to 61 ms. Over it too |
+| G4 | 24 ms for 95% of the switches | |
+| G5 | 13 ms for 95% of frames while selecting files | |
+| G6 | 13 ms for the history, 5 to 9 ms for the diff | 5 to 7 ms for the diff |
+| G7 | 18 MB | |
+| G8 | 0 ms in 10 s | |
+| G9 | 3.7 MB | 3.5 MB |
+
+- Opening the history became up to 10 ms slower than in M5. What for is not known yet.
 
 ## 13. Open questions
 

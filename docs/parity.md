@@ -48,7 +48,7 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Menu of a branch | Merge and rebase are in it; no duplicating, pulling or setting the default branch | One step less; not in the PRD |
 | Update from the default branch | Uses the branch on the remote, not the one here, and the menu names it | The one here is usually behind |
 | Button to pull or push | Shows its progress and has a cross that cancels | PRD FR-N2 |
-| Button to pull or push | A forced push is offered while both sides have commits; no "Reset and pull" | Reset comes with M6 |
+| Button to pull or push | A forced push is offered while both sides have commits, "Reset and pull" too | One place for all of them |
 | Button to pull or push | "Publish repository" asks for the address of an empty repository | No accounts |
 | Rename branch | Can rename it on the remote too | PRD FR-B4 |
 | Delete branch | Says how many commits would be lost | PRD FR-B4 |
@@ -63,7 +63,6 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Create a branch | The corrected name stands below the field | What was typed stays as it is |
 | Conflicts | Committing opens the window with the conflicts | Half of a merge can't be committed by accident |
 | Switching with changes | When they don't fit, Abort goes back to the branch they came from | PRD FR-X3 |
-| Changes left on a branch | A line below the toolbar brings them back | The list of stashes comes with M6 |
 | Clone | Its progress is in the dialog; no list of the repositories of an account | No accounts |
 | History | No pictures of authors, no Compare | Not in v1 |
 | History, search | Looks through the whole history, also for names of authors | Desktop Plus only searches in what it has loaded |
@@ -79,15 +78,17 @@ Compared by `.claude/agents/parity-reviewer.md` at the end of every milestone, a
 | Amending a pushed commit | Cancel is the first button | As in every question that rewrites something |
 | Commit | Its first file is highlighted | It is the one whose diff is shown |
 | Create or view a request | Asks the remote for its number, without an account | PRD FR-N7 |
+| Stashes | Several for each branch, with names; those of other branches can be shown | PRD FR-S1, FR-S2 |
+| Stashes | "Apply" keeps the stash | PRD FR-S3 |
+| Reset to a commit | Doesn't ask when there are other changes | The files are not touched, so nothing can be lost |
+| Worktrees | Can't be renamed | Not in the PRD |
+| Worktrees | One opened from the list is not added to the list of repositories | Its repository is there already |
 | Questions of Git | One dialog for each, as Git asks | Works for every host and for SSH |
 
 ## Comes later
 
 | Where | Milestone |
 |---|---|
-| "Reset and pull" | M6 |
-| Reset, revert, cherry-pick, squash and reorder in the menu of a commit | M6 |
-| Opening the worktree of a branch that is checked out there | M6 |
 | Fetching in the background | M8 |
 | "No newline at end of file" on the line itself instead of on its own | M7 |
 | Diff options, expanding unchanged lines | M7 |

@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
             ClosePopup();
             Switch(branch);
         }, typed => AskToCreateBranch(typed), ForCurrentBranch(_ => AskForBranch(isRebase: false)), (branch, at) => ChooseForBranch(at, branch));
-        OpenPopup(() => new BranchPopup(_host, branches, _changes.Status?.Branch, _settings.SortsBranchesByName, actions, Shortcut, SidebarWidth(ClientSize.Width)));
+        OpenPopup(() => new BranchPopup(_host, branches, _changes.Status?.Branch, _settings.SortsBranchesByName, actions, Shortcut, ToolbarPlaces.Branch));
     }
 
     private void ChooseForBranch(Point at, Branch branch) => ContextMenu.Ask(Handle, ScreenPoint(at),
@@ -50,6 +50,7 @@ internal sealed partial class MainWindow
         new("Copy branch name", string.Empty, () => Shell.CopyText(Handle, branch.Name)),
         new($"View branch on {Pages?.HostName ?? "the remote"}", string.Empty, OpenBranchPage(branch)),
         null,
+        new("Checkout in new worktree…", string.Empty, IsCurrent(branch) || _branches?.WorktreeOf(branch) != null ? null : ForBranches(() => AskToCreateWorktree(string.Empty, branch))),
         new("Merge into current branch…", string.Empty, IsCurrent(branch) ? null : ForCurrentBranch(_ => AskForBranch(isRebase: false, branch.Name))),
         new("Rebase current branch onto it…", string.Empty, IsCurrent(branch) ? null : ForCurrentBranch(_ => AskForBranch(isRebase: true, branch.Name))),
         null,
@@ -65,6 +66,12 @@ internal sealed partial class MainWindow
     {
         if (!CanChangeBranches || IsCurrent(branch))
         {
+            return;
+        }
+
+        if (_branches!.WorktreeOf(branch) is { } other)
+        {
+            OpenWorktree(other);
             return;
         }
 
@@ -310,7 +317,7 @@ internal sealed partial class MainWindow
             ClosePopup();
             if (isRebase)
             {
-                Rebase(chosen, current);
+                AskAboutChanges("rebase", _ => Rebase(chosen, current));
             }
             else
             {
@@ -397,18 +404,8 @@ internal sealed partial class MainWindow
         });
     }
 
-    private void Rebase(Branch branch, Branch current, bool takesChanges = false)
+    private void Rebase(Branch branch, Branch current)
     {
-        if (!takesChanges && _changes.Status!.Files.Any(f => f.IsTracked))
-        {
-            Ask("Stash changes and continue?", [new TextLines("Unable to rebase when changes are present on your branch. You can stash your changes now and recover them afterwards.")], "Stash changes and continue", _ =>
-            {
-                ClosePopup();
-                Rebase(branch, current, takesChanges: true);
-            }, width: 450).AnswerWidth = 190;
-            return;
-        }
-
         LogBranch("rebase");
         ChangeBranches("Rebasing", "Rebase failed", writer => writer.RebaseAsync(branch.Name), outcome =>
         {

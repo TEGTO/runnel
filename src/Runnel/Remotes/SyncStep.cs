@@ -11,6 +11,7 @@ internal enum SyncAction
     Pull,
     Push,
     ForcePush,
+    ResetAndPull,
 }
 
 // What the last button of the toolbar offers. Action is null when nothing can be done; Others are behind its arrow.
@@ -44,8 +45,10 @@ internal sealed record SyncStep(SyncAction? Action, string Title, string Descrip
         return (status.Ahead, status.Behind) switch
         {
             (0, 0) when newTags == 0 => new SyncStep(SyncAction.Fetch, $"Fetch {remote}", fetched, []),
-            ( > 0, > 0) when rewrittenFrom == upstream.Tip => new SyncStep(SyncAction.ForcePush, $"Force push {remote}", fetched, [SyncAction.Fetch, SyncAction.Pull]),
-            ( > 0, > 0) => new SyncStep(SyncAction.Pull, $"Pull {remote}", fetched, [SyncAction.Fetch, SyncAction.ForcePush]),
+            ( > 0, > 0) when rewrittenFrom == upstream.Tip => new SyncStep(SyncAction.ForcePush, $"Force push {remote}", fetched, [SyncAction.Fetch, SyncAction.Pull, SyncAction.ResetAndPull]),
+            // After a reset to an older commit.
+            (0, > 0) when rewrittenFrom == upstream.Tip => new SyncStep(SyncAction.ForcePush, $"Force push {remote}", fetched, [SyncAction.Fetch, SyncAction.Pull]),
+            ( > 0, > 0) => new SyncStep(SyncAction.Pull, $"Pull {remote}", fetched, [SyncAction.Fetch, SyncAction.ForcePush, SyncAction.ResetAndPull]),
             (_, > 0) => new SyncStep(SyncAction.Pull, $"Pull {remote}", fetched, [SyncAction.Fetch]),
             _ => new SyncStep(SyncAction.Push, $"Push {remote}", fetched, [SyncAction.Fetch]),
         };

@@ -29,6 +29,12 @@ internal sealed partial class ChangesView
     // For a frame in which nothing else has changed.
     public void DrawDiff(Canvas canvas)
     {
+        if (OpenedStash != null)
+        {
+            _stashed.DrawDiff(canvas);
+            return;
+        }
+
         canvas.Frame.Fill(DiffArea, canvas.Palette.Background);
         Diff.Draw(canvas, DiffArea);
     }
@@ -43,20 +49,25 @@ internal sealed partial class ChangesView
         var header = tabs with { Y = tabs.Bottom, Height = canvas.Scaled(ListHeaderHeight) };
         var panel = side with { Y = side.Bottom - (Panel?.HeightFor(canvas) ?? 0) };
         panel.Height = side.Bottom - panel.Y;
-        _list = Rectangle.FromLTRB(side.Left, header.Bottom, side.Right, panel.Top);
+        _list = Rectangle.FromLTRB(side.Left, header.Bottom, side.Right, panel.Top - HeightOfStashes(canvas));
         var right = Rectangle.FromLTRB(side.Right + line, area.Top, area.Right, area.Bottom);
         ViewTabs.Draw(canvas, tabs, _status?.Files.Count ?? 0, isHistory: false, actions.ChooseTab);
         DrawListHeader(canvas, header, isCovered);
+        DrawStashes(canvas, Rectangle.FromLTRB(side.Left, _list.Bottom, side.Right, panel.Top));
         Panel?.Draw(canvas, panel, isCovered);
         canvas.Fill(new Rectangle(side.Right, area.Top, line, area.Height), palette.Line);
-        DiffArea = default;
+        _diffArea = default;
         if (_status == null)
         {
             return;
         }
 
         DrawRows(canvas);
-        if (_status.Files.Count == 0)
+        if (OpenedStash is { } stash)
+        {
+            DrawStash(canvas, stash, right);
+        }
+        else if (_status.Files.Count == 0)
         {
             DrawNoChanges(canvas, right);
         }
@@ -83,7 +94,7 @@ internal sealed partial class ChangesView
             top = notice.Bottom;
         }
 
-        DiffArea = Rectangle.FromLTRB(area.Left, top, area.Right, area.Bottom);
+        _diffArea = Rectangle.FromLTRB(area.Left, top, area.Right, area.Bottom);
         Diff.Draw(canvas, DiffArea);
         if (Diff.Diff is { IsBinary: true } && file.Kind != ChangeKind.Deleted)
         {
@@ -226,7 +237,7 @@ internal sealed partial class ChangesView
     {
         var palette = canvas.Palette;
         var seen = Rectangle.Intersect(bounds, _list);
-        var isMarked = _marked.Contains(row.Key);
+        var isMarked = _marked.Contains(row.Key) && OpenedStash == null;
         var isLit = isMarked && _hasFocus;
         var tick = TickBounds(canvas, row, bounds);
         var isOver = canvas.Area(new HotArea(seen, _ =>
@@ -269,6 +280,7 @@ internal sealed partial class ChangesView
 
         void ShowMenu(Point at)
         {
+            _stash = null;
             if (!_marked.Contains(row.Key))
             {
                 _hasFocus = true;
@@ -282,7 +294,7 @@ internal sealed partial class ChangesView
 
     private void DrawRowText(Canvas canvas, ChangeRow row, Rectangle bounds)
     {
-        var isLit = _marked.Contains(row.Key) && _hasFocus;
+        var isLit = _marked.Contains(row.Key) && _hasFocus && OpenedStash == null;
         var colors = isLit ? (Palette.White, Palette.White) : (canvas.Palette.Text, canvas.Palette.SecondaryText);
         if (row.File != null && !_isTree)
         {

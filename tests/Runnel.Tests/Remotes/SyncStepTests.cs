@@ -13,9 +13,10 @@ public sealed class SyncStepTests
     [TestCase(0, 0, null, "Fetch origin", "")]
     [TestCase(2, 0, null, "Push origin", "Fetch")]
     [TestCase(0, 3, null, "Pull origin", "Fetch")]
-    [TestCase(2, 3, null, "Pull origin", "Fetch ForcePush")]
-    [TestCase(2, 3, "there", "Force push origin", "Fetch Pull")]
-    [TestCase(2, 3, "somewhere else", "Pull origin", "Fetch ForcePush")]
+    [TestCase(2, 3, null, "Pull origin", "Fetch ForcePush ResetAndPull")]
+    [TestCase(2, 3, "there", "Force push origin", "Fetch Pull ResetAndPull")]
+    [TestCase(0, 3, "there", "Force push origin", "Fetch Pull")]
+    [TestCase(2, 3, "somewhere else", "Pull origin", "Fetch ForcePush ResetAndPull")]
     [TestCase(2, 0, "there", "Push origin", "Fetch")]
     public void For_PublishedBranch_OffersWhatIsNext(int ahead, int behind, string? rewrittenFrom, string title, string others)
     {

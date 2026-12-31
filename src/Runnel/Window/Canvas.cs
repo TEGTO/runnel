@@ -8,7 +8,11 @@ namespace Runnel.Window;
 
 // A part of the frame that does something. Points are in the window. Press returns what follows the mouse until the button is released, if anything does.
 // Part is for an area that shows by itself what is under the mouse: a number for each place that looks different.
-internal sealed record HotArea(Rectangle Bounds, Func<Point, Action<Point>?>? Press = null, Action<Point>? Menu = null, bool IsDivider = false, string? Tip = null, Func<Point, int>? Part = null);
+internal sealed record HotArea(Rectangle Bounds, Func<Point, Action<Point>?>? Press = null, Action<Point>? Menu = null, bool IsDivider = false, string? Tip = null, Func<Point, int>? Part = null)
+{
+    // Where the button was released after Press has returned something.
+    public Action<Point>? Drop { get; init; }
+}
 
 // What the parts of the window draw with. While drawing they also say what can be clicked; where areas overlap, the later one is on top.
 internal sealed class Canvas(DibSurface frame, float dpiScale, Palette palette, Fonts fonts, Point? mouse = null)

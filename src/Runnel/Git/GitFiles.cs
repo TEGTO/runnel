@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Runnel.Git;
@@ -9,10 +10,6 @@ internal static class GitFiles
     private const int MaxLogBytes = 128 * 1024;
     private const int ShortHash = 7;
     private static readonly string[] RebaseFolders = ["rebase-merge", "rebase-apply"];
-    // As Desktop Plus names them, so each program finds those of the other.
-    private const string LeftMark = "!!GitHub_Desktop<";
-
-    public static string LeftName(string branch) => $"{LeftMark}{branch}>";
 
     public static DateTimeOffset? FetchedAt(string own) => new FileInfo(Path.Combine(own, "FETCH_HEAD")) is { Exists: true } file ? file.LastWriteTime : null;
 
@@ -25,12 +22,15 @@ internal static class GitFiles
             .SelectMany(names => names.Reverse()).Distinct(StringComparer.Ordinal);
     }
 
-    // The newest one first, which is how Git counts them.
-    public static IReadOnlyList<LeftChanges> LeftChanges(string shared) =>
-        [.. from line in Lines(Path.Combine(shared, "logs", "refs", "stash"))
-            let start = line.IndexOf(LeftMark, StringComparison.Ordinal)
-            where start >= 0 && line.EndsWith('>')
-            select new LeftChanges(line.Split(' ')[1], line[(start + LeftMark.Length)..^1])];
+    // The newest one first. "<before> <commit> <name> <<address>> <time> <zone> TAB <message>"
+    public static IReadOnlyList<Stash> Stashes(string shared) =>
+        [.. (from line in Lines(Path.Combine(shared, "logs", "refs", "stash"))
+             let tab = line.IndexOf('\t')
+             where tab > 0
+             let parts = line[..tab].Split(' ')
+             where parts.Length > 3
+             let at = DateTimeOffset.FromUnixTimeSeconds(long.TryParse(parts[^2], CultureInfo.InvariantCulture, out var time) ? time : 0)
+             select Stash.Parse(parts[1], line[(tab + 1)..], at)).OrderByDescending(s => s.At)];
 
     // Of all stashes.
     public static int IndexOfStash(string shared, string commit) => Lines(Path.Combine(shared, "logs", "refs", "stash")).ToList().FindIndex(l => l.Split(' ') is [_, var hash, ..] && hash == commit);

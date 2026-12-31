@@ -1,3 +1,4 @@
+using Runnel.Changes;
 using Runnel.Diff;
 using Runnel.Git;
 using Runnel.Window;
@@ -31,16 +32,32 @@ internal sealed record HistoryActions
 
     public Action<string> Copy { get; init; } = _ => { };
 
+    // Whether commits can be moved to another place in the list.
+    public Func<bool> CanMove { get; init; } = () => false;
+
+    // To above the row.
+    public Action<IReadOnlyList<Commit>, int> Move { get; init; } = (_, _) => { };
+
+    // Into the last one.
+    public Action<IReadOnlyList<Commit>, Commit> Squash { get; init; } = (_, _) => { };
+
+    // Where they are now, and where they were let go outside of the list.
+    public Action<Point> Dragged { get; init; } = _ => { };
+
+    public Action<IReadOnlyList<Commit>, Point> Dropped { get; init; } = (_, _) => { };
+
     // Graph instead of a list, and all branches instead of the current one.
     public Action<bool, bool> SaveMode { get; init; } = (_, _) => { };
 }
 
 // The commits on the left; the selected ones with their files and the changes of a file on the right.
-internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
+internal sealed partial class HistoryView : IDisposable
 {
     private const int FirstBatch = 300;
     private const int MaxFound = 1000;
 
+    private readonly HistoryActions _actions;
+    private readonly CommittedFiles _files;
     private readonly List<Commit> _commits = [];
     private readonly List<GraphRow> _graph = [];
     private readonly HashSet<string> _marked = new(StringComparer.Ordinal);
@@ -57,21 +74,28 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
     private int _anchor = -1;
     // The commits at these two, to find them again after the list was read anew.
     private (string? Cursor, string? Anchor) _ends;
-    private int _file = -1;
     private bool _isInFiles;
     private bool _hasFocus = true;
 
+    public HistoryView(HistoryActions actions)
+    {
+        _actions = actions;
+        _files = new CommittedFiles(new CommittedActions(_actions.ReadDiff, () => (_isInFiles, _hasFocus) = (true, true), _actions.ShowFileMenu, _actions.Redraw, _actions.RedrawDiff), "No files in commit");
+    }
+
     public RowList Rows { get; } = new();
 
-    public RowList Files { get; } = new();
-
-    public DiffView Diff { get; } = new() { HasTicks = false };
+    public DiffView Diff => _files.Diff;
 
     public InlineEdit? Search { get; private set; }
 
     public bool IsGraph { get; private set; }
 
     public bool IsAllBranches { get; private set; }
+
+    public bool ShowsAllBranches => IsGraph && IsAllBranches;
+
+    public bool IsSearching => _request is { Search.Length: > 0 };
 
     // Without one nothing can be pushed, so nothing is marked as not pushed.
     public bool HasRemote { get; set; }
@@ -82,11 +106,11 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
     public IReadOnlyList<Commit> Selected => [.. _commits.Where(c => _marked.Contains(c.Hash))];
 
     // Of the selected commits, or null while they are being read.
-    public CommitChanges? Changes { get; private set; }
+    public CommitChanges? Changes => _files.Changes;
 
-    public ChangedFile? SelectedFile => Changes != null && _file >= 0 && _file < Changes.Files.Count ? Changes.Files[_file] : null;
+    public ChangedFile? SelectedFile => _files.Selected;
 
-    public Rectangle DiffArea { get; private set; }
+    public Rectangle DiffArea => _files.DiffArea;
 
     public bool IsUnpushed(Commit commit) => HasRemote && _unpushed.Contains(commit.Hash);
 
@@ -103,10 +127,11 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
         _request = null;
         Search?.Clear();
         (_fingerprint, _isOutdated, _hasMore, _isLoading, _description) = (null, false, false, false, 0);
+        StopMoving();
         ForgetRows();
         _marked.Clear();
-        (_cursor, _anchor, Changes, _file) = (-1, -1, null, -1);
-        Diff.Diff = null;
+        (_cursor, _anchor) = (-1, -1);
+        _files.Show(null as CommitChanges);
         Rows.ScrollTo(0);
     }
 
@@ -132,7 +157,7 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
         if ((isGraph, isAllBranches) != (IsGraph, IsAllBranches))
         {
             (IsGraph, IsAllBranches) = (isGraph, isAllBranches);
-            actions.SaveMode(isGraph, isAllBranches);
+            _actions.SaveMode(isGraph, isAllBranches);
             Rows.ScrollTo(0);
             Read();
         }
@@ -157,6 +182,7 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
 
         if (_isOutdated)
         {
+            StopMoving();
             ForgetRows();
         }
 
@@ -187,24 +213,10 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
             return;
         }
 
-        var path = SelectedFile?.Path;
-        Changes = read.Changes;
-        _file = Math.Max(0, read.Changes.Files.ToList().FindIndex(f => f.Path == path));
-        ReadFile();
+        _files.Show(read.Changes);
     }
 
-    // Returns whether it was the one that is selected.
-    public bool Show(DiffRead read)
-    {
-        if (read.To != Changes?.To || read.File != SelectedFile)
-        {
-            return false;
-        }
-
-        // Nothing in it can be chosen: it is committed already.
-        Diff.Diff = read.Diff with { HasChoice = false };
-        return true;
-    }
+    public bool Show(DiffRead read) => _files.Show(read);
 
     public void FocusList()
     {
@@ -215,17 +227,27 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
         }
     }
 
-    public void LoseFocus() => _hasFocus = false;
+    public void LoseFocus()
+    {
+        _hasFocus = false;
+        if (_isByKeyboard)
+        {
+            StopMoving();
+        }
+    }
 
     // Returns whether it was used.
     public bool Key(int key)
     {
+        if (_isByKeyboard)
+        {
+            return MovingKey(key);
+        }
+
         switch (key)
         {
-            case Keyboard.Up or Keyboard.Down when _isInFiles && Changes is { Files.Count: > 0 } changes:
-                _file = Math.Clamp(_file + (key == Keyboard.Down ? 1 : -1), 0, changes.Files.Count - 1);
-                Files.Reveal(_file);
-                ReadFile();
+            case Keyboard.Up or Keyboard.Down when _isInFiles:
+                _files.Move(key == Keyboard.Down ? 1 : -1);
                 return true;
             case Keyboard.Up or Keyboard.Down when !_isInFiles && _commits.Count > 0:
                 var next = Math.Clamp(_cursor + (key == Keyboard.Down ? 1 : -1), 0, _commits.Count - 1);
@@ -253,8 +275,7 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
             return false;
         }
 
-        var list = _filesArea.Contains(at) ? Files : Diff.Rows;
-        list = _listArea.Contains(at) ? Rows : list;
+        var list = _listArea.Contains(at) ? Rows : _files.ListAt(at) ?? Diff.Rows;
         // A commit is as high as several lines.
         list.ScrollTo(list.Y + (rows * list.RowHeight / (list == Rows ? 2 : 1)));
         ReadMore();
@@ -287,7 +308,7 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
         // Another one also when it asks for the same, so that parts of the old one are not taken for it.
         _request = request with { };
         _isLoading = true;
-        actions.Read(_request);
+        _actions.Read(_request);
     }
 
     private void ForgetRows()
@@ -319,7 +340,8 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
         else if (_commits.Count == 0 && isLast)
         {
             _marked.Clear();
-            (_cursor, _anchor, Changes, Diff.Diff) = (-1, -1, null, null);
+            (_cursor, _anchor) = (-1, -1);
+            _files.Show(null as CommitChanges);
         }
     }
 
@@ -342,17 +364,7 @@ internal sealed partial class HistoryView(HistoryActions actions) : IDisposable
     {
         _description = 0;
         var selected = Selected;
-        actions.ReadChanges(selected[^1], selected[0]);
-    }
-
-    private void ReadFile()
-    {
-        Diff.Diff = null;
-        Diff.Rows.ScrollTo(0);
-        if (SelectedFile is { } file)
-        {
-            actions.ReadDiff(file, Changes!);
-        }
+        _actions.ReadChanges(selected[^1], selected[0]);
     }
 
     private void Click(int row)

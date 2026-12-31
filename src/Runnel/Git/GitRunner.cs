@@ -28,23 +28,17 @@ internal sealed class GitRunner(GitExecutable git, Questioner? questioner = null
 {
     private const int BufferBytes = 64 * 1024;
 
-    // In English, because some of what Git says decides what Runnel offers. Without the setting Git leaves out paths of more than 260 letters.
-    // ":" is an editor that changes nothing: a merge or rebase would otherwise wait for one that nobody sees.
-    private readonly string _environment = ChildProcess.Environment(
-    [
-        ("PATH", git.SearchPath), ("GIT_TERMINAL_PROMPT", "0"), ("LANGUAGE", "en"), ("GIT_EDITOR", ":"), ("GIT_SEQUENCE_EDITOR", ":"),
-        ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.longpaths"), ("GIT_CONFIG_VALUE_0", "true"),
-        // SSH asks on the console unless told otherwise, and there is none. Before version 8.4 it wanted a DISPLAY too.
-        .. questioner == null ? [] : new[] { ("GIT_ASKPASS", questioner.Program), ("SSH_ASKPASS", questioner.Program), ("SSH_ASKPASS_REQUIRE", "force"), ("DISPLAY", ":0"), (questioner.Variable, questioner.Address) },
-    ]);
+    private readonly (string Name, string? Value)[] _variables = VariablesFor(git, questioner);
+
+    private readonly string _environment = ChildProcess.Environment(VariablesFor(git, questioner));
 
     // Starting a process blocks for a while, so never call this on the window's thread without Task.Run. The output is read as UTF-8 unless told otherwise.
     // With a report, cancelling also stops what Git has started itself.
     [SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "All but three are optional and named by their callers.")]
-    public async Task<GitOutput> RunAsync(string folder, IReadOnlyList<string> arguments, int maxBytes, CancellationToken cancel, byte[]? input = null, Encoding? encoding = null, Action<GitProgress>? report = null)
+    public async Task<GitOutput> RunAsync(string folder, IReadOnlyList<string> arguments, int maxBytes, CancellationToken cancel, byte[]? input = null, Encoding? encoding = null, Action<GitProgress>? report = null, (string, string?)[]? variables = null)
     {
         cancel.ThrowIfCancellationRequested();
-        using var process = Start(folder, arguments, isGroup: report != null);
+        using var process = Start(folder, arguments, isGroup: report != null, variables);
         await using var stopping = cancel.Register(process.Stop);
         // Beside the output: Git would wait forever once one of the pipes is full.
         var error = Task.Run(async () => report == null ? (await ReadAsync(process.Error, int.MaxValue, Encoding.UTF8)).Text : await ReadProgressAsync(process.Error, report), CancellationToken.None);
@@ -104,11 +98,21 @@ internal sealed class GitRunner(GitExecutable git, Questioner? questioner = null
         return new GitOutput(exitCode, string.Empty, errorText, !isWanted);
     }
 
-    private ChildProcess Start(string folder, IReadOnlyList<string> arguments, bool isGroup)
+    // In English, because some of what Git says decides what Runnel offers. Without the setting Git leaves out paths of more than 260 letters.
+    // ":" is an editor that changes nothing: a merge or rebase would otherwise wait for one that nobody sees. The one for a rebase is a setting, so that a command can have another.
+    private static (string Name, string? Value)[] VariablesFor(GitExecutable git, Questioner? questioner) =>
+    [
+        ("PATH", git.SearchPath), ("GIT_TERMINAL_PROMPT", "0"), ("LANGUAGE", "en"), ("GIT_EDITOR", ":"), ("GIT_SEQUENCE_EDITOR", null),
+        ("GIT_CONFIG_COUNT", "2"), ("GIT_CONFIG_KEY_0", "core.longpaths"), ("GIT_CONFIG_VALUE_0", "true"), ("GIT_CONFIG_KEY_1", "sequence.editor"), ("GIT_CONFIG_VALUE_1", ":"),
+        // SSH asks on the console unless told otherwise, and there is none. Before version 8.4 it wanted a DISPLAY too.
+        .. questioner == null ? [] : new (string, string?)[] { ("GIT_ASKPASS", questioner.Program), ("SSH_ASKPASS", questioner.Program), ("SSH_ASKPASS_REQUIRE", "force"), ("DISPLAY", ":0"), (questioner.Variable, questioner.Address) },
+    ];
+
+    private ChildProcess Start(string folder, IReadOnlyList<string> arguments, bool isGroup, (string, string?)[]? variables = null)
     {
         try
         {
-            return ChildProcess.Start(git.FilePath, arguments, folder, _environment, isGroup);
+            return ChildProcess.Start(git.FilePath, arguments, folder, variables == null ? _environment : ChildProcess.Environment([.. _variables, .. variables]), isGroup);
         }
         catch (Win32Exception ex)
         {

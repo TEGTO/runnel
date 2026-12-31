@@ -18,6 +18,8 @@ internal sealed record HistoryRead(HistoryRequest Request, IReadOnlyList<Commit>
 
 internal sealed record CommitRead(Commit Oldest, Commit Newest, CommitChanges Changes) : RepositoryEvent;
 
+internal sealed record StashRead(string Commit, CommitChanges Changes) : RepositoryEvent;
+
 // To is null for the changes in the folder.
 internal sealed record DiffRead(ChangedFile File, FileDiff Diff, string? To = null) : RepositoryEvent;
 
@@ -40,6 +42,7 @@ internal sealed class RepositoryWorker : IDisposable
     private readonly Latest<DiffRequest> _diffs;
     private readonly Latest<HistoryRequest> _histories;
     private readonly Latest<ChangesRequest> _changes;
+    private readonly Latest<string> _stashes;
     private Task _statusWork = Task.CompletedTask;
 
     public RepositoryWorker(GitRunner git, string root)
@@ -48,10 +51,11 @@ internal sealed class RepositoryWorker : IDisposable
         _diffs = new Latest<DiffRequest>(Reporting<DiffRequest>(async (r, cancel) => Finish(new DiffRead(r.File, await _reader.ReadDiffAsync(r.File, r.From, cancel, r.To), r.To))), _closing.Token);
         _histories = new Latest<HistoryRequest>(Reporting<HistoryRequest>(ReadHistoryAsync), _closing.Token);
         _changes = new Latest<ChangesRequest>(Reporting<ChangesRequest>(async (r, cancel) => Finish(new CommitRead(r.Oldest, r.Newest, await _history.ReadChangesAsync(r.Oldest, r.Newest, cancel)))), _closing.Token);
+        _stashes = new Latest<string>(Reporting<string>(async (commit, cancel) => Finish(new StashRead(commit, await _history.ReadStashAsync(commit, cancel)))), _closing.Token);
     }
 
     // After Dispose: ends once no Git of this repository is running any more.
-    public Task Stopped => Task.WhenAll(_statusWork, _diffs.Running, _histories.Running, _changes.Running);
+    public Task Stopped => Task.WhenAll(_statusWork, _diffs.Running, _histories.Running, _changes.Running, _stashes.Running);
     private Action? _notify;
     // What the last commit was read for. Pushing it changes the second part.
     private (string? Head, string? Upstream, int Ahead) _commitOf;
@@ -98,6 +102,8 @@ internal sealed class RepositoryWorker : IDisposable
     public void ReadHistory(HistoryRequest request) => _histories.Ask(request);
 
     public void ReadChanges(Commit oldest, Commit newest) => _changes.Ask(new ChangesRequest(oldest, newest));
+
+    public void ReadStash(string commit) => _stashes.Ask(commit);
 
     public void Dispose()
     {

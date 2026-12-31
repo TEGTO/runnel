@@ -111,6 +111,7 @@ internal sealed partial class MainWindow
         SyncAction.Pull => Icons.ArrowDown,
         SyncAction.Push => Icons.ArrowUp,
         SyncAction.ForcePush => Icons.Forced,
+        SyncAction.ResetAndPull => Icons.Reset,
         _ => Icons.Publish,
     };
 
@@ -139,6 +140,9 @@ internal sealed partial class MainWindow
             case SyncAction.ForcePush:
                 AskToForcePush();
                 break;
+            case SyncAction.ResetAndPull:
+                AskToResetAndPull();
+                break;
             default:
                 Push();
                 break;
@@ -162,14 +166,16 @@ internal sealed partial class MainWindow
         var choices = step.Others.Select(o => new SyncChoice(IconOf(o), o switch
         {
             SyncAction.ForcePush => $"Force push {remote}",
+            SyncAction.ResetAndPull => "Reset and pull",
             _ => $"{o} {remote}",
         }, o switch
         {
             SyncAction.Fetch => $"Fetch the latest changes from {remote}",
             SyncAction.Pull => $"Combine the commits on {remote} with yours",
+            SyncAction.ResetAndPull => $"Discard your local commits and pull from {remote}",
             _ => $"Overwrite any changes on {remote} with your local changes",
         }, () => Run(o))).ToList();
-        OpenPopup(() => new SyncPopup(_host, choices, SidebarWidth(ClientSize.Width) + Toolbar.BranchWidth));
+        OpenPopup(() => new SyncPopup(_host, choices, ToolbarPlaces.Sync, ToolbarPlaces.Width));
     }
 
     private void Fetch(Action? then = null)

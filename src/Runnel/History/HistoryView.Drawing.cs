@@ -16,9 +16,6 @@ internal sealed partial class HistoryView
     public const int HeaderHeight = 38;
     private const int BranchesHeight = 26;
     private const int Padding = 10;
-    private const int FilesWidth = 250;
-    private const int FileHeight = 29;
-    private const int FileHeader = 30;
     private const int TitleHeight = 34;
     private const int MetaHeight = 22;
     private const int MessageHeight = 80;
@@ -32,18 +29,13 @@ internal sealed partial class HistoryView
     private const int CurveSteps = 8;
 
     private Rectangle _listArea;
-    private Rectangle _filesArea;
     private Rectangle _messageArea;
     // The first line of the message that is seen.
     private int _description;
     private bool _isExpanded;
 
     // For a frame in which nothing else has changed.
-    public void DrawDiff(Canvas canvas)
-    {
-        canvas.Frame.Fill(DiffArea, canvas.Palette.Background);
-        Diff.Draw(canvas, DiffArea);
-    }
+    public void DrawDiff(Canvas canvas) => _files.DrawDiff(canvas);
 
     // Changes is the number of changed files, for the tab.
     public void Draw(Canvas canvas, Rectangle area, int sidebarWidth, int changes, bool isCovered)
@@ -51,14 +43,13 @@ internal sealed partial class HistoryView
         var line = canvas.Scaled(1);
         var side = area with { Width = canvas.Scaled(sidebarWidth) - line };
         var tabs = side with { Height = canvas.Scaled(ViewTabs.Height) };
-        ViewTabs.Draw(canvas, tabs, changes, isHistory: true, actions.ChooseTab);
+        ViewTabs.Draw(canvas, tabs, changes, isHistory: true, _actions.ChooseTab);
         var header = tabs with { Y = tabs.Bottom, Height = canvas.Scaled(HeaderHeight + (IsGraph ? BranchesHeight : 0)) };
         DrawHeader(canvas, header, isCovered);
         _listArea = Rectangle.FromLTRB(side.Left, header.Bottom, side.Right, side.Bottom);
         DrawRows(canvas);
         canvas.Fill(new Rectangle(side.Right, area.Top, line, area.Height), canvas.Palette.Line);
-        DiffArea = default;
-        _filesArea = default;
+        _files.Hide();
         _messageArea = default;
         if (Selected is { Count: > 0 } selected)
         {
@@ -118,10 +109,11 @@ internal sealed partial class HistoryView
 
         _ = PInvoke.RestoreDC(canvas.Dc, -1);
         canvas.Clip = null;
+        DrawPlace(canvas);
         canvas.ScrollBar(Rows, _listArea, () =>
         {
             ReadMore();
-            actions.Redraw();
+            _actions.Redraw();
         });
     }
 
@@ -134,20 +126,19 @@ internal sealed partial class HistoryView
         var (palette, commit) = (canvas.Palette, _commits[index]);
         var seen = Rectangle.Intersect(row, _listArea);
         var isMarked = _marked.Contains(commit.Hash);
-        var isOver = canvas.Area(new HotArea(seen, _ =>
-        {
-            Click(index);
-            return null;
-        }, at =>
+        var isOver = canvas.Area(new HotArea(seen, at => Grab(index, at, canvas.Scaled(DragDistance)), at =>
         {
             if (!_marked.Contains(commit.Hash))
             {
                 Click(index);
             }
 
-            actions.Redraw();
-            actions.ShowMenu(at);
-        }, Tip: IsGraph ? $"{commit.Summary}\n{commit.Author}, {Ago.Text(commit.At, DateTimeOffset.Now)}" : null));
+            _actions.Redraw();
+            _actions.ShowMenu(at);
+        }, Tip: IsGraph ? $"{commit.Summary}\n{commit.Author}, {Ago.Text(commit.At, DateTimeOffset.Now)}" : null)
+        {
+            Drop = at => Release(index, at),
+        });
         if (isMarked || isOver)
         {
             var chosen = IsLit(commit) ? Palette.Accent : palette.Selected;
@@ -208,7 +199,7 @@ internal sealed partial class HistoryView
         var (back, front) = isLit ? (Palette.White, Palette.Dark.Background) : (palette.CommitBadge, palette.Text);
         var right = row.Right - canvas.Scaled(15);
         var limit = row.X + (row.Width / 2);
-        if (IsUnpushed(commit) || commit.Tags.Any(actions.NewTags().Contains))
+        if (IsUnpushed(commit) || commit.Tags.Any(_actions.NewTags().Contains))
         {
             var pill = Pill(26);
             if (!textOnly)
@@ -275,7 +266,7 @@ internal sealed partial class HistoryView
 
     private void DrawCommit(Canvas canvas, IReadOnlyList<Commit> selected, Rectangle area)
     {
-        var (palette, line) = (canvas.Palette, canvas.Scaled(1));
+        var palette = canvas.Palette;
         var commit = selected[0];
         var inner = Rectangle.Inflate(area, -canvas.Scaled(Padding), 0);
         var name = selected.Count == 1 ? commit.Summary : $"Showing changes from {selected.Count} commits";
@@ -294,37 +285,8 @@ internal sealed partial class HistoryView
         var bottom = DrawMessage(canvas, message, title, area.Height);
         DrawMeta(canvas, selected, changes, inner with { Y = bottom, Height = canvas.Scaled(MetaHeight) });
         var top = bottom + canvas.Scaled(MetaHeight);
-        canvas.Fill(new Rectangle(area.X, top, area.Width, line), palette.Line);
-        _filesArea = Rectangle.FromLTRB(area.Left, top + line, area.Left + canvas.Scaled(FilesWidth) - line, area.Bottom);
-        canvas.Fill(new Rectangle(_filesArea.Right, _filesArea.Y, line, _filesArea.Height), palette.Line);
-        if (Changes is not { } shown)
-        {
-            return;
-        }
-
-        var header = _filesArea with { Height = canvas.Scaled(FileHeader) };
-        canvas.Fill(header, palette.Header);
-        canvas.Fill(new Rectangle(area.X, header.Bottom - line, area.Width, line), palette.Line);
-        canvas.Fonts.Text.Draw(canvas.Dc, CountOf(shown.Files.Count), Rectangle.Inflate(header, -canvas.Scaled(Padding), 0), palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
-        _filesArea = Rectangle.FromLTRB(_filesArea.Left, header.Bottom, _filesArea.Right, area.Bottom);
-        DrawFiles(canvas, shown);
-        if (SelectedFile is { } file)
-        {
-            var fileHeader = Rectangle.FromLTRB(_filesArea.Right + line, header.Top, area.Right, header.Bottom);
-            ChangesView.DrawFileHeader(canvas, file, fileHeader);
-            DiffArea = Rectangle.FromLTRB(fileHeader.Left, fileHeader.Bottom, area.Right, area.Bottom);
-            Diff.Draw(canvas, DiffArea);
-            _ = canvas.Area(new HotArea(DiffArea));
-            canvas.ScrollTrack(Diff.Rows, DiffArea, actions.RedrawDiff);
-        }
+        _files.Draw(canvas, Rectangle.FromLTRB(area.Left, top, area.Right, area.Bottom), _isInFiles && _hasFocus);
     }
-
-    private static string CountOf(int files) => files switch
-    {
-        0 => "No files in commit",
-        1 => "1 changed file",
-        _ => $"{files} changed files",
-    };
 
     // Returns where it ends.
     private int DrawMessage(Canvas canvas, string message, Rectangle title, int height)
@@ -386,7 +348,7 @@ internal sealed partial class HistoryView
         var copy = row with { X = x, Width = side };
         var isOver = canvas.Area(new HotArea(copy, _ =>
         {
-            actions.Copy(commit.Hash);
+            _actions.Copy(commit.Hash);
             return null;
         }, Tip: "Copy the full SHA"));
         canvas.Icon(Icons.Folders, copy, isOver ? palette.Text : palette.SecondaryText, 12);
@@ -404,66 +366,6 @@ internal sealed partial class HistoryView
             font.Draw(canvas.Dc, text, at, palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
             _ = tip != null && canvas.Area(new HotArea(at, Tip: tip));
             return at.Right;
-        }
-    }
-
-    private void DrawFiles(Canvas canvas, CommitChanges changes)
-    {
-        var (palette, line) = (canvas.Palette, canvas.Scaled(1));
-        Files.Layout(changes.Files.Count, canvas.Scaled(FileHeight), _filesArea.Height);
-        var (first, last) = Files.Visible;
-        canvas.Clip = _filesArea;
-        for (var i = first; i <= last; i++)
-        {
-            var (index, file) = (i, changes.Files[i]);
-            var row = RowOf(i);
-            var seen = Rectangle.Intersect(row, _filesArea);
-            var isOver = canvas.Area(new HotArea(seen, _ =>
-            {
-                Choose(index);
-                return null;
-            }, at =>
-            {
-                Choose(index);
-                actions.Redraw();
-                actions.ShowFileMenu(file, at);
-            }, Tip: file.Path.Replace('/', '\\')));
-            var isLit = i == _file && _isInFiles && _hasFocus;
-            if (i == _file || isOver)
-            {
-                var chosen = isLit ? Palette.Accent : palette.Selected;
-                canvas.Frame.Fill(seen, i == _file ? chosen : palette.Hover);
-            }
-
-            canvas.Frame.Fill(Rectangle.Intersect(new Rectangle(row.X, row.Bottom - line, row.Width, line), _filesArea), palette.Line);
-            var side = canvas.Scaled(Icons.Side);
-            var (icon, color) = ChangesView.MarkOf(palette, file.Kind);
-            canvas.Icon(icon, new Rectangle(row.Right - canvas.Scaled(Padding) - side, row.Y, side, row.Height), isLit ? Palette.White : color);
-        }
-
-        _ = PInvoke.SaveDC(canvas.Dc);
-        _ = PInvoke.IntersectClipRect(canvas.Dc, _filesArea.Left, _filesArea.Top, _filesArea.Right, _filesArea.Bottom);
-        for (var i = first; i <= last; i++)
-        {
-            var row = RowOf(i);
-            var isLit = i == _file && _isInFiles && _hasFocus;
-            ChangesView.DrawPath(canvas, changes.Files[i], Rectangle.FromLTRB(row.Left + canvas.Scaled(Padding), row.Top, row.Right - canvas.Scaled((2 * Padding) + Icons.Side), row.Bottom), isLit ? (Palette.White, Palette.White) : (palette.Text, palette.SecondaryText));
-        }
-
-        _ = PInvoke.RestoreDC(canvas.Dc, -1);
-        canvas.Clip = null;
-        canvas.ScrollBar(Files, _filesArea, actions.Redraw);
-
-        Rectangle RowOf(int row) => new(_filesArea.X, _filesArea.Y + Files.Top(row), _filesArea.Width, Files.RowHeight);
-
-        void Choose(int index)
-        {
-            (_isInFiles, _hasFocus) = (true, true);
-            if (index != _file)
-            {
-                _file = index;
-                ReadFile();
-            }
         }
     }
 }

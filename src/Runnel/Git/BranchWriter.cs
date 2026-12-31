@@ -23,6 +23,12 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
     private const int MaxOutput = 64 << 20;
     private static readonly string[] PullSettings = ["config", "--name-only", "--get-regexp", @"^(pull\.(rebase|ff)|branch\..*\.rebase)$"];
 
+    public HistoryWriter History => new(git, root, this);
+
+    public StashWriter Stashes => new(git, root, this);
+
+    public WorktreeWriter Worktrees => new(this);
+
     // Starts at the current commit, and takes the changes along.
     public Task CreateHereAsync(string name) => RunAsync(["switch", "--create", name]);
 
@@ -43,19 +49,18 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
         }
 
         var commit = await SwitchWithoutChangesAsync(branch, current);
-        return await RestoreAsync(commit) == Outcome.Stopped ? new Carried(commit, current) : null;
+        return commit != null && await RestoreAsync(commit) == Outcome.Stopped ? new Carried(commit, current) : null;
     }
 
-    // Returns the stash that has them now. They come back when Git can't switch.
-    public async Task<string> SwitchWithoutChangesAsync(Branch branch, string current)
+    // Returns the stash that has them now, if there was anything to put into one. They come back when Git can't switch.
+    public async Task<string?> SwitchWithoutChangesAsync(Branch branch, string current)
     {
-        await RunAsync(["stash", "push", "--include-untracked", "--message", GitFiles.LeftName(current)]);
-        var commit = (await ReadAsync(["rev-parse", "refs/stash"])).Trim();
+        var commit = await PutAsideAsync(current);
         try
         {
             await SwitchAsync(branch);
         }
-        catch (GitException)
+        catch (GitException) when (commit != null)
         {
             _ = await RestoreAsync(commit);
             throw;
@@ -64,8 +69,30 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
         return commit;
     }
 
+    // Null when Git found nothing, for example only changes inside of a submodule. The last stash is another one then.
+    public async Task<string?> PutAsideAsync(string current)
+    {
+        var output = await ReadAsync(["stash", "push", "--include-untracked", "--message", Stash.MessageFor(current)]);
+        return HadNothingToStash(output) ? null : (await ReadAsync(["rev-parse", "refs/stash"])).Trim();
+    }
+
+    public static bool HadNothingToStash(string output) => output.StartsWith("No local changes to save", StringComparison.Ordinal);
+
+    // After something else has worked, so a failure here is not one of that.
+    public async Task BringBackAsync(string commit)
+    {
+        try
+        {
+            HasKeptChanges |= await RestoreAsync(commit) == Outcome.Stopped;
+        }
+        catch (GitException)
+        {
+            HasKeptChanges = true;
+        }
+    }
+
     // Brings back what was put aside. With conflicts Git keeps the stash.
-    public async Task<Outcome> RestoreAsync(string commit) => await MayStopAsync(["stash", "pop", $"stash@{{{IndexOf(commit)}}}"]);
+    public async Task<Outcome> RestoreAsync(string commit) => await MayStopAsync(["stash", "pop", NameOfStash(commit)]);
 
     // Changes that Git put aside itself didn't fit afterwards: they are conflicts now, and a copy is still in the stash.
     public bool HasKeptChanges { get; private set; }
@@ -102,7 +129,9 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
 
         if (operation.Kind != OperationKind.Stash)
         {
-            return await MayStopAsync([operation.Name, "--continue"]);
+            // Git doesn't make a commit of nothing by itself, and would stop again.
+            var isEmpty = operation.Kind is OperationKind.CherryPick or OperationKind.Revert && (await git.RunAsync(root, ["diff", "--cached", "--quiet"], MaxOutput, CancellationToken.None)).ExitCode == 0;
+            return await MayStopAsync([operation.Name, isEmpty ? "--skip" : "--continue"]);
         }
 
         if (resolved.Count > 0)
@@ -114,7 +143,7 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
         return Outcome.Done;
     }
 
-    public async Task DropAsync(string commit) => await RunAsync(["stash", "drop", $"stash@{{{IndexOf(commit)}}}"]);
+    public async Task DropAsync(string commit) => await RunAsync(["stash", "drop", NameOfStash(commit)]);
 
     // For a stash, back to where the changes came from.
     public async Task AbortAsync(Operation operation, Carried? carried)
@@ -126,7 +155,7 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
         else if (carried != null)
         {
             // Before anything is thrown away: the changes must still be there.
-            _ = IndexOf(carried.Commit);
+            _ = NameOfStash(carried.Commit);
             // Files that were new are not part of the commit the folder goes back to, and would be in the way of their own return.
             var added = await git.RunAsync(root, ["ls-tree", "-r", "-z", "--name-only", $"{carried.Commit}^3"], MaxOutput, CancellationToken.None);
             await RunAsync(["reset", "-q", "--hard"]);
@@ -173,7 +202,8 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
 
     private static string[] SwitchTo(Branch branch) => branch.IsRemote ? ["switch", "--progress", "--create", branch.RemoteName!, "--track", branch.Name] : ["switch", "--progress", "--no-guess", branch.Name];
 
-    private int IndexOf(string commit) => RepositoryFiles.GitFolders(root) is var (_, shared) && GitFiles.IndexOfStash(shared, commit) is >= 0 and var index ? index : throw new GitException("The stash with these changes is no longer there.");
+    // Git takes only the number of a stash, which is another one whenever something was added.
+    public string NameOfStash(string commit) => RepositoryFiles.GitFolders(root) is var (_, shared) && GitFiles.IndexOfStash(shared, commit) is >= 0 and var index ? $"stash@{{{index}}}" : throw new GitException("The stash with these changes is no longer there.");
 
     private async Task ResolveAsync(string path, Resolution resolution)
     {
@@ -195,7 +225,7 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
     }
 
     // Conflicts are an answer and not a failure. Everything else that ends with an error is one.
-    private async Task<Outcome> MayStopAsync(string[] arguments)
+    public async Task<Outcome> MayStopAsync(string[] arguments)
     {
         var output = await git.RunAsync(root, arguments, MaxOutput, CancellationToken.None, report: report);
         HasKeptChanges |= output.Error.Contains("safe in the stash", StringComparison.Ordinal);
@@ -210,5 +240,5 @@ internal sealed class BranchWriter(GitRunner git, string root, Action<GitProgres
 
     private async Task<string> ReadAsync(string[] arguments) => RepositoryWriter.Checked(await git.RunAsync(root, arguments, MaxOutput, CancellationToken.None)).Text;
 
-    private async Task RunAsync(string[] arguments) => _ = RepositoryWriter.Checked(await git.RunAsync(root, arguments, MaxOutput, CancellationToken.None, report: report));
+    public async Task RunAsync(string[] arguments) => _ = RepositoryWriter.Checked(await git.RunAsync(root, arguments, MaxOutput, CancellationToken.None, report: report));
 }

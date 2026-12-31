@@ -67,13 +67,13 @@ public sealed class BranchWriterTests
         var there = await ReadAsync();
         var isClean = _repository.Git("status", "--porcelain").Length == 0;
         await _writer.SwitchAsync(await FindAsync("main"));
-        var outcome = await _writer.RestoreAsync(there.Left[0].Commit);
+        var outcome = await _writer.RestoreAsync(there.Stashes[0].Commit);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That((isClean, there.Left.Single().Branch, outcome), Is.EqualTo((true, "main", Outcome.Done)));
+            Assert.That((isClean, there.Stashes.Single().Branch, outcome), Is.EqualTo((true, "main", Outcome.Done)));
             Assert.That((Text("a.txt"), Text("new.txt")), Is.EqualTo(("changed\n", "new\n")));
-            Assert.That((await ReadAsync()).Left, Is.Empty);
+            Assert.That((await ReadAsync()).Stashes, Is.Empty);
         }
     }
 
@@ -95,7 +95,7 @@ public sealed class BranchWriterTests
         _repository.Write("b.txt", "second\n");
         _ = _repository.Git("stash", "push", "-m", "made in a terminal");
 
-        _ = await _writer.RestoreAsync((await ReadAsync()).Left.Single().Commit);
+        _ = await _writer.RestoreAsync((await ReadAsync()).Stashes.Single(s => s.Branch == "main" && s.Name == null).Commit);
 
         Assert.That((Text("a.txt"), Text("b.txt"), _repository.Git("stash", "list").Contains("terminal", StringComparison.Ordinal)), Is.EqualTo(("first\n", "b\n", true)));
     }

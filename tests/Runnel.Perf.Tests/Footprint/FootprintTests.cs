@@ -35,6 +35,7 @@ public sealed partial class FootprintTests
     // Where the first row of either list is.
     private const int FirstFile = 173;
     private const int HistoryRow = 150;
+    private const nint PerMonitorV2 = -4;
 
     private static readonly string[] StatusCommand = ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"];
 
@@ -43,7 +44,12 @@ public sealed partial class FootprintTests
     private string _repository = null!;
 
     [OneTimeSetUp]
-    public void CreateRepository() => _repository = ReferenceRepository.Create(Path.Combine(RepoRoot(), "artifacts", "reference"));
+    public void CreateRepository()
+    {
+        // Otherwise Windows scales the places of clicks once more on their way to Runnel.
+        _ = SetProcessDpiAwarenessContext(PerMonitorV2);
+        _repository = ReferenceRepository.Create(Path.Combine(RepoRoot(), "artifacts", "reference"));
+    }
 
     [SetUp]
     public void SetUp()
@@ -234,6 +240,7 @@ public sealed partial class FootprintTests
             try
             {
                 WaitUntil(() => ShowsFiles(app));
+                BringToFront(app.MainWindowHandle);
                 await Task.Delay(300);
                 var clock = Stopwatch.StartNew();
                 OpenHistory(app.MainWindowHandle);
@@ -266,6 +273,10 @@ public sealed partial class FootprintTests
         _ = ClientToScreen(window, ref at);
         return (at.Y << 16) | (at.X & 0xFFFF);
     }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetProcessDpiAwarenessContext(nint context);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Place(int X, int Y);

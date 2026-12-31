@@ -138,6 +138,42 @@ internal sealed class TextField(string label, string value, string hint = "", Fu
     }
 }
 
+// Several lines, where Enter begins a new one.
+internal sealed class TextArea(string label, string value) : DialogField
+{
+    private const int AreaHeight = 140;
+
+    private InlineEdit? _edit;
+
+    public override InlineEdit? Edit => _edit;
+
+    public string Value
+    {
+        get => _edit?.Text ?? value;
+        set => _edit!.Text = value;
+    }
+
+    public override void Attach(PopupHost host, Func<int, bool> key) =>
+        _edit = new InlineEdit(host.Window, string.Empty, k => (k != Keyboard.Enter || Keyboard.IsDown(Keyboard.Control)) && key(k), isMultiLine: true) { Text = value };
+
+    public override int Height(Canvas canvas, int width) => canvas.Scaled(LineHeight + 3 + AreaHeight);
+
+    public override void Draw(Canvas canvas, Rectangle bounds, bool hasFocus, Action focus)
+    {
+        canvas.Fonts.Text.Draw(canvas.Dc, label, bounds with { Height = canvas.Scaled(LineHeight) }, canvas.Palette.Text, DRAW_TEXT_FORMAT.DT_LEFT);
+        var box = Rectangle.FromLTRB(bounds.Left, bounds.Bottom - canvas.Scaled(AreaHeight), bounds.Right, bounds.Bottom);
+        canvas.Field(box, hasFocus);
+        _ = canvas.Area(box, focus);
+        _edit!.Place(Rectangle.Inflate(box, -canvas.Scaled(5), -canvas.Scaled(5)), canvas.Fonts.Text);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        _edit?.Dispose();
+        base.Dispose(disposing);
+    }
+}
+
 internal sealed class TickField(string label, bool isOn = false) : DialogField
 {
     public bool IsOn { get; private set; } = isOn;

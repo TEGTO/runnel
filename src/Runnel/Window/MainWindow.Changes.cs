@@ -29,6 +29,7 @@ internal sealed partial class MainWindow
 
     private IReadOnlyList<Suggestion> Suggestions =>
     [
+        .. StashSuggestion is { } stash ? [stash] : Array.Empty<Suggestion>(),
         .. NextSuggestion is { } next ? [next] : Array.Empty<Suggestion>(),
         .. OpenInEditor is { } open ? [new Suggestion("Open the repository in your external editor", ("Select your editor in ", "Options", ShowOptions), "Repository", "Ctrl+Shift+A", Icons.Code, $"Open in {ChosenEditor!.Name}", open)] : Array.Empty<Suggestion>(),
         new("View the files of your repository in Explorer", null, "Repository", "Ctrl+Shift+F", Icons.Folder, "Show in Explorer", () => Shell.Open(_path!)),
@@ -424,8 +425,12 @@ internal sealed partial class MainWindow
     private void ShowHeaderMenu(Point at) => Choose(at,
     [
         new("Discard all changes…", string.Empty, DiscardAll),
-        new("Stash all changes", string.Empty, null),
+        new("Stash all changes…", string.Empty, ForStash()),
+        new("Stash ticked changes…", string.Empty, Ticked is { Count: > 0 } ticked && ticked.Count < _changes.Status!.Files.Count ? ForStash(ticked) : null),
     ]);
+
+    // Also those of which only some lines are ticked.
+    private IReadOnlyList<ChangedFile>? Ticked => _changes.Status is { } status ? [.. _changes.Choices.Chosen(status.Files).Select(c => c.File)] : null;
 
     private Action? DiscardAll => _changes.Status is { Files.Count: > 0 } status && _path != null ? () => AskToDiscard(status.Files) : null;
 
@@ -455,7 +460,7 @@ internal sealed partial class MainWindow
         return
         [
             new(DiscardText(), "Del", _writingIn == null ? () => AskToDiscard(files) : null),
-            new("Stash changes…", string.Empty, null),
+            new("Stash changes…", string.Empty, ForStash(files)),
             null,
             .. IgnoreItems(only, folder, files, isNew),
             null,

@@ -66,7 +66,7 @@ internal sealed partial class MainWindow
         _focusedStop = -1;
         // Only its branches: an operation that has stopped may be finished by now.
         _branches = worker == null ? null : _knownBranches.GetValueOrDefault(path);
-        (_conflicts, _carried, _news) = ([], null, null);
+        (_conflicts, _carried, _pending, _news) = ([], null, null, null);
         _resolved.Clear();
         _history.Clear();
         _changes.Restore(worker == null ? null : _known.GetValueOrDefault(path));
@@ -97,8 +97,14 @@ internal sealed partial class MainWindow
     public void OpenFolder(string folder)
     {
         // First, because there may be another repository around it.
-        if (_services.Book.Find(folder) != null)
+        if (_services.Book.Find(folder) is { } listed)
         {
+            if (listed.IsWorktree && folder != _path)
+            {
+                // Asked for by itself now.
+                _services.Book.Replace(folder, listed with { IsWorktree = false });
+            }
+
             Open(folder, Read(folder));
         }
         else if (RepositoryFiles.FindRoot(folder) is { } root)
@@ -166,8 +172,12 @@ internal sealed partial class MainWindow
                     _history.Show(read);
                     Redraw();
                     break;
+                case StashRead read:
+                    _changes.Show(read);
+                    Redraw();
+                    break;
                 case DiffRead { To: not null } read:
-                    if (_history.Show(read))
+                    if (_isHistory ? _history.Show(read) : _changes.Stashed.Show(read))
                     {
                         RedrawDiff();
                     }
@@ -291,7 +301,7 @@ internal sealed partial class MainWindow
             },
             at => Choose(at, AddItems),
             (repository, at) => Choose(at, ItemsFor(repository)));
-        OpenPopup(() => new RepositoryPopup(_host, _services.Book, _path, actions, Shortcut) { Width = SidebarWidth(ClientSize.Width) });
+        OpenPopup(() => new RepositoryPopup(_host, _services.Book, ListedPath, actions, Shortcut) { Width = SidebarWidth(ClientSize.Width) });
         var paths = _services.Book.All.Select(r => r.Path).ToList();
         _ = Task.Run(() =>
         {

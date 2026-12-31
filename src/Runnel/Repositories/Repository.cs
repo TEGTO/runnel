@@ -7,5 +7,8 @@ internal sealed record Repository(string Path, string? Owner = null, string? Gro
     // Made here and not pushed yet.
     public IReadOnlyList<string> NewTags { get; init; } = [];
 
+    // Opened from the list of worktrees. Not in the list of repositories, where its repository is already.
+    public bool IsWorktree { get; init; }
+
     public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } name ? name : Path;
 }

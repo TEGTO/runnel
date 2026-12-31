@@ -7,7 +7,7 @@ namespace Runnel.Remotes;
 internal sealed record SyncChoice(PointF[][] Icon, string Title, string Text, Action Run);
 
 // Behind the arrow of the last button in the toolbar. Sizes are for 96 dpi; Left is where the button begins.
-internal sealed class SyncPopup(PopupHost host, IReadOnlyList<SyncChoice> choices, int left) : Popup
+internal sealed class SyncPopup(PopupHost host, IReadOnlyList<SyncChoice> choices, int left, int width) : Popup
 {
     private const int Padding = 10;
     private const int TextLeft = 36;
@@ -24,7 +24,7 @@ internal sealed class SyncPopup(PopupHost host, IReadOnlyList<SyncChoice> choice
         var top = Toolbar.Bottom(canvas);
         canvas.Dim(Rectangle.FromLTRB(0, top, window.Right, window.Bottom));
         _ = canvas.Area(window, host.Close);
-        var row = new Rectangle(canvas.Scaled(left), top, canvas.Scaled(Toolbar.SyncWidth), 0);
+        var row = new Rectangle(canvas.Scaled(left), top, canvas.Scaled(width), 0);
         var textWidth = row.Width - canvas.Scaled(TextLeft + Padding);
         for (var i = 0; i < choices.Count; i++)
         {

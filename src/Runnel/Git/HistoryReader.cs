@@ -18,7 +18,14 @@ internal sealed record Commit(string Hash, IReadOnlyList<string> Parents, string
 internal sealed record HistoryRequest(bool IsAllBranches, bool IsGraph, string Search, int Skip, int Count);
 
 // One commit, or everything a row of commits has changed together. From is what it is compared with, null for nothing at all.
-internal sealed record CommitChanges(string? From, string To, string Message, IReadOnlyList<ChangedFile> Files, int Added, int Deleted);
+internal sealed record CommitChanges(string? From, string To, string Message, IReadOnlyList<ChangedFile> Files, int Added, int Deleted)
+{
+    // Only for a stash: the commit that has the files Git didn't know, and which ones these are.
+    public (string Commit, IReadOnlySet<ChangedFile> Files)? Untracked { get; init; }
+
+    // What has to be compared for the diff of a file.
+    public (string? From, string To) SidesOf(ChangedFile file) => Untracked is var (commit, files) && files.Contains(file) ? (null, commit) : (From, To);
+}
 
 internal sealed class HistoryReader(GitRunner git, string root)
 {
@@ -100,10 +107,32 @@ internal sealed class HistoryReader(GitRunner git, string root)
     {
         var from = oldest.Parents.Count > 0 ? oldest.Parents[0] : null;
         var message = oldest == newest ? git.RunAsync(root, ["log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%b", newest.Hash], MaxOutput, cancel) : null;
-        var output = await git.RunAsync(root, ["diff", "--raw", "--numstat", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--find-renames", from ?? RepositoryReader.EmptyTree, newest.Hash, "--"], MaxOutput, cancel);
+        var output = await git.RunAsync(root, ChangesBetween(from ?? RepositoryReader.EmptyTree, newest.Hash), MaxOutput, cancel);
         var (files, added, deleted) = ParseChanges(RepositoryReader.Checked(output).Text);
         return new CommitChanges(from, newest.Hash, message == null ? string.Empty : RepositoryReader.Checked(await message).Text.Trim(), files, added, deleted);
     }
+
+    // Git keeps new files in a commit of their own, which is only there when there were any.
+    public async Task<CommitChanges> ReadStashAsync(string commit, CancellationToken cancel)
+    {
+        var reading = git.RunAsync(root, ChangesBetween($"{commit}^1", commit), MaxOutput, cancel);
+        var added = await git.RunAsync(root, ChangesBetween(RepositoryReader.EmptyTree, $"{commit}^3"), MaxOutput, cancel);
+        var (known, plus, minus) = ParseChanges(RepositoryReader.Checked(await reading).Text);
+        var (files, lines, _) = added.ExitCode == 0 ? ParseChanges(added.Text) : ([], 0, 0);
+        return new CommitChanges($"{commit}^1", commit, string.Empty, [.. known.Concat(files).OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)], plus + lines, minus)
+        {
+            Untracked = ($"{commit}^3", files.ToHashSet()),
+        };
+    }
+
+    // In the same order.
+    public async Task<IReadOnlyList<string>> ReadMessagesAsync(IReadOnlyList<string> commits)
+    {
+        var output = await git.RunAsync(root, ["log", "--no-walk=unsorted", "--no-show-signature", "--encoding=UTF-8", "--format=%B%x00", .. commits], MaxOutput, CancellationToken.None);
+        return [.. RepositoryReader.Checked(output).Text.Split('\0').Take(commits.Count).Select(m => m.Trim())];
+    }
+
+    private static string[] ChangesBetween(string from, string to) => ["diff", "--raw", "--numstat", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--find-renames", from, to, "--"];
 
     // First ":old-mode new-mode old new letter NUL path NUL [new path NUL]" for every file, then "added TAB deleted TAB path NUL".
     public static (IReadOnlyList<ChangedFile> Files, int Added, int Deleted) ParseChanges(string output)

@@ -3,6 +3,7 @@ using Runnel.Native;
 using Runnel.Remotes;
 using Runnel.Repositories;
 using Runnel.Branches;
+using Runnel.Worktrees;
 using Windows.Win32;
 
 namespace Runnel.Window;
@@ -46,14 +47,14 @@ internal sealed partial class MainWindow
         new("&History", "Ctrl+2", ForChanges(() => ShowTab(isHistory: true))),
         new("Repository &list", "Ctrl+T", OpenRepositoryList),
         new("&Branches list", "Ctrl+B", _branches == null || _problem != null ? null : OpenBranchList),
-        new("&Worktrees list", "Ctrl+Alt+W", null),
+        new("&Worktrees list", "Ctrl+Alt+W", HasWorktrees && _problem == null ? OpenWorktreeList : null),
         null,
         new("Go to &Summary", "Ctrl+G", ForChanges(() =>
         {
             ShowTab(isHistory: false);
             _changes.Panel!.Summary.Focus();
         })),
-        new("Show stashed changes", "Ctrl+H", null),
+        new(_changes.OpenedStash == null || _isHistory ? "Show stashed changes" : "Hide stashed changes", "Ctrl+H", IsShowingRepository && (_changes.OpenedStash != null || _changes.OwnStashes.Count > 0) ? ToggleStash : null),
         new("Filter changes", "Ctrl+L", ForChanges(() =>
         {
             ShowTab(isHistory: false);
@@ -74,7 +75,7 @@ internal sealed partial class MainWindow
         new("Show in E&xplorer", "Ctrl+Shift+F", ForOpenFolder(folder => Shell.Open(folder))),
         new($"&Open in {ChosenEditor?.Name ?? "editor"}", "Ctrl+Shift+A", OpenInEditor),
         null,
-        new("New &worktree…", "Ctrl+Shift+W", null),
+        new("New &worktree…", "Ctrl+Shift+W", ForBranches(() => AskToCreateWorktree(string.Empty))),
     ]);
 
     private Menu BranchMenu => new("Branch",
@@ -84,7 +85,7 @@ internal sealed partial class MainWindow
         new("&Delete…", "Ctrl+Shift+D", CurrentBranch is { } branch ? DeleteAction(branch) : null),
         null,
         new("Discard all changes…", "Ctrl+Shift+Backspace", DiscardAll),
-        new("&Stash all changes", "Ctrl+Shift+S", null),
+        new("&Stash all changes…", "Ctrl+Shift+S", ForStash()),
         null,
         new($"&Update from {UpdateSource?.Name ?? "default branch"}", "Ctrl+Shift+U", UpdateSource is { } source ? ForCurrentBranch(current => Merge(source, current)) : null),
         new("&Merge into current branch…", "Ctrl+Shift+M", ForCurrentBranch(_ => AskForBranch(isRebase: false))),
@@ -156,7 +157,7 @@ internal sealed partial class MainWindow
         }
 
         // The list itself decides what its own shortcut does while it is open.
-        if (_popup is not (RepositoryPopup or BranchPopup))
+        if (_popup is not (RepositoryPopup or BranchPopup or WorktreePopup))
         {
             ClosePopup();
         }

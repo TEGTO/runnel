@@ -23,16 +23,27 @@ internal sealed partial class MainWindow
     {
         Read = request => _worker?.ReadHistory(request),
         ReadChanges = (oldest, newest) => _worker?.ReadChanges(oldest, newest),
-        ReadDiff = (file, changes) => _worker?.ReadDiff(file, changes.From, changes.To),
+        ReadDiff = ReadDiff,
         Redraw = Redraw,
         RedrawDiff = RedrawDiff,
         ChooseTab = ShowTab,
         ShowMenu = at => Choose(at, ItemsFor(_history.Selected)),
         ShowFileMenu = (file, at) => Choose(at, ItemsFor(file)),
         NewTags = () => NewTags,
+        CanMove = () => CanMoveCommits,
+        Move = MoveCommits,
+        Squash = AskToSquash,
+        Dragged = Dragged,
+        Dropped = (_, at) => Dropped(at),
         Copy = text => Shell.CopyText(Handle, text),
         SaveMode = (isGraph, isAll) => SaveSettings(_settings with { IsGraph = isGraph, ShowsAllBranches = isAll }),
     });
+
+    private void ReadDiff(ChangedFile file, CommitChanges changes)
+    {
+        var (from, to) = changes.SidesOf(file);
+        _worker?.ReadDiff(file, from, to);
+    }
 
     private void ShowTab(bool isHistory)
     {
@@ -70,16 +81,18 @@ internal sealed partial class MainWindow
         }
     }
 
+    private bool IsOnBranch(Commit commit) => !_history.ShowsAllBranches || CommitsAfter(commit) != null;
+
     private IReadOnlyList<MenuItem?> ItemsFor(IReadOnlyList<Commit> commits)
     {
         if (commits.Count != 1)
         {
             return
             [
-                new($"Cherry-pick {commits.Count} commits…", string.Empty, null),
-                new($"Revert changes in {commits.Count} commits", string.Empty, null),
-                new($"Squash {commits.Count} commits…", string.Empty, null),
-                new($"Reorder {commits.Count} commits…", string.Empty, null),
+                new($"Cherry-pick {commits.Count} commits…", string.Empty, CanRewrite ? () => AskToCherryPick(commits) : null),
+                new($"Revert changes in {commits.Count} commits", string.Empty, CanRewrite && IsOnBranch(commits[^1]) ? () => Revert(commits) : null),
+                new($"Squash {commits.Count} commits…", string.Empty, CanMoveCommits ? () => AskToSquash(commits, commits[^1]) : null),
+                new($"Reorder {commits.Count} commits…", string.Empty, CanMoveCommits ? () => _history.StartMoving(commits) : null),
                 null,
                 new("Copy SHAs", string.Empty, () => Shell.CopyText(Handle, string.Join("\r\n", commits.Select(c => c.Hash)))),
             ];
@@ -97,14 +110,14 @@ internal sealed partial class MainWindow
         return
         [
             .. isLast ? forLast : [],
-            new("Reset to commit…", string.Empty, null),
-            new("Reorder commit", string.Empty, null),
-            new("Revert changes in commit", string.Empty, null),
+            new("Reset to commit…", string.Empty, !isLast && CanRewrite && IsOnBranch(commit) ? () => AskToReset(commit) : null),
+            new("Reorder commit", string.Empty, CanMoveCommits ? () => _history.StartMoving(commits) : null),
+            new("Revert changes in commit", string.Empty, CanRewrite && IsOnBranch(commit) ? () => Revert(commits) : null),
             null,
             new("Create branch from commit", string.Empty, ForBranches(() => AskToCreateBranch(string.Empty, commit))),
             new("Create tag…", string.Empty, _writingIn == null ? () => AskToTag(commit) : null),
             .. commit.Tags.Select(t => new MenuItem($"Delete tag {t}…", string.Empty, _writingIn == null ? () => AskToDeleteTag(t) : null)),
-            new("Cherry-pick commit…", string.Empty, null),
+            new("Cherry-pick commit…", string.Empty, CanRewrite ? () => AskToCherryPick(commits) : null),
             null,
             new("Copy SHA", string.Empty, () => Shell.CopyText(Handle, commit.Hash)),
             new(commit.Tags.Count > 1 ? "Copy tags" : "Copy tag", string.Empty, commit.Tags.Count > 0 ? () => Shell.CopyText(Handle, string.Join(' ', commit.Tags)) : null),

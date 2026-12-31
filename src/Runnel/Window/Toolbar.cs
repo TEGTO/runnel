@@ -7,6 +7,7 @@ internal enum ToolbarList
 {
     None,
     Repositories,
+    Worktrees,
     Branches,
     Sync,
 }
@@ -15,17 +16,21 @@ internal enum ToolbarList
 internal sealed record SyncButton(PointF[][] Icon, string Title, string Text, int Ahead, int Behind, Action? Run, bool HasMore, double? Share = null, Action? Cancel = null);
 
 // Path is that of the repository. Branch is null while it isn't known; IsDetached means that it is a commit.
-internal sealed record ToolbarState(string? Path, string? Branch, bool IsDetached, bool IsMissing, ToolbarList Open, SyncButton? Sync);
+internal sealed record ToolbarState(string? Path, string? Branch, bool IsDetached, bool IsMissing, ToolbarList Open, SyncButton? Sync)
+{
+    // Null when there is only one.
+    public string? Worktree { get; init; }
+}
 
-internal sealed record ToolbarActions(Action OpenRepositories, Action<Point> ShowMenu, Action OpenBranches, Action<Point> ShowBranchMenu, Action OpenSync);
+internal sealed record ToolbarActions(Action OpenRepositories, Action<Point> ShowMenu, Action OpenBranches, Action<Point> ShowBranchMenu, Action OpenSync, Action OpenWorktrees);
 
 // Below the title bar. Sizes are for 96 dpi.
 internal static class Toolbar
 {
     private const int Top = 28;
     private const int Height = 50;
-    public const int BranchWidth = 230;
-    public const int SyncWidth = 230;
+    // Of all but the first one, when there is enough room.
+    public const int ButtonWidth = 230;
     private const int ArrowWidth = 39;
     private const int BadgeHeight = 14;
     private const int Padding = 10;
@@ -35,7 +40,8 @@ internal static class Toolbar
 
     public static Rectangle RepositoryButton(Canvas canvas, int sidebarWidth) => new(0, canvas.Scaled(Top), canvas.Scaled(sidebarWidth), canvas.Scaled(Height));
 
-    public static void Draw(Canvas canvas, ToolbarState state, int sidebarWidth, ToolbarActions actions)
+    // Width is that of the buttons after the first one. Returns the button of the branch.
+    public static Rectangle Draw(Canvas canvas, ToolbarState state, int sidebarWidth, int width, ToolbarActions actions)
     {
         var palette = canvas.Palette;
         var line = canvas.Scaled(1);
@@ -45,16 +51,23 @@ internal static class Toolbar
         DrawList(canvas, repository, state.IsMissing ? Icons.Warning : Icons.Computer, ("Current repository", Path.GetFileName(state.Path) ?? "Choose a repository"), state.Open == ToolbarList.Repositories,
             new HotArea(repository, Pressing(actions.OpenRepositories), state.Path == null ? null : actions.ShowMenu, Tip: state.Path));
         var opened = state.Open == ToolbarList.Repositories ? repository : Rectangle.Empty;
+        var branch = repository with { X = repository.Right, Width = canvas.Scaled(width) };
+        if (state.Worktree != null)
+        {
+            DrawList(canvas, branch, Icons.Worktree, ("Current worktree", state.Worktree), state.Open == ToolbarList.Worktrees, new HotArea(branch, Pressing(actions.OpenWorktrees), Tip: state.Worktree));
+            opened = state.Open == ToolbarList.Worktrees ? branch : opened;
+            branch.X = branch.Right;
+        }
+
         if (state.Branch != null)
         {
-            var branch = new Rectangle(repository.Right, bar.Y, canvas.Scaled(BranchWidth), bar.Height);
             var isCut = canvas.Fonts.Bold.Measure(state.Branch) > branch.Width - canvas.Scaled(2 * TextLeft);
             DrawList(canvas, branch, state.IsDetached ? Icons.Commit : Icons.Branch, state.IsDetached ? ("Detached HEAD", $"On {state.Branch}") : ("Current branch", state.Branch), state.Open == ToolbarList.Branches,
                 new HotArea(branch, Pressing(actions.OpenBranches), actions.ShowBranchMenu, Tip: isCut ? state.Branch : null));
             opened = state.Open == ToolbarList.Branches ? branch : opened;
             if (state.Sync != null)
             {
-                opened = DrawSync(canvas, new Rectangle(branch.Right, bar.Y, canvas.Scaled(SyncWidth), bar.Height), state.Sync, state.Open == ToolbarList.Sync, actions.OpenSync) ?? opened;
+                opened = DrawSync(canvas, branch with { X = branch.Right }, state.Sync, state.Open == ToolbarList.Sync, actions.OpenSync) ?? opened;
             }
         }
 
@@ -63,6 +76,8 @@ internal static class Toolbar
         {
             canvas.Fill(opened with { Y = bar.Bottom - line, Height = line }, state.Open == ToolbarList.Repositories ? palette.Line : palette.Background);
         }
+
+        return state.Branch == null ? Rectangle.Empty : branch;
     }
 
     private static Func<Point, Action<Point>?> Pressing(Action press) => _ =>

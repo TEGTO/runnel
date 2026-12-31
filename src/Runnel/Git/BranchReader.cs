@@ -25,7 +25,9 @@ internal sealed class BranchReader(GitRunner git, string root)
             Recent = [.. GitFiles.RecentBranches(own).Where(n => list.Find(n) != null && n != list.Default?.Name).Take(MaxRecent)],
             FetchedAt = GitFiles.FetchedAt(own),
             Operation = GitFiles.ReadOperation(own, current, list),
-            Left = GitFiles.LeftChanges(shared),
+            Stashes = GitFiles.Stashes(shared),
+            Root = root,
+            Worktrees = Worktree.ReadAll(shared),
         };
     }
 

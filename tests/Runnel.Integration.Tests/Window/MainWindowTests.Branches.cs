@@ -71,10 +71,12 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Changes.Status!.Branch == "topic");
         var there = File.ReadAllText(Path.Combine(repository.Root, "a.txt"));
         Choose("main");
-        PumpUntil(() => _window.Notice != null);
+        PumpUntil(() => Changes.OwnStashes.Count == 1);
+        Shortcut('H', KeyControl);
+        PumpUntil(() => Changes.Stashed.Changes != null);
         _ = PixelAt(Client(1, 1));
-        _window.Notice!.Link!.Value.Click();
-        PumpUntil(() => Changes.Status!.Files.Count == 1 && _window.Notice == null);
+        _window.Restore(Changes.OpenedStash!, isKept: false);
+        PumpUntil(() => Changes.Status!.Files.Count == 1 && Changes.OpenedStash == null);
 
         Assert.That((there, File.ReadAllText(Path.Combine(repository.Root, "a.txt"))), Is.EqualTo(("topic\n", "in progress\n")));
     }
@@ -248,7 +250,7 @@ public sealed partial class MainWindowTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(others, Is.EqualTo(["Fetch origin", "Pull origin"]));
+            Assert.That(others, Is.EqualTo(["Fetch origin", "Pull origin", "Reset and pull"]));
             Assert.That(repository.Git("-C", remote, "rev-parse", "topic"), Is.EqualTo(repository.Git("rev-parse", "topic")));
         }
     }

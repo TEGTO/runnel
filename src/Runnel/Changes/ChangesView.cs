@@ -45,6 +45,12 @@ internal sealed record ChangesActions
 
     public Action<ChangedFile> ShowInExplorer { get; init; } = _ => { };
 
+    public StashActions Stashes { get; init; } = new();
+
+    public Action<ChangedFile, CommitChanges> ReadStashDiff { get; init; } = (_, _) => { };
+
+    public Action<ChangedFile, Point> ShowStashFileMenu { get; init; } = (_, _) => { };
+
     public Func<IReadOnlyList<Suggestion>> Suggestions { get; init; } = () => [];
 }
 
@@ -63,9 +69,13 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     private bool _hasFocus;
     private bool _isTree;
     private bool _isBusy;
+    private Rectangle _diffArea;
 
     // Where the last frame had the diff.
-    public Rectangle DiffArea { get; private set; }
+    public Rectangle DiffArea => OpenedStash == null ? _diffArea : _stashed.DiffArea;
+
+    // Of the diff on screen.
+    public RowList DiffRows => (OpenedStash == null ? Diff : _stashed.Diff).Rows;
 
     public RowList Files { get; } = new();
 
@@ -149,6 +159,8 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     {
         // Clearing the filter lists the files again, and these are still the ones of the other repository.
         _status = null;
+        (_stash, _showsOthers) = (null, false);
+        _stashed.Show(null as CommitChanges);
         Filter?.Clear();
         (_status, _last, _hasFocus, Choices) = (state?.Status, state?.Last, false, state?.Choices ?? new FileChoices());
         _marked.Clear();
@@ -162,7 +174,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
         }
 
         SetDiff(state?.Diff);
-        DiffArea = default;
+        _diffArea = default;
         Files.Layout(_rows.Rows.Count, Files.RowHeight, Files.View);
         Files.ScrollTo(0);
         Diff.Rows.ScrollTo(0);
@@ -214,6 +226,11 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     // Returns whether it was used.
     public bool Key(int key)
     {
+        if (OpenedStash != null)
+        {
+            return StashKey(key);
+        }
+
         var isShift = Keyboard.IsDown(Keyboard.Shift);
         var isControl = Keyboard.IsDown(Keyboard.Control);
         var row = _rows.IndexOf(_cursor);
@@ -246,13 +263,14 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
     // Whether only the diff moved.
     public bool Scroll(Point at, int rows)
     {
-        var isDiff = !_list.Contains(at);
-        var list = isDiff ? Diff.Rows : Files;
+        var list = OpenedStash == null ? Diff.Rows : _stashed.ListAt(at) ?? _stashed.Diff.Rows;
+        list = _stashArea.Contains(at) ? _stashRows : list;
+        list = _list.Contains(at) ? Files : list;
         list.ScrollTo(list.Y + (rows * list.RowHeight));
-        return isDiff;
+        return list == DiffRows;
     }
 
-    public void ScrollDiff(double y) => Diff.Rows.ScrollTo(y);
+    public void ScrollDiff(double y) => DiffRows.ScrollTo(y);
 
     // After its state was changed from outside.
     public void UpdatePanel()
@@ -406,6 +424,7 @@ internal sealed partial class ChangesView(ChangesActions actions) : IDisposable
 
     private void Click(int row)
     {
+        _stash = null;
         _hasFocus = true;
         Select(row, Keyboard.IsDown(Keyboard.Shift), Keyboard.IsDown(Keyboard.Control));
         if (_rows.Rows[row].File == null && _marked.Count == 1)

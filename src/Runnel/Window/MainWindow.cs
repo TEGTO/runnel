@@ -6,6 +6,7 @@ using Runnel.Native;
 using Runnel.Remotes;
 using Runnel.Repositories;
 using Runnel.Settings;
+using Runnel.Worktrees;
 using System.Collections.Concurrent;
 using System.Drawing;
 using Windows.Win32;
@@ -44,6 +45,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     // What has changed since the last frame. Neither when Windows itself asks for a new one, which then has to be complete.
     private bool _isStale;
     private bool _isDiffMoved;
+    private Rectangle _branchButton;
 
     public MainWindow(AppSettings settings, WindowServices services)
     {
@@ -67,6 +69,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
             ChooseTab = ShowTab,
             SaveIsTree = isTree => SaveSettings(_settings with { IsTree = isTree }),
             ShowInExplorer = file => Shell.ShowInExplorer(FullPath(file)),
+            Stashes = CreateStashActions(),
+            ReadStashDiff = ReadDiff,
+            ShowStashFileMenu = (file, at) => Choose(at, ItemsFor(file)),
             Suggestions = () => Suggestions,
         })
         { IsTree = settings.IsTree };
@@ -288,6 +293,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 _popup.Draw(canvas, window);
             }
 
+            if (DraggedText is { } dragged && _mouse is { } at)
+            {
+                _ = new ToolTip(dragged, at).Draw(canvas, window);
+            }
+
             _stops = canvas.Stops;
             var tip = _tip?.Draw(canvas, window) ?? Rectangle.Empty;
             // Windows has decided already where this frame can be seen, so what was cut out now needs another one.
@@ -356,17 +366,19 @@ internal sealed unsafe partial class MainWindow : IDisposable
             {
                 RepositoryPopup => ToolbarList.Repositories,
                 BranchPopup => ToolbarList.Branches,
+                WorktreePopup => ToolbarList.Worktrees,
                 SyncPopup => ToolbarList.Sync,
                 _ => ToolbarList.None,
             };
-            Toolbar.Draw(canvas, new ToolbarState(_path, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, open, SyncButton), SidebarWidth(window.Width),
-                new ToolbarActions(OpenRepositoryList, at => Choose(at, ItemsFor(_services.Book.Find(_path!) ?? new Repository(_path!))), OpenBranchList, at =>
+            var state = new ToolbarState(MainPath, BranchName, _changes.Status is { Branch: null, Head: not null }, _isMissing, open, SyncButton) { Worktree = HasWorktrees && !_isMissing ? Path.GetFileName(_path) : null };
+            _branchButton = Toolbar.Draw(canvas, state, SidebarWidth(window.Width), ToolbarPlaces.Width,
+                new ToolbarActions(OpenRepositoryList, at => Choose(at, ItemsFor(_services.Book.Find(ListedPath!) ?? new Repository(ListedPath!))), OpenBranchList, at =>
                 {
                     if (CurrentBranch is { } branch)
                     {
                         ChooseForBranch(at, branch);
                     }
-                }, OpenSyncList));
+                }, OpenSyncList, OpenWorktreeList));
         }
     }
 }

@@ -16,6 +16,7 @@ internal static class RepositoryRows
 
     public static IReadOnlyList<RepositoryRow> Build(IReadOnlyList<Repository> all, string filter, string? current)
     {
+        all = [.. all.Where(r => !r.IsWorktree)];
         var matching = NameFilter.Matching(all, filter.Trim(), r => r.Name);
         var groups = new List<(string Title, IEnumerable<Repository> Repositories)>
         {

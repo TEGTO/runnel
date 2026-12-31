@@ -151,7 +151,7 @@ internal sealed class BranchPicker : IDisposable
             _actions.Selected();
             _actions.Choose(branch);
             return null;
-        }, at => _actions.ShowMenu?.Invoke(branch, at), Tip: $"Full name: {branch.Name}\nLast modified: {branch.At.LocalDateTime.ToString("MMM d, yyyy HH:mm", CultureInfo.InvariantCulture)}"));
+        }, at => _actions.ShowMenu?.Invoke(branch, at), Tip: $"Full name: {branch.Name}\nLast modified: {branch.At.LocalDateTime.ToString("MMM d, yyyy HH:mm", CultureInfo.InvariantCulture)}{(_branches.WorktreeOf(branch) is { } user ? $"\nChecked out in: {user.Path}" : string.Empty)}"));
         if (index == Index || isOver)
         {
             canvas.Fill(seen, index == Index ? palette.Selected : palette.Hover);
@@ -159,6 +159,7 @@ internal sealed class BranchPicker : IDisposable
 
         // Only here, so a push would be the first time that anybody else sees it.
         var isOnlyHere = !branch.IsRemote && _branches.Remote != null && _branches.UpstreamOf(branch) == null;
+        var elsewhere = _branches.WorktreeOf(branch);
         var isCurrent = !branch.IsRemote && branch.Name == _current;
         var color = isOnlyHere ? palette.OnlyHere : palette.Text;
         var icon = new Rectangle(row.X + canvas.Scaled(side), row.Y, canvas.Scaled(Icons.Side), row.Height);
@@ -166,14 +167,15 @@ internal sealed class BranchPicker : IDisposable
         canvas.Icon((isCurrent, isOnlyHere) switch
         {
             (true, _) => Icons.Tick,
+            _ when elsewhere != null => Icons.Worktree,
             (_, true) => Icons.Publish,
             _ => Icons.Branch,
         }, icon, color);
         canvas.Clip = null;
 
-        var time = Ago.Text(branch.At, DateTimeOffset.Now);
+        var time = elsewhere == null ? Ago.Text(branch.At, DateTimeOffset.Now) : $"in {elsewhere.Name}";
         var right = row.Right - canvas.Scaled(side + Gap);
-        var timeLeft = right - canvas.Fonts.Small.Measure(time) - 1;
+        var timeLeft = right - Math.Min(canvas.Fonts.Small.Measure(time) + 1, row.Width / 2);
         canvas.Fonts.Small.Draw(canvas.Dc, time, Rectangle.FromLTRB(timeLeft, row.Top, right, row.Bottom), index == Index ? palette.Text : palette.SecondaryText, DRAW_TEXT_FORMAT.DT_LEFT);
         (isOnlyHere ? canvas.Fonts.Bold : canvas.Fonts.Text).Draw(canvas.Dc, branch.Name, Rectangle.FromLTRB(icon.Right + canvas.Scaled(Gap), row.Top, timeLeft - canvas.Scaled(Padding), row.Bottom), color, DRAW_TEXT_FORMAT.DT_LEFT);
     }

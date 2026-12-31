@@ -10,13 +10,13 @@ namespace Runnel.Window;
 internal sealed partial class MainWindow
 {
     private const uint NoticeTime = 5000;
+    // Long enough to think about it.
+    private const uint UndoTime = 15000;
     private const nuint NoticeTimer = 2;
 
     private readonly Dictionary<string, Resolution> _resolved = new(StringComparer.Ordinal);
     // Repositories whose window was opened by itself already.
     private readonly HashSet<string> _shownConflicts = new(StringComparer.OrdinalIgnoreCase);
-    // Commits of stashes the user doesn't want to hear about.
-    private readonly HashSet<string> _dismissed = [];
     private IReadOnlyList<Conflict> _conflicts = [];
     private Carried? _carried;
     private Notice? _news;
@@ -41,12 +41,7 @@ internal sealed partial class MainWindow
                 return new Notice("Your changes will modify the *last commit*.", IsWarning: true, ("Stop amending", ToggleAmend));
             }
 
-            var left = _changes.Status?.Branch is { } branch ? _branches?.Left.FirstOrDefault(l => l.Branch == branch && !_dismissed.Contains(l.Commit)) : null;
-            return _news ?? (left == null || _writingIn == _path ? null : new Notice($"You left changes on *{left.Branch}*.", Link: ("Restore", () => Restore(left)), Close: () =>
-            {
-                _ = _dismissed.Add(left.Commit);
-                Redraw();
-            }));
+            return _news;
         }
     }
 
@@ -58,6 +53,7 @@ internal sealed partial class MainWindow
         var what = operation.Kind switch
         {
             OperationKind.Merge => $"merging into *{operation.Ours}*",
+            OperationKind.Rebase when _pending is { Kind: OperationKind.Rebase } pending => $"{pending.Name}ing",
             OperationKind.Rebase => $"rebasing *{operation.Theirs}*",
             OperationKind.CherryPick => $"cherry-picking onto *{operation.Ours}*",
             OperationKind.Revert => $"reverting on *{operation.Ours}*",
@@ -67,14 +63,15 @@ internal sealed partial class MainWindow
     }
 
     // For a few seconds.
-    private void Tell(string text, bool isWarning = false)
+    private void Tell(string text, bool isWarning = false, Action? undo = null)
     {
-        _news = new Notice(text, isWarning, Close: Forget);
+        _news = new Notice(text, isWarning, undo == null ? null : ("Undo", undo), Forget);
         _ = PInvoke.KillTimer(Handle, NoticeTimer);
         unsafe
         {
             // What went wrong stays until it was read.
-            _ = isWarning ? 0 : PInvoke.SetTimer(Handle, NoticeTimer, NoticeTime, null);
+            var time = undo == null ? NoticeTime : UndoTime;
+            _ = isWarning ? 0 : PInvoke.SetTimer(Handle, NoticeTimer, time, null);
         }
 
         Redraw();
@@ -85,12 +82,6 @@ internal sealed partial class MainWindow
         _ = PInvoke.KillTimer(Handle, NoticeTimer);
         _news = null;
         Redraw();
-    }
-
-    private void Restore(LeftChanges left)
-    {
-        _carried = null;
-        ChangeBranches("Restoring changes", "The changes were not restored", writer => writer.RestoreAsync(left.Commit), _ => { });
     }
 
     private void BranchesWereRead(BranchesRead read)
@@ -112,6 +103,8 @@ internal sealed partial class MainWindow
         if (Stopped == null)
         {
             _ = _shownConflicts.Remove(_path!);
+            // Finished somewhere else.
+            _pending = _changes.Status?.Head == _pending?.Rewrite.Before ? _pending : null;
         }
         else if (_conflicts.Count > 0 && _popup == null && _shownConflicts.Add(_path!))
         {
@@ -128,7 +121,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        var name = operation.Name;
+        var name = NameOf(operation);
         var isStash = operation.Kind == OperationKind.Stash;
         var list = new ConflictList(State, new ConflictActions(ChosenEditor?.Name, Open, (file, at) => ChooseFor(file, at, operation), file =>
         {
@@ -178,11 +171,17 @@ internal sealed partial class MainWindow
     private void Continue(Operation operation)
     {
         var resolved = _conflicts.ToDictionary(c => c.Path, c => _resolved.GetValueOrDefault(c.Path, Resolution.AsItIs));
-        var carried = _carried;
+        var (carried, name) = (_carried, NameOf(operation));
+        var finished = _pending is { } pending && pending.Kind == operation.Kind ? pending : null;
         ClosePopup();
-        ChangeBranches($"Continuing {operation.Name}", $"The {operation.Name} did not go on", async writer =>
+        ChangeBranches($"Continuing {name}", $"The {name} did not go on", async writer =>
         {
             var outcome = await writer.ContinueAsync(operation, resolved);
+            if (outcome != Outcome.Stopped && finished != null)
+            {
+                finished = finished with { Rewrite = await writer.History.FinishAsync(finished.Rewrite) };
+            }
+
             if (operation.Kind == OperationKind.Stash && carried != null)
             {
                 // All of it is in the folder now.
@@ -196,7 +195,12 @@ internal sealed partial class MainWindow
             _resolved.Clear();
             // The next commit of a rebase may have conflicts of its own.
             _ = _shownConflicts.Remove(_path!);
-            if (outcome != Outcome.Stopped && operation.Kind is OperationKind.Merge or OperationKind.Rebase)
+            if (outcome != Outcome.Stopped && finished != null)
+            {
+                _pending = null;
+                Settle(finished);
+            }
+            else if (outcome != Outcome.Stopped && operation.Kind is OperationKind.Merge or OperationKind.Rebase)
             {
                 if (operation.Kind == OperationKind.Rebase)
                 {
@@ -210,17 +214,24 @@ internal sealed partial class MainWindow
 
     private void AskToAbort(Operation operation)
     {
-        var dialog = Ask($"Confirm abort {operation.Name}", [new TextLines($"Are you sure you want to abort this {operation.Name}?"), new TextLines("This will take you back to the original branch state and the conflicts you have already resolved will be discarded.")], $"Abort {operation.Name}", _ =>
+        var name = NameOf(operation);
+        var pending = _pending is { } known && known.Kind == operation.Kind ? known : null;
+        var dialog = Ask($"Confirm abort {name}", [new TextLines($"Are you sure you want to abort this {name}?"), new TextLines("This will take you back to the original branch state and the conflicts you have already resolved will be discarded.")], $"Abort {name}", _ =>
         {
             var carried = _carried;
             ClosePopup();
-            ChangeBranches($"Aborting {operation.Name}", $"The {operation.Name} was not aborted", async writer =>
+            ChangeBranches($"Aborting {name}", $"The {name} was not aborted", async writer =>
             {
                 await writer.AbortAsync(operation, carried);
+                if (pending != null)
+                {
+                    await writer.History.GoBackAsync(pending.Rewrite);
+                }
+
                 return Outcome.Done;
             }, _ =>
             {
-                _carried = null;
+                (_carried, _pending) = (null, null);
                 _resolved.Clear();
             });
         }, isDangerous: true);

@@ -58,7 +58,7 @@ internal sealed unsafe class ChildProcess : IDisposable
     }
 
     // The variables of this process with some replaced, in the form Windows wants.
-    public static string Environment(params (string Name, string Value)[] replaced)
+    public static string Environment(params (string Name, string? Value)[] replaced)
     {
         var variables = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (DictionaryEntry variable in System.Environment.GetEnvironmentVariables())
@@ -68,7 +68,14 @@ internal sealed unsafe class ChildProcess : IDisposable
 
         foreach (var (name, value) in replaced)
         {
-            variables[name] = value;
+            if (value == null)
+            {
+                _ = variables.Remove(name);
+            }
+            else
+            {
+                variables[name] = value;
+            }
         }
 
         return string.Concat(variables.Select(v => $"{v.Key}={v.Value}\0")) + '\0';
